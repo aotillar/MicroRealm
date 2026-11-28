@@ -157,7 +157,7 @@ Nobody chooses to make peace. Peace happens to them:
 - Peace gives a **120-tick truce**. During it neither side can declare on the other.
 - Exhaustion builds at +1 every 4 ticks, so it takes ~640 ticks to force peace.
 - A faction at war refills garrisons at half speed, so a long siege wears a province down.
-- **Conquest often ends wars first.** Median war length is ~4.3 h (§11). Many wars end when the loser is simply wiped out, faster than the 12–48 h arcs the design wants (`tasks.md` 1.1).
+- **Conquest used to end wars first.** Median war length was ~4.3 h, and 18% of wars ended with the loser wiped out. Since the Phase 1 rebalance (`tasks.md` 1.1) wars run a median ~15 h (up to ~2 days) and ~4% end in extinction: sieges are slower, capitals and landmarks defend harder, and a fallen capital's court rallies at its new seat.
 
 ### The peace-boredom guard (no "eternal hugbox")
 If the **whole island** goes 160 ticks without a single war, the engine forces one: it finds the bordering pair who like each other least and starts a war between them, tagged *peace boredom*.
@@ -229,7 +229,7 @@ Up to **4 landmarks** can exist at once, stored in the world header:
 - **Sacred Sanctuaries:** founded at a capital when a festival forges a relic; −unrest
 - **Ruined Capitals:** sacked capitals
 
-The holder gains renown and era score every 12 ticks, and the AI targets landmark provinces in war. Each landmark tracks how many hours its current holder has kept it. Today they change hands too often (~23 times a day across the 4), so a citadel's story lasts hours rather than weeks (`tasks.md` 1.2).
+The holder gains renown and era score every 12 ticks, and the AI targets landmark provinces in war. Each landmark tracks how many hours its current holder has kept it. They used to change hands ~23 times a day across the 4; since the Phase 1 rebalance it's ~1.2 a day, so a holder keeps a landmark for days (`tasks.md` 1.2).
 
 Each faction also has its own age: **Dark Age** after a bad run (−15% tax), a **Heroic Age** buff on recovering from one, or a **Golden Age** (+20% tax) after a strong run. Bigger realms need more success to reach a Golden Age.
 
@@ -351,15 +351,15 @@ To see how the rules play out, I ran **20 seeds × 20,000 ticks** (about 7 simul
 ### Latest: after Phase 6 (`bb86640`, 2026-11-28)
 Verification: 48/48 tests (incl. C++ ↔ JS parity), 100-seed soak 100/100, multi-board soak 10/10.
 
-| Measure | Original | First rebalance | **Phase 6 (current)** | Target |
-| :--- | :--- | :--- | :--- | :--- |
-| Realms alive (avg) | 15.8 | 12.0 | **8.7** | 5–8 |
-| Largest realm (avg provinces) | 8.0 | 10.8 | **13.1** | — |
-| Events per day | 945 | 743 | **~460–490** (soak median 0.159/tick ≈ 458; this 20-seed run 487) | 430–575 |
-| Typical war | ~40 min | ~1.9 h | **~4.3 h** median, p90 ~7 h | 12–48 h |
-| Wars at once (avg) | 6.5 | 11.2 | **6.7** | — |
-| Frontless "paper wars" | — | 41% | **13%** | low |
-| War declarations per day | 232 | 129 | **32** | — |
+| Measure | Original | First rebalance | Phase 6 | **Phase 1 pacing (current)** | Target |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Realms alive (avg) | 15.8 | 12.0 | 8.7 | **8.3** | 5–8 |
+| Largest realm (avg provinces) | 8.0 | 10.8 | 13.1 | **11.7** | — |
+| Events per day | 945 | 743 | ~460–490 | **~210** (soak median 0.071/tick, lowest seed 0.060 vs the 0.05 floor), below target: `tasks.md` 1.9 | 430–575 |
+| Typical war | ~40 min | ~1.9 h | ~4.3 h median, p90 ~7 h | **~14.6 h** median, 7% over a day | 12–48 h |
+| Wars at once (avg) | 6.5 | 11.2 | 6.7 | **6.6** | — |
+| Frontless "paper wars" | — | 41% | 13% | **—** | low |
+| War declarations per day | 232 | 129 | 32 | **10** | — |
 | Provinces changing hands per day | 30 | 188 | **169** | — |
 | Rebellions / dynasty extinctions per day | 67 / 2.4 | 69 / 10.2 | **64 / 5.8** | fewer |
 | Landmark captures per day | — | — | **~23** | days-to-weeks per landmark |
@@ -375,7 +375,7 @@ xychart-beta
 
 **What this means:**
 - Story volume, realm count and eras are now on target.
-- Wars still run in hours, not days, and the island still churns: ~64 rebellions a day, and landmarks flip ~23 times a day. That's `tasks.md` Phase 1.
+- Phase 1 pacing (`tasks.md` 1.1–1.3): wars now run ~15 h, landmarks change hands ~1.2 times a day (was ~23), rebellions ~27 a day (was ~64), extinctions ~0.2 a day (was ~4).
 - Single seeds vary a lot. Seed 1047162402 had 177 province captures in its first 8 hours, about 3× the average pace, because a hegemon rose early.
 
 The subsections below are the **earlier** (first rebalance, `10c12c3`) analysis, kept for history.
@@ -540,10 +540,10 @@ Board A ran alone for 72 simulated hours, then a fresh Board B connected. All 10
 | :--- | :--- | :--- |
 | 1 | Map saturated at 16 small realms; coalition / partition / phoenix unused | ✅ fixed: ~9 realms; coalitions and partitions fire |
 | 2 | One era dominated (first Ash, then Golden) | ✅ fixed: all four eras in use |
-| 3 | Wars too short; borders rarely moved | 🟨 borders move; wars ~4.3 h median, target 12–48 h (`tasks.md` 1.1) |
+| 3 | Wars too short; borders rarely moved | ✅ borders move; wars ~14.6 h median, up to ~2 days (`tasks.md` 1.1) |
 | 4 | Alliances never defensive, then frontless "paper wars" | ✅ fixed: defensive allies must border the attacker (41% → 13%) |
 | 5 | War causes all read "recent victories" | ✅ fixed |
-| 6 | Event volume too high for the ring buffer | ✅ fixed: ~460–490/day, ring holds ~4 days |
+| 6 | Event volume too high for the ring buffer | ✅ fixed, now perhaps too low: ~210/day, ring holds ~9 days (`tasks.md` 1.9) |
 | 7 | Gazette briefs dominated by *Relic Forged* | ✅ fixed: briefs carry sacks, battles, schisms |
 | 8 | New: repeated epithets, slot-reuse naming in the Gazette | ✅ fixed: names by lineage (name ledger), epithets from each reign's rarest deeds (`tasks.md` 1.5–1.6) |
 
@@ -613,17 +613,17 @@ Radio noise has a better home **as weather, not as dice.** Measure real channel 
  design brief                                       ██████████████████
 ```
 
-**Status:** wars are now ~4.3 h median (p90 ~7 h), up from ~2 h, but still short of the brief (`tasks.md` 1.1).
+**Status:** since the Phase 1 rebalance, wars run a median ~14.6 h and up to ~2 days, inside the brief (`tasks.md` 1.1).
 
 ### The research's five check-in rules against the current build
 
 | Rule | Status |
 | :--- | :--- |
-| 01 Human-speed pacing (arcs over 12–48 h) | 🟨 Events now ~460–490/day, on target. Wars ~4.3 h, still short (`tasks.md` 1.1). |
-| 02 Morning Gazette | ✓ Built. Briefs now carry real politics, and editions add storylines, time stamps, epithets and obituaries. Open: epithet variety, slot-reuse naming (2.5–2.6). |
-| 03 Lasting map scars (ruins that successors fight over) | 🟨 4 landmarks now live in the simulation and matter in play, but they change hands ~23 times a day (2.2). |
+| 01 Human-speed pacing (arcs over 12–48 h) | 🟨 Wars ~14.6 h, inside the brief (`tasks.md` 1.1). Events fell to ~210/day, under the 430–575 target (`tasks.md` 1.9). |
+| 02 Morning Gazette | ✓ Built. Briefs now carry real politics, and editions add storylines, time stamps, epithets and obituaries. Epithet variety and slot-reuse naming fixed (`tasks.md` 1.5–1.6). |
+| 03 Lasting map scars (ruins that successors fight over) | ✓ 4 landmarks live in the simulation and now change hands ~1.2 times a day, so holders keep them for days (`tasks.md` 1.2). |
 | 04 Rare hidden events (rebel press, corsair league) | ✗ None built. These are where the sense of wonder comes from. |
-| 05 Decline you can follow, act by act | 🟨 Coalitions and partitions fire; extinctions down to ~6/day, but ~64 rebellions/day still read as churn (2.3). |
+| 05 Decline you can follow, act by act | 🟨 Coalitions and partitions fire; extinctions down to ~0.2/day, rebellions ~27/day (was ~64), still the most common big event (`tasks.md` 1.3). |
 
 **Art direction: fewer, bigger, slower.** Twelve realms on 48 provinces looks like confetti on the map. Six to eight long-lived realms, wars that can last a day, and eras that mean something make a more readable piece. Today the era usually reads "Golden Age" during eleven simultaneous wars (§11).
 
