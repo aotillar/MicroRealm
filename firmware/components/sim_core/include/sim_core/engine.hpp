@@ -26,6 +26,10 @@ class SimEngine {
   void step();
   void mix_entropy(uint32_t word_u32);
   void set_external_temp_delta(int32_t delta_c);
+  // A wake after power loss: long_night_count = max(current, count) and a
+  // LONG_NIGHT event. Used live at boot (count = current + 1) and again for
+  // every LONG_NIGHT event on the tape during replay, so it is idempotent.
+  void apply_long_night(uint8_t count, int16_t reset_reason);
   int32_t find_landmark_at(uint8_t region_id) const;
   bool try_found_landmark(uint8_t region_id, uint8_t kind, uint8_t founder_id);
   void on_landmark_transfer(uint8_t region_id, uint8_t new_owner, uint8_t prev_owner);

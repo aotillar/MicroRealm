@@ -29,10 +29,12 @@ class EspNowTransport {
   static constexpr uint32_t TX_QUEUE_DEPTH = 16u;
   static constexpr int64_t DEADMAN_TIMEOUT_US = 2000000LL; // 2 seconds
 
-  bool init();
+  // Every Tiny Civ board (and the base station) sits on one fixed channel, so
+  // lone boards always hear each other's beacons (tasks.md 2.8).
+  bool init(uint8_t channel = 1u);
   bool enqueue_tx(const uint8_t* data, size_t len);
   bool pop_rx(EspNowPacketItem& out_item);
-  void pump_tx(bool has_paired_peers);
+  void pump_tx();
 
   EspNowStats get_stats() const;
 
@@ -49,7 +51,6 @@ class EspNowTransport {
   volatile bool tx_in_flight_ = false;
   volatile bool last_tx_ok_ = true;
   int64_t tx_start_us_ = 0;
-  int64_t last_sweep_us_ = 0;
   uint32_t no_mem_streak_ = 0u;
   uint8_t current_channel_ = 1u;
 

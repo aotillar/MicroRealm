@@ -1616,6 +1616,24 @@ void SimEngine::mix_entropy(uint32_t word_u32) {
   prng.save_to_world_state(state);
 }
 
+void SimEngine::apply_long_night(uint8_t count, int16_t reset_reason) {
+  if (count > state.header.reserved[17]) {
+    state.header.reserved[17] = count;  // long_night_count
+  }
+  emit_milestone_event(state,
+                       events,
+                       last_faction_event_,
+                       EventType::LONG_NIGHT,
+                       11,
+                       CauseTag::NONE,
+                       FACTION_NONE,
+                       FACTION_NONE,
+                       REGION_WORLDWIDE,
+                       static_cast<int16_t>(count),
+                       reset_reason);
+  update_crc32();
+}
+
 uint32_t SimEngine::run_ticks(uint32_t n) {
   for (uint32_t i = 0; i < n; i++) {
     step();

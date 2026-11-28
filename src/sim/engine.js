@@ -1769,6 +1769,31 @@ export class SimEngine {
     }
   }
 
+  /**
+   * A wake after power loss: longNightCount = max(current, count) plus a LONG_NIGHT
+   * event. Mirrors SimEngine::apply_long_night; replays apply it for every
+   * LONG_NIGHT event on the tape, so it is idempotent.
+   */
+  applyLongNight(count, resetReason = 0) {
+    const c = count & 0xFF;
+    if (c > this.state.getLongNightCount()) {
+      this.state.setLongNightCount(c);
+    }
+    emitMilestoneEvent(
+      this.state,
+      this.events,
+      this._lastFactionEvent,
+      EventType.LONG_NIGHT,
+      11,
+      CauseTag.NONE,
+      FACTION_NONE,
+      FACTION_NONE,
+      REGION_WORLDWIDE,
+      c,
+      resetReason | 0
+    );
+  }
+
   mixEntropy(wordU32) {
     this.prng.mixEntropy(wordU32 >>> 0);
     this.prng.saveToWorldState(this.state);

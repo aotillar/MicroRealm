@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 0: Hardware validation of the pocket build",
-  "next_action": "Phase 0, 0.2: Let the 24 h burn-in (scripts/soak/burnin_24h.log, started 2026-11-28 ~09:58) finish, then summarize heap, resets and checkpoints; then 0.3 (dashboard connect must not reset the board).",
+  "next_action": "Phase 0, 0.2: After the pocket day on the battery bank (2.6 + 2.8 build flashed without erase), dock and run scripts/soak/tape_dump.py + tape_report.mjs; pass if the CRC matches, Long Nights are numbered in order, no duplicates, heap ~88 KB, no WDT/panic resets, and the world passed tick 2,880.",
   "blocked_by": null,
   "milestones": [
     {
@@ -28,22 +28,27 @@
         },
         {
           "id": "phase-1",
-          "title": "Phase 1: Networked replay parity",
+          "title": "Phase 1: Base station (home archive)",
           "status": "pending"
         },
         {
           "id": "phase-2",
-          "title": "Phase 2: Pacing and readability tuning",
+          "title": "Phase 2: Networked replay parity",
+          "status": "pending"
+        },
+        {
+          "id": "phase-3",
+          "title": "Phase 3: Pacing and readability tuning",
           "status": "pending"
         }
       ]
     }
   ],
   "recent_changes": [
-    "Phase 0.1 passed on hardware: two real power cuts recovered with no duplicate events and an exact JS replay (one-byte Long Night counter gap, task 1.6); fixed the serial harness resetting the C5 on open/close (DTR/RTS held low); added tasks 0.3 and 2.8.",
-    "Hardware: 6.7 h overnight burn-in clean (flat 88,668 B heap, no WDT resets, 30.0 s ticks); added scripts/soak/tape_dump.py and tape_report.mjs; the board's tape replays in JS with all 170 events identical, differing only in the Long Night counter (new tasks 1.6, 1.7, 2.7).",
-    "Documentation pass: rewrote architecture.md, AGENTS.md and the four .agents role files to the current system; schemas.md gained the 340 B peer table and the replay-order contract (\u00a75.4); sim-invariants rule 7 (record every input); overview doc \u00a71-\u00a715 updated with current rules, latest measurements and status markers; tasks.md added 1.5, 2.5, 2.6 and widened 2.1.",
-    "Fixed boot-time tape replay in firmware/main/main.cpp: streams from flash in live order (packets drained at end of step), mutes radio TX, runs pending catch-up chunks, and restores the saved beacon/mission schedule; freed 32 KB static RAM (95 KB HP SRAM now free).",
-    "Fixed the pocket_storytelling test import (48/48 tests pass); 100-seed soak 100/100 at ~458 events/day; archipelago soak 10/10; ESP-IDF C5 build clean."
+    "Added tasks.md Phase 1 (base station: an always-on ESP32 tape archive and clock, no world of its own) and overview \u00a716; renumbered parity to Phase 2 and pacing to Phase 3; fixed 2.8 (one fixed ESP-NOW channel, no sweep, Kconfig TINYCIV_ESPNOW_CHANNEL).",
+    "Added user-facing tools: npm run world (sped-up world with clock-stamped timeline, map table, tally and Gazette; --seed/--hours/--days/--noise), npm run tape / diagnostics, and gazette.bat to serve the dashboard on localhost:8000.",
+    "Fixed 2.6: apply_long_night() in both engines (max, idempotent) is re-applied from LONG_NIGHT tape events in boot recovery, the timelapse and tape_report; the real hardware tape now replays with a matching WorldState CRC; 49/49 tests, C5 build clean; 0.2 rewritten as a pocket day past the first day rollover.",
+    "Phase 0.1 passed on hardware: two real power cuts recovered with no duplicate events and an exact JS replay (one-byte Long Night counter gap, task 2.6); fixed the serial harness resetting the C5 on open/close (DTR/RTS held low); added tasks 0.3 and 3.8.",
+    "Hardware: 6.7 h overnight burn-in clean (flat 88,668 B heap, no WDT resets, 30.0 s ticks); added scripts/soak/tape_dump.py and tape_report.mjs; the board's tape replays in JS with all 170 events identical, differing only in the Long Night counter (tasks 2.6, 2.7, 3.7)."
   ]
 }

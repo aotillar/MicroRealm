@@ -9,9 +9,10 @@
 //      from an optional burn-in log (tick -> PC timestamp)
 //
 // Usage:
-//   node scripts/soak/tape_report.mjs <dump.json> [--burnin <log.jsonl>] [--long-night]
-//     --long-night  also apply SESSION flag 0x02 records the way the firmware
-//                   does at boot (long_night_count += 1, LONG_NIGHT event)
+//   node scripts/soak/tape_report.mjs <dump.json> [--burnin <log.jsonl>]
+//
+// Inputs replayed: NOISE, TEMP and LONG_NIGHT events (engine.applyLongNight),
+// in tape order, the same as firmware boot recovery (schemas.md §5.4).
 
 import { readFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -21,7 +22,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const imp = (p) => import(pathToFileURL(path.join(root, p)).href);
 const sim = await imp('src/sim/index.js');
 const { parseTapeChunkPayload, TapeRecordType: T } = await imp('src/ui/cobs.js');
-const { emitMilestoneEvent } = await imp('src/sim/events.js');
 const gz = await imp('src/chronicler/gazette.js');
 const names = await imp('src/chronicler/names.js');
 
@@ -29,9 +29,8 @@ const args = process.argv.slice(2);
 const dumpPath = args.find((a) => !a.startsWith('--'));
 const burninIdx = args.indexOf('--burnin');
 const burninPath = burninIdx >= 0 ? args[burninIdx + 1] : null;
-const applyLongNight = args.includes('--long-night');
 if (!dumpPath) {
-  console.error('usage: node scripts/soak/tape_report.mjs <dump.json> [--burnin log] [--long-night]');
+  console.error('usage: node scripts/soak/tape_report.mjs <dump.json> [--burnin log]');
   process.exit(2);
 }
 
@@ -96,40 +95,32 @@ engine.events.pushEvent = (...a) => {
   return origPush(...a);
 };
 
+const LN = sim.EventType.LONG_NIGHT;
 const inputs = records.filter(
-  (r) => r.type === T.NOISE || r.type === T.TEMP || (applyLongNight && r.type === T.SESSION && (r.flags & 2))
+  (r) => r.type === T.NOISE || r.type === T.TEMP || (r.type === T.EVENT && r.event.eventType === LN)
 );
-let firstBadTick = null;
 for (const r of inputs) {
   while (engine.state.getTick() < r.tick) engine.step();
   if (engine.state.getTick() !== r.tick) continue;
   if (r.type === T.NOISE) engine.mixEntropy(r.rfWord >>> 0);
   else if (r.type === T.TEMP) engine.setExternalTempDelta(r.deltaC | 0);
-  else {
-    const n = Math.min(255, engine.state.getLongNightCount() + 1);
-    engine.state.setLongNightCount(n);
-    emitMilestoneEvent(engine.state, engine.events, engine._lastFactionEvent, sim.EventType.LONG_NIGHT,
-      11, sim.CauseTag?.NONE ?? 0, sim.FACTION_NONE ?? 0xFF, sim.FACTION_NONE ?? 0xFF,
-      sim.REGION_WORLDWIDE ?? 0xFF, n, r.reasonBoot);
-  }
+  else engine.applyLongNight(r.event.magA, r.event.magB);
 }
 while (engine.state.getTick() < boardTick) engine.step();
 
-const LN = sim.EventType.LONG_NIGHT;
+// auxRef (causal link) is compared separately: it resets on the board at every wake (tasks.md 2.7).
 const sigNoAux = (e) => [e.tick, e.eventType, e.salience, e.causeTag, e.actorA, e.actorB, e.regionId, e.eraId, e.magA, e.magB].join(':');
-const tapeSigs = evRecs.filter((e) => applyLongNight || e.eventType !== LN).map(sig);
-const tapeSigsNoAux = evRecs.filter((e) => e.eventType !== LN).map(sigNoAux);
-const inTape = replayed.filter((e) => e.tick <= Math.max(...ticks));
-const replaySigs = inTape.filter((e) => applyLongNight || e.eventType !== LN).map(sig);
-const replaySigsNoAux = inTape.filter((e) => e.eventType !== LN).map(sigNoAux);
-const sameNoAux = tapeSigsNoAux.length === replaySigsNoAux.length && tapeSigsNoAux.every((x, i) => x === replaySigsNoAux[i]);
+const tapeSigs = evRecs.map(sigNoAux);
+const replaySigs = replayed.filter((e) => e.tick <= Math.max(...ticks)).map(sigNoAux);
 let match = 0;
 while (match < tapeSigs.length && match < replaySigs.length && tapeSigs[match] === replaySigs[match]) match++;
-console.log(`== Replay (JS engine${applyLongNight ? ', Long Night applied' : ''})`);
-console.log(`   events${applyLongNight ? '' : ' (LONG_NIGHT excluded)'}: tape ${tapeSigs.length}, replay ${replaySigs.length}, identical prefix ${match}`);
-console.log(`   ignoring auxRef links, non-LONG_NIGHT events identical: ${sameNoAux}`);
-if (match < Math.max(tapeSigs.length, replaySigs.length)) {
-  console.log(`   first difference: tape  ${tapeSigs[match] ?? '(end)'}`);
+const auxSame = evRecs.filter((e, i) => replayed[i] && e.auxRef === replayed[i].auxRef).length;
+const all = match === tapeSigs.length && match === replaySigs.length;
+console.log('== Replay (JS engine, seed + NOISE/TEMP/LONG_NIGHT)');
+console.log(`   events: tape ${tapeSigs.length}, replay ${replaySigs.length}, identical ${match}${all ? ' (ALL)' : ''}`);
+console.log(`   causal links (auxRef) equal: ${auxSame}/${tapeSigs.length}`);
+if (!all) {
+  console.log(`   first difference: tape   ${tapeSigs[match] ?? '(end)'}`);
   console.log(`                     replay ${replaySigs[match] ?? '(end)'}`);
 }
 const crcBoard = ws.computeCrc32() >>> 0;

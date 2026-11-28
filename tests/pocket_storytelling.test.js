@@ -190,3 +190,36 @@ test('4. buildTimelapseFrames reproduces live driver state bit-for-bit across re
   const replayCrc = built.finalState.computeCrc32();
   assert.equal(replayCrc, liveCrc, 'seed+tape replay CRC32 must match live driver with NOISE+TEMP records');
 });
+
+test('5. Long Night wakes replay idempotently: seed + tape rebuilds the counter byte for byte (tasks.md 2.6)', async () => {
+  const { SimEngine } = await import('../src/sim/engine.js');
+  const config = await loadBalanceConfig();
+  const live = new SimEngine(config);
+  live.init(0x0328ceda, 0xa3cd0e20);
+  const tape = [];
+  const wake = (count, reason) => {
+    live.applyLongNight(count, reason);
+    tape.push({
+      type: TapeRecordType.EVENT,
+      tick: live.state.getTick(),
+      event: { tick: live.state.getTick(), eventType: EventType.LONG_NIGHT, magA: count, magB: reason },
+    });
+  };
+  live.runTicks(120);
+  wake(1, 1);
+  wake(1, 11); // a second boot before the next checkpoint replays wake #1 first (max, not +1)
+  live.runTicks(80);
+  wake(2, 1);
+  live.runTicks(40);
+  assert.equal(live.state.getLongNightCount(), 2);
+
+  const built = buildTimelapseFrames({
+    worldSeed: live.state.getWorldSeed(),
+    boardId: live.state.getBoardId(),
+    targetTick: live.state.getTick(),
+    tapeRecords: tape,
+    balanceConfig: config,
+  });
+  assert.equal(built.finalState.getLongNightCount(), 2);
+  assert.equal(built.finalState.computeCrc32(), live.state.computeCrc32());
+});

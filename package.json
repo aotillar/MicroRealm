@@ -4,7 +4,10 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.js",
+    "world": "node scripts/world.mjs",
     "soak": "node scripts/soak/run_soak.js",
-    "soak:archipelago": "node scripts/soak/run_archipelago_soak.js"
+    "soak:archipelago": "node scripts/soak/run_archipelago_soak.js",
+    "diagnostics": "node scripts/soak/run_diagnostics.js",
+    "tape": "node scripts/soak/tape_report.mjs"
   }
 }

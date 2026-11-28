@@ -97,9 +97,13 @@ void apply_replay_input(uint8_t type,
                         uint8_t len,
                         void* ctx) {
   auto* node = static_cast<sim_core::ArchipelagoNode*>(ctx);
+  // A LONG_NIGHT event is replayed as an input (an earlier wake since the
+  // snapshot); every other event is re-created by step() and skipped.
+  const bool long_night = type == transport::TapeRecordType::EVENT && len >= 16u &&
+                          payload[4] == sim_core::EventType::LONG_NIGHT;
   if (type != transport::TapeRecordType::NOISE &&
       type != transport::TapeRecordType::PACKET &&
-      type != transport::TapeRecordType::TEMP) {
+      type != transport::TapeRecordType::TEMP && !long_night) {
     return;
   }
   while (g_engine.state.header.tick < tick) {
@@ -121,6 +125,10 @@ void apply_replay_input(uint8_t type,
     if (node != nullptr) node->receive_packet(payload, len);
   } else if (type == transport::TapeRecordType::TEMP && len >= 3u) {
     g_engine.set_external_temp_delta(static_cast<int8_t>(payload[2]));
+  } else if (long_night) {
+    const uint16_t count = static_cast<uint16_t>(payload[10] | (payload[11] << 8));
+    const uint16_t reason = static_cast<uint16_t>(payload[12] | (payload[13] << 8));
+    g_engine.apply_long_night(static_cast<uint8_t>(count), static_cast<int16_t>(reason));
   }
 }
 
@@ -398,8 +406,7 @@ void io_radio_task(void* arg) {
   for (;;) {
     esp_task_wdt_reset();
 
-    const bool has_peers = g_archipelago != nullptr && g_archipelago->stats.beacons_received > 0u;
-    g_espnow.pump_tx(has_peers);
+    g_espnow.pump_tx();
 
     transport::HostAckCommand cmd{};
     while (g_usb.poll_rx(cmd)) {
@@ -502,7 +509,7 @@ extern "C" void app_main(void) {
   ESP_ERROR_CHECK(esp_event_loop_create_default());
 
   // Start Wi-Fi & ESP-NOW first so RF entropy is active before esp_fill_random()
-  g_wifi_rf_ready = g_espnow.init();
+  g_wifi_rf_ready = g_espnow.init(static_cast<uint8_t>(CONFIG_TINYCIV_ESPNOW_CHANNEL));
   if (!g_wifi_rf_ready) {
     ESP_LOGE(TAG, "ESP-NOW init failed");
   }
@@ -554,20 +561,8 @@ extern "C" void app_main(void) {
 
     // Record "The Long Night" wake marker & milestone event
     const uint8_t ln_count = sim_core::sat_add_u8(g_engine.state.header.reserved[17], 1);
-    g_engine.state.header.reserved[17] = ln_count;
     const uint32_t ev_before = g_engine.events.total_written;
-    sim_core::emit_milestone_event(g_engine.state,
-                                   g_engine.events,
-                                   g_engine.last_faction_event_,
-                                   sim_core::EventType::LONG_NIGHT,
-                                   11,
-                                   sim_core::CauseTag::NONE,
-                                   sim_core::FACTION_NONE,
-                                   sim_core::FACTION_NONE,
-                                   sim_core::REGION_WORLDWIDE,
-                                   static_cast<int16_t>(ln_count),
-                                   static_cast<int16_t>(g_reset_reason));
-    g_engine.update_crc32();
+    g_engine.apply_long_night(ln_count, static_cast<int16_t>(g_reset_reason));
 
     g_chronicle_tape.append_session(g_engine.state.header.tick, g_reset_reason, 0x02u, 0u);
     if (g_engine.events.total_written > ev_before) {

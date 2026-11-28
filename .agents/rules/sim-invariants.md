@@ -29,5 +29,6 @@ description: Mandatory embedded, determinism, and reliability invariants for Tin
    - Only call `esp_fill_random()` after `esp_wifi_start()` (RF entropy active). Never call `bootloader_random_enable()` while Wi-Fi/ADC/I2S is active.
 7. **Record Every Input, Replay in Live Order:**
    - Anything that changes the simulation from outside must be appended to the chronicle tape **before** it is applied, stamped with the pre-step tick: RF noise words, received sea-lane packets, temperature deltas, and any future sensor.
-   - Any replay (boot recovery or the PC timelapse) applies inputs in the exact live order of `schemas.md` §5.4: packets queued and drained at the end of the next step, pending catch-up chunks before regular steps, radio TX muted, events never re-appended.
+   - Any replay (boot recovery or the PC timelapse) applies inputs in the exact live order of `schemas.md` §5.4: packets queued and drained at the end of the next step, pending catch-up chunks before regular steps, `LONG_NIGHT` events re-applied with `apply_long_night()` (idempotent), radio TX muted, events never re-appended.
+   - Any state change the firmware makes outside `step()` (like the boot wake) must be recorded on the tape and replayable the same way.
    - A board's history must always be reproducible from `world_seed` + tape. If an input can't be recorded, don't apply it.

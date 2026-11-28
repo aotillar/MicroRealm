@@ -226,12 +226,14 @@ Every input that changes the simulation from outside (`PACKET`, `NOISE`, `TEMP`)
 4. `step()`. Queued packets are drained inside `on_tick()` at the **end** of this step.
 5. Append each new `HistEvent` as an `EVENT` record.
 
+**Boot wake (Long Night).** After recovery, the boot calls `apply_long_night(long_night_count + 1, reset_reason)`: `long_night_count` (header `reserved[17]`) becomes `max(current, count)` and a `LONG_NIGHT` event is emitted and appended as an `EVENT` record (`magA` = count, `magB` = reset reason), followed by a `SESSION` record with flag `0x02`. A `LONG_NIGHT` `EVENT` record is the one event that replays treat as an input: they call `apply_long_night(magA, magB)` at its tick. Because it takes the max, replaying a wake twice is harmless.
+
 While a Genesis catch-up is pending, `sim_task` runs catch-up chunks (50 ticks) *instead of* the next regular iteration. Packets arriving meanwhile wait in the radio queue until the next regular iteration.
 
 A replay (firmware boot recovery, or the PC rebuilding a day from seed + tape) must reproduce this exactly:
 - Advance to each input's tick, running pending catch-up chunks before regular steps.
 - Apply inputs in tape order. Queue packets, never drain them early.
 - Mute radio TX: those packets were already sent live.
-- Don't re-append `EVENT` records: they're already on the tape.
+- Re-apply `LONG_NIGHT` events as above. Skip every other `EVENT` record (`step()` re-creates it), and never re-append events to the tape.
 
-*Status 2026-11-28:* the firmware follows this. The PC timelapse (`src/ui/timelapse.js`) replays `NOISE` and `TEMP` only, so it's exact for solo boards; networked parity is `tasks.md` Phase 1.
+*Status 2026-11-28:* the firmware follows this. The PC timelapse (`src/ui/timelapse.js`) and `scripts/soak/tape_report.mjs` replay `NOISE`, `TEMP` and `LONG_NIGHT`. That's exact for solo boards: a hardware tape with 7 wakes rebuilds the board's WorldState with a matching CRC. Packet replay (networked parity) is `tasks.md` Phase 2.

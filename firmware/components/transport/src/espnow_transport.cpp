@@ -86,8 +86,9 @@ bool EspNowTransport::init_wifi_and_espnow() {
   return true;
 }
 
-bool EspNowTransport::init() {
+bool EspNowTransport::init(uint8_t channel) {
   g_instance = this;
+  current_channel_ = (channel >= 1u && channel <= 13u) ? channel : 1u;
   if (rx_queue_ == nullptr) {
     rx_queue_ = xQueueCreate(RX_QUEUE_DEPTH, sizeof(EspNowPacketItem));
   }
@@ -97,7 +98,6 @@ bool EspNowTransport::init() {
   if (rx_queue_ == nullptr || tx_queue_ == nullptr) {
     return false;
   }
-  last_sweep_us_ = esp_timer_get_time();
   return init_wifi_and_espnow();
 }
 
@@ -131,7 +131,7 @@ bool EspNowTransport::pop_rx(EspNowPacketItem& out_item) {
   return xQueueReceive(rx_queue_, &out_item, 0) == pdTRUE;
 }
 
-void EspNowTransport::pump_tx(bool has_paired_peers) {
+void EspNowTransport::pump_tx() {
   const int64_t now_us = esp_timer_get_time();
 
   if (tx_in_flight_ && (now_us - tx_start_us_) >= DEADMAN_TIMEOUT_US) {
@@ -140,12 +140,8 @@ void EspNowTransport::pump_tx(bool has_paired_peers) {
     tx_drops_++;
   }
 
-  // Channel 1..13 auto-pairing sweep when unpaired
-  if (!has_paired_peers && !tx_in_flight_ && (now_us - last_sweep_us_) >= 5000000LL) {
-    last_sweep_us_ = now_us;
-    current_channel_ = static_cast<uint8_t>((current_channel_ % 13u) + 1u);
-    esp_wifi_set_channel(current_channel_, WIFI_SECOND_CHAN_NONE);
-  }
+  // No channel sweep: two lone boards hopping 1..13 in lockstep stay a fixed
+  // number of channels apart and may never hear each other (tasks.md 2.8).
 
   if (tx_in_flight_ || tx_queue_ == nullptr) {
     return;

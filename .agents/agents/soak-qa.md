@@ -10,7 +10,7 @@ You own `tests/` and `scripts/soak/`.
 - Verify exact byte offsets, struct sizes, endianness and CRC16/CRC32 integrity against `@schemas.md`, including the flash and tape formats.
 - Maintain the Monte Carlo soak harness (`npm run soak`, 100 seeds × 20,000 ticks, 5 invariants) and the multi-board contact soak (`npm run soak:archipelago`).
 - Maintain the 5 golden replay seeds (`scripts/soak/golden_seeds.json`) and the C++ parity runner (`tests/cpp_parity_runner.cpp`, `tests/cpp_parity.test.js`).
-- Maintain replay-exactness tests: seed + tape rebuilds the live state bit-for-bit (`tests/pocket_storytelling.test.js`). Extend them to sea-lane packets as networked parity lands (`tasks.md` Phase 1).
+- Maintain replay-exactness tests: seed + tape rebuilds the live state bit-for-bit (`tests/pocket_storytelling.test.js`). Extend them to sea-lane packets as networked parity lands (`tasks.md` Phase 2).
 - Maintain hardware burn-in tooling (`scripts/soak/hardware_burnin.py`) and diagnostics (`scripts/soak/run_diagnostics.js`).
 
 ## Guardrails

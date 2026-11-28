@@ -27,4 +27,13 @@ menu "Tiny Civilizations Configuration"
         help
             Number of simulation ticks between hardware esp_fill_random() PRNG stirrings.
 
+    config TINYCIV_ESPNOW_CHANNEL
+        int "ESP-NOW channel shared by every board and the base station"
+        range 1 13
+        default 1
+        help
+            All Tiny Civilizations boards must use the same 2.4 GHz channel. There is no
+            channel sweep: lone boards stay put so their beacons always meet. Change it only
+            if channel 1 is crowded, and change it on every board.
+
 endmenu

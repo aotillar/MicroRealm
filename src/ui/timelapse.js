@@ -1,4 +1,4 @@
-import { REGION_COUNT, FactionAliveFlags } from '../sim/constants.js';
+import { REGION_COUNT, FactionAliveFlags, EventType } from '../sim/constants.js';
 import { SimEngine } from '../sim/engine.js';
 import { TapeRecordType } from './cobs.js';
 import { computeSimMetrics } from './archive.js';
@@ -28,7 +28,11 @@ export function buildTimelapseFrames({
     for (let i = 0; i < tapeRecords.length; i++) {
       const rec = tapeRecords[i];
       if (!rec) continue;
-      if (rec.type !== TapeRecordType.NOISE && rec.type !== TapeRecordType.TEMP) continue;
+      const isLongNight =
+        rec.type === TapeRecordType.EVENT && rec.event && rec.event.eventType === EventType.LONG_NIGHT;
+      if (rec.type !== TapeRecordType.NOISE && rec.type !== TapeRecordType.TEMP && !isLongNight) {
+        continue;
+      }
       const t = rec.tick >>> 0;
       let list = inputsByTick.get(t);
       if (!list) {
@@ -98,6 +102,8 @@ export function buildTimelapseFrames({
           engine.mixEntropy(rec.rfWord >>> 0);
         } else if (rec.type === TapeRecordType.TEMP) {
           engine.setExternalTempDelta(rec.deltaC | 0);
+        } else if (rec.type === TapeRecordType.EVENT) {
+          engine.applyLongNight(rec.event.magA, rec.event.magB);
         }
       }
     }
