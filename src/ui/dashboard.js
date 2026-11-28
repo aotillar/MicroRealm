@@ -30,6 +30,7 @@ import {
 } from '../chronicler/gazette.js';
 import { loadBalanceConfig } from '../sim/config.js';
 import { LocalSimDriver, WebSerialDriver } from './driver.js';
+import { readTapeFile } from './tape_file.js';
 import { buildTimelapseFrames, createTimelapseStateProxy } from './timelapse.js';
 import { renderDashboardSparklines } from './sparklines.js';
 import {
@@ -158,19 +159,46 @@ async function mountTuningPanel(container, driver) {
 }
 
 /**
+ * The wall-clock "now" for Gazette stamps. A world loaded from a tape keeps the clock of
+ * the day it was lived (its dock time sits at its last tick); a fresh world uses the PC clock.
+ */
+function gazetteNowMs(stateView, driver) {
+  const anchor = driver?.clockAnchor;
+  if (anchor && stateView) {
+    return anchor.epochMs + (stateView.getTick() - anchor.tick) * 30000;
+  }
+  return Date.now();
+}
+
+/**
  * Initialize the browser Chronicler & Cartographer Dashboard.
  */
 export async function initDashboard() {
   if (typeof document === 'undefined') return null;
 
+  // Open a specific world from a link, e.g. one printed by `npm run world`:
+  //   index.html?world=worlds/penguins.json        a tape: a desktop world or a board dock
+  //   index.html?seed=42&board=54430001&hours=8    a pure seed, no noise
+  // seed + board pick the world (the board id changes the world, and without
+  // ?board= each tab gets a random one); hours fast-forwards it on load.
+  // Like a board, the live world stirs in random noise every 12 ticks ("Live noise");
+  // a ?seed= link turns it off so the world matches the command line exactly.
+  const params = new URLSearchParams(globalThis.location?.search ?? '');
+  const urlWorld = params.get('world');
+  const urlSeed = params.has('seed') ? (Number(params.get('seed')) >>> 0) || 1337 : 1337;
+  const urlBoard = params.has('board') ? parseInt(params.get('board'), 16) >>> 0 : undefined;
+  const urlHours = Math.max(0, Number(params.get('hours') ?? 0) || 0);
+
   let localDriver;
   try {
     localDriver = await LocalSimDriver.create({
       balanceUrl: new URL('../../balance.json', import.meta.url),
-      seed: 1337,
+      seed: urlSeed,
+      boardId: urlBoard,
+      liveNoise: !params.has('seed'),
     });
   } catch {
-    localDriver = new LocalSimDriver({ seed: 1337 });
+    localDriver = new LocalSimDriver({ seed: urlSeed, boardId: urlBoard, liveNoise: !params.has('seed') });
   }
 
   const serialDriver = new WebSerialDriver();
@@ -567,7 +595,7 @@ export async function initDashboard() {
         mapDiff: activeDriver.get24hMapDiff(),
         windowTicks: 2880,
         tapeRecords: typeof activeDriver.getTapeRecords === 'function' ? activeDriver.getTapeRecords() : [],
-        nowEpochMs: Date.now(),
+        nowEpochMs: gazetteNowMs(stateView, activeDriver),
         followTarget: uiState.followTarget,
       });
       uiState.lastCompiledDay = currentGazette.dayNumber;
@@ -1302,6 +1330,49 @@ export async function initDashboard() {
   restoreGazetteCounter(getWorldMeta(localDriver));
   archiveDriverTick(localDriver, { forceTelemetry: true });
   renderAll(true);
+
+  if (seedInput) seedInput.value = String(urlSeed);
+  const chkNoise = getEl('chk-noise');
+  if (chkNoise) {
+    chkNoise.checked = localDriver.liveNoise;
+    chkNoise.addEventListener('change', () => localDriver.setLiveNoise(chkNoise.checked));
+  }
+
+  if (urlWorld) {
+    try {
+      const res = await fetch(new URL(urlWorld, globalThis.location.href));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const tape = readTapeFile(await res.json());
+      if (seedInput) seedInput.value = String(tape.seed);
+      uiState.fastForwardBusy = true;
+      if (btnFastForward) btnFastForward.disabled = true;
+      await localDriver.loadTapeWorld({
+        seed: tape.seed,
+        boardId: tape.boardId,
+        records: tape.records,
+        targetTick: tape.tick,
+        epochSec: tape.epochSec,
+      });
+      const exact = localDriver.getStateView().computeCrc32() === tape.worldState.computeCrc32();
+      localDriver.status = `Loaded ${urlWorld}: tick ${tape.tick}, ${tape.records.length} tape records, replay ${exact ? 'exact' : 'MISMATCH'}`;
+      if (!exact) console.warn('[TinyCiv] tape replay does not match its snapshot', urlWorld);
+    } catch (err) {
+      localDriver.status = `Could not load ${urlWorld}: ${err?.message || err}`;
+      console.error('[TinyCiv] world load failed', err);
+    } finally {
+      uiState.fastForwardBusy = false;
+      if (btnFastForward) btnFastForward.disabled = false;
+    }
+    renderAll(true);
+    getEl('btn-compile-gazette')?.click();
+  } else if (urlHours > 0) {
+    uiState.fastForwardBusy = true;
+    if (btnFastForward) btnFastForward.disabled = true;
+    await localDriver.fastForward24h({ ticks: Math.round(urlHours * 120), chunked: true, chunkSize: 240 });
+    uiState.fastForwardBusy = false;
+    if (btnFastForward) btnFastForward.disabled = false;
+    getEl('btn-compile-gazette')?.click();
+  }
 
   return {
     localDriver,

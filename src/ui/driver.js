@@ -13,6 +13,7 @@ import { SimEngine } from '../sim/engine.js';
 import { ArchipelagoNode } from '../sim/archipelago.js';
 import { computeMapDiff } from '../map/voronoi.js';
 import { VirtualEspNow } from './virtual_espnow.js';
+import { isReplayInput, applyReplayInput } from './tape_file.js';
 import {
   AckFlags,
   CobsStreamDecoder,
@@ -27,6 +28,16 @@ const TICKS_PER_DAY = 2880;
 const HISTORY_RING_SLOTS = TICKS_PER_DAY + 1;
 const MAX_TELEMETRY_SAMPLES = 240;
 let _autoBoardCounter = 0;
+
+const LIVE_NOISE_INTERVAL_TICKS = 12; // CONFIG_TINYCIV_RF_ENTROPY_INTERVAL_TICKS
+
+function randomU32() {
+  const c = globalThis.crypto;
+  if (c && typeof c.getRandomValues === 'function') {
+    return c.getRandomValues(new Uint32Array(1))[0] >>> 0;
+  }
+  return (Math.random() * 0x100000000) >>> 0;
+}
 
 function allocateDefaultBoardId() {
   _autoBoardCounter = (_autoBoardCounter + 1) >>> 0;
@@ -195,6 +206,10 @@ export class LocalSimDriver extends SimDriver {
         ? (options.boardId >>> 0) || 0x54430001
         : allocateDefaultBoardId();
     this.ticksPerSec = options.ticksPerSec ?? 4;
+    // Like a board with CONFIG_TINYCIV_LIVE_RF_ENTROPY: stir a truly random word into
+    // the world's dice every 12 ticks and record it on the tape. Off by default so
+    // tests and seed links stay reproducible; the dashboard turns it on.
+    this.liveNoise = Boolean(options.liveNoise);
 
     const baseCfg = options.config ?? defaultBalanceFallback();
     this._config = deepCloneMutable(baseCfg);
@@ -292,6 +307,7 @@ export class LocalSimDriver extends SimDriver {
   reset(seed = this.seed) {
     this.pause();
     this.seed = (seed >>> 0) || 1;
+    this.clockAnchor = null; // { tick, epochMs } for a world loaded from a tape
     this.engine.init(this.seed, this.boardId);
     this._ownerRing.fill(0xFF);
     this._recordOwnerSnapshot(0);
@@ -339,12 +355,70 @@ export class LocalSimDriver extends SimDriver {
     this._notify('reset');
   }
 
+  /** One tick in the board's live order: noise (if due) -> step (schemas.md §5.4). */
+  _advanceOne() {
+    if (this.liveNoise && this.engine.state.getTick() % LIVE_NOISE_INTERVAL_TICKS === 0) {
+      this.injectSimulatedNoise(randomU32());
+    }
+    this.engine.step();
+    const tick = this.engine.state.getTick();
+    this._recordOwnerSnapshot(tick);
+    return tick;
+  }
+
+  setLiveNoise(enabled) {
+    this.liveNoise = Boolean(enabled);
+    this._notify('config');
+  }
+
+  /**
+   * Rebuild a world from a tape (a board dock or a desktop `npm run world` file):
+   * seed + board, then every recorded input at its tick, exactly as boot recovery does.
+   */
+  async loadTapeWorld({ seed, boardId, records, targetTick, epochSec = 0, chunkSize = 240, onProgress } = {}) {
+    this.pause();
+    if (boardId !== undefined) this.boardId = (boardId >>> 0) || 0x54430001;
+    const live = this.liveNoise;
+    this.liveNoise = false;
+    this.reset(seed);
+    const inputs = (records ?? []).filter(isReplayInput);
+    const end = targetTick >>> 0;
+    let i = 0;
+    const applyDue = () => {
+      const t = this.engine.state.getTick();
+      while (i < inputs.length && inputs[i].tick < t) i++;
+      while (i < inputs.length && inputs[i].tick === t) applyReplayInput(this.engine, inputs[i++]);
+    };
+    await new Promise((resolve) => {
+      const pump = () => {
+        for (let n = 0; n < chunkSize && this.engine.state.getTick() < end; n++) {
+          applyDue();
+          const tick = this._advanceOne();
+          if (tick % 24 === 0) this._recordTelemetrySample(true);
+        }
+        if (this.engine.state.getTick() < end) {
+          if (typeof onProgress === 'function') onProgress(this.engine.state.getTick() / end);
+          setTimeout(pump, 0);
+        } else {
+          resolve();
+        }
+      };
+      pump();
+    });
+    applyDue(); // inputs stamped with the final tick (e.g. a Long Night at dock time)
+    this._tapeRecords = (records ?? []).slice();
+    // The tape's dock time belongs to its last tick, so clock stamps match the day it was lived.
+    this.clockAnchor = epochSec > 0 ? { tick: this.engine.state.getTick(), epochMs: epochSec * 1000 } : null;
+    this.liveNoise = live;
+    this._recordTelemetrySample(true);
+    this._notify('fastForward');
+    return this.engine.state.getTick();
+  }
+
   step(ticks = 1) {
     const count = Math.max(0, ticks | 0);
     for (let i = 0; i < count; i++) {
-      this.engine.step();
-      const tick = this.engine.state.getTick();
-      this._recordOwnerSnapshot(tick);
+      const tick = this._advanceOne();
       if (tick % 12 === 0 || count <= 4) {
         this._recordTelemetrySample(count === 1);
       }
@@ -386,9 +460,7 @@ export class LocalSimDriver extends SimDriver {
       const pump = () => {
         const n = Math.min(chunkSize, remaining);
         for (let i = 0; i < n; i++) {
-          this.engine.step();
-          const tick = this.engine.state.getTick();
-          this._recordOwnerSnapshot(tick);
+          const tick = this._advanceOne();
           if (tick % 24 === 0) {
             this._recordTelemetrySample(true);
           }

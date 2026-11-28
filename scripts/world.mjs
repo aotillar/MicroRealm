@@ -1,23 +1,32 @@
 #!/usr/bin/env node
-// Tiny Civilizations — run a world from the command line, sped up, and read what happened.
+// Tiny Civilizations — run a world on the desktop exactly the way a board runs it, sped up.
 //
-//   npm run world                         8 simulated hours, random seed
-//   npm run world -- --hours 24 --seed 42
-//   npm run world -- --days 3 --start 07:30 --noise
+//   npm run world                         8 simulated hours, random seed, live noise
+//   npm run world -- --days 3 --save penguins
+//   npm run world -- --seed 42 --no-noise  the pure, repeatable version of seed 42
+//
+// Like a board: a random seed, a truly random noise word stirred into the world's dice
+// every 12 ticks, and every input and event written to a tape. The tape is saved to
+// worlds/ in the same format a board dock produces, so the Gazette, the timelapse and
+// `npm run tape` rebuild the world exactly. (A desk has a steady temperature, so there
+// are no TEMP records, the same as a board whose chip temperature never changes.)
 //
 // Options:
-//   --seed N      world seed (same seed = same world; omit for a random one)
+//   --seed N      world seed (omit for a random one, like a fresh board)
 //   --hours H     simulated hours to run (default 8)    --days D   same, in days
-//   --start HH:MM clock time the world "starts" at, for the timestamps (default: now - run length)
-//   --noise       stir in random RF-like noise every 12 ticks, like a real board does;
-//                 the same seed then gives a different history each run
+//   --start HH:MM clock time the world starts at, for the timestamps (default: now - run length)
+//   --no-noise    no live noise: the same seed then always gives the same world
+//   --save NAME   tape file name, worlds/NAME.json (default: date-time + seed)
+//   --no-save     don't write a tape file
+//   --board HEX   board id (default 54430001; the board id is part of the world)
 //   --all         list every event, not only the big ones
 //   --no-gazette  skip the Gazette at the end
 //
 // One tick = 30 s of board time; 120 ticks = 1 hour. Runs take a second or two.
 
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { randomInt } from 'node:crypto';
+import { randomInt, getRandomValues } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,6 +35,7 @@ const sim = await imp('src/sim/index.js');
 const N = await imp('src/chronicler/names.js');
 const G = await imp('src/chronicler/gazette.js');
 const { TapeRecordType } = await imp('src/ui/cobs.js');
+const TF = await imp('src/ui/tape_file.js');
 const { EventType: E, FACTION_COUNT, REGION_COUNT } = sim;
 
 // ---- options -----------------------------------------------------------
@@ -42,7 +52,8 @@ if (flag('help') || flag('h')) {
 const seed = opt('seed') !== undefined ? Number(opt('seed')) >>> 0 : randomInt(1, 2 ** 31);
 const hours = opt('days') !== undefined ? Number(opt('days')) * 24 : Number(opt('hours') ?? 8);
 const ticks = Math.max(1, Math.round(hours * 120));
-const noise = flag('noise');
+const noise = !flag('no-noise');
+const boardId = opt('board') ? parseInt(opt('board'), 16) >>> 0 : 0x54430001;
 const showAll = flag('all');
 const TICK_MS = 30_000;
 let startMs = Date.now() - ticks * TICK_MS;
@@ -56,7 +67,7 @@ if (opt('start')) {
 // ---- world ---------------------------------------------------------------
 const config = await sim.loadBalanceConfig(pathToFileURL(path.join(root, 'balance.json')));
 const engine = new sim.SimEngine(config);
-engine.init(seed, 0x54430001);
+engine.init(seed, boardId);
 const st = engine.state;
 const ws = st.getWorldSeed();
 
@@ -99,8 +110,17 @@ function describe(type, a, b, where, magA) {
 
 const log = [];
 const counts = new Map();
+// The tape: a session marker with the clock (like a board whose clock was set at boot),
+// then inputs before the step they affect and events as they happen (schemas.md §5.4).
+const tape = [{ type: TapeRecordType.SESSION, tick: 0, reasonBoot: 1, flags: 0x01, unixEpochSec: Math.floor(startMs / 1000), sessionIndex: 1 }];
 const origPush = engine.events.pushEvent.bind(engine.events);
 engine.events.pushEvent = (tick, type, sal, cause, a, b, region, era, magA, magB, ...rest) => {
+  // salience < 2 is dropped before storage, so a board never records it either
+  if ((sal | 0) >= 2) tape.push({
+    type: TapeRecordType.EVENT,
+    tick,
+    event: { tick, eventType: type, salience: sal, causeTag: cause, actorA: a, actorB: b, regionId: region, eraId: era, magA, magB, auxRef: rest[0] ?? 0 },
+  });
   counts.set(type, (counts.get(type) ?? 0) + 1);
   if (type !== E.SEASON_SHIFT && (showAll || big.has(type) || sal >= 11)) {
     log.push({ tick, text: describe(type, realmName(a), realmName(b), place(region), magA) });
@@ -120,14 +140,15 @@ function realms() {
 // ---- run -----------------------------------------------------------------
 const opening = realms();
 const t0 = performance.now();
-const xorshift = (() => {
-  let x = (seed ^ 0x9e3779b9 ^ Date.now()) >>> 0 || 1;
-  return () => ((x ^= x << 13), (x ^= x >>> 17), (x ^= x << 5), x >>> 0);
-})();
+const randomWord = () => getRandomValues(new Uint32Array(1))[0] >>> 0; // like esp_fill_random()
 const snapshots = [];
 const every = Math.max(120, Math.ceil(ticks / 12 / 120) * 120);
 for (let t = 0; t < ticks; t++) {
-  if (noise && st.getTick() % 12 === 0) engine.mixEntropy(xorshift());
+  if (noise && st.getTick() % 12 === 0) {
+    const word = randomWord();
+    tape.push({ type: TapeRecordType.NOISE, tick: st.getTick(), rfWord: word });
+    engine.mixEntropy(word);
+  }
   engine.step();
   if (st.getTick() % every === 0 || t === ticks - 1) snapshots.push({ tick: st.getTick(), realms: realms() });
 }
@@ -136,7 +157,7 @@ const ms = performance.now() - t0;
 // ---- report --------------------------------------------------------------
 const line = '─'.repeat(72);
 console.log(line);
-console.log(`Tiny Civilizations · seed ${seed}${noise ? ' + live noise' : ''} · ${hours} h simulated (${ticks} ticks) in ${(ms / 1000).toFixed(1)} s`);
+console.log(`Tiny Civilizations · seed ${seed}${noise ? ' + live noise' : ' (no noise)'} · ${hours} h simulated (${ticks} ticks) in ${(ms / 1000).toFixed(1)} s`);
 console.log(`World clock ${clock(0)} → ${clock(ticks)}${dayOf(ticks) > 1 ? ` (day ${dayOf(ticks)})` : ''} · era: ${N.getEraName(st.getEraId())} · season: ${N.getSeasonName(st.getGlobalSeason())}`);
 console.log(line);
 
@@ -187,8 +208,40 @@ if (!flag('no-gazette')) {
   });
   console.log(`\n${line}\n${G.formatGazetteText(g)}`);
 }
-console.log(`\nReplay this exact world: npm run world -- --seed ${seed} --hours ${hours}${noise ? '  (not with --noise: noise is random)' : ''}`);
+// ---- save the tape, like docking a board, and check it replays exactly -----------
+if (!flag('no-save')) {
+  const stamp = new Date(startMs + ticks * TICK_MS);
+  const pad = (n) => String(n).padStart(2, '0');
+  const auto = `${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}-seed${seed}`;
+  const name = (opt('save') ?? auto).replace(/[^\w.-]+/g, '-').replace(/\.json$/i, '');
+  const dir = path.join(root, 'worlds');
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${name}.json`);
+  const doc = TF.buildTapeFile({ records: tape, worldState: st, epochSec: Math.floor((startMs + ticks * TICK_MS) / 1000) });
+  doc.hours = hours;
+  doc.live_noise = noise;
+  writeFileSync(file, JSON.stringify(doc));
+
+  // Self-check: rebuild from seed + tape alone, the way the Gazette and boot recovery do.
+  const back = TF.readTapeFile(JSON.parse(readFileSync(file, 'utf8')));
+  const check = new sim.SimEngine(config);
+  check.init(back.seed, back.boardId);
+  const inputs = back.records.filter(TF.isReplayInput);
+  let i = 0;
+  while (check.state.getTick() < back.tick) {
+    while (i < inputs.length && inputs[i].tick === check.state.getTick()) TF.applyReplayInput(check, inputs[i++]);
+    check.step();
+  }
+  const exact = check.state.computeCrc32() === st.computeCrc32();
+  const kb = (JSON.stringify(doc).length / 1024).toFixed(0);
+  console.log(`\nTape saved: worlds/${name}.json (${back.records.length} records, ${kb} KB) · replay check: ${exact ? 'exact' : 'MISMATCH'}`);
+  console.log(`Open it in the Gazette (start gazette.bat first): http://localhost:8000/?world=worlds/${name}.json`);
+  console.log(`Or read it here: npm run tape -- worlds/${name}.json`);
+  if (!exact) process.exitCode = 1;
+} else if (!noise) {
+  console.log(`\nOpen it in the Gazette (start gazette.bat first): http://localhost:8000/?seed=${seed}&board=${boardId.toString(16)}&hours=${hours}`);
+}
 
 function readUsage() {
-  return `npm run world -- [--seed N] [--hours H | --days D] [--start HH:MM] [--noise] [--all] [--no-gazette]`;
+  return 'npm run world -- [--seed N] [--hours H | --days D] [--start HH:MM] [--no-noise] [--save NAME | --no-save] [--board HEX] [--all] [--no-gazette]';
 }

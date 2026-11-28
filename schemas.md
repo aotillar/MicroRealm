@@ -237,3 +237,5 @@ A replay (firmware boot recovery, or the PC rebuilding a day from seed + tape) m
 - Re-apply `LONG_NIGHT` events as above. Skip every other `EVENT` record (`step()` re-creates it), and never re-append events to the tape.
 
 *Status 2026-11-28:* the firmware follows this. The PC timelapse (`src/ui/timelapse.js`) and `scripts/soak/tape_report.mjs` replay `NOISE`, `TEMP` and `LONG_NIGHT`. That's exact for solo boards: a hardware tape with 7 wakes rebuilds the board's WorldState with a matching CRC. Packet replay (networked parity) is `tasks.md` Phase 2.
+
+**Tape files.** A dock download (`scripts/soak/tape_dump.py`) is JSON: `world_state_hex` (the 3,648 B snapshot) and `tape_chunks_hex` (`TAPE_CHUNK` payloads exactly as streamed over USB), plus `pc_epoch_sec` (dock time, belonging to the snapshot's tick). `npm run world` writes the same format for desktop worlds (`worlds/*.json`), with live noise on by default like a board. `src/ui/tape_file.js` reads and writes it; the dashboard opens any tape file with `?world=<path>` and rebuilds it with `LocalSimDriver.loadTapeWorld()` in this replay order.

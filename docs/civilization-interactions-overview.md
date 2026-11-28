@@ -1,6 +1,6 @@
 # Tiny Civilizations: How the Civilizations Interact
 
-*First written 2026-11-27 from commit `fa9f8de` (Phases 0–3). **Last updated 2026-11-28 for `bb86640`** (Phase 6: pocket world, simulation batch, storytelling). §1–§10 describe the current rules. §11 has the latest measurements (20 seeds × 20,000 ticks) with the earlier runs kept for comparison. §12–§15 carry status markers. §16 plans the home base station. The canonical technical spec is `architecture.md`; open work is `tasks.md`.*
+*First written 2026-11-27 from commit `fa9f8de` (Phases 0–3). **Last updated 2026-11-28 for `bb86640`** (Phase 6: pocket world, simulation batch, storytelling). §1–§10 describe the current rules. §11 has the latest measurements (20 seeds × 20,000 ticks) with the earlier runs kept for comparison. §12–§15 carry status markers. §16 plans the home base station. §17 parks ideas that aren't planned. The canonical technical spec is `architecture.md`; open work is `tasks.md`.*
 
 ---
 
@@ -947,6 +947,25 @@ Storage was never the tight limit. A day of tape measured on the real board is ~
 - A spare **XIAO ESP32-C5**: same chip and build as the pocket board, so the simplest start.
 - A **LilyGO T-Dongle-S3**: arguably ideal. It plugs straight into a wall charger, its small screen can show the latest headline, and its SD slot gives a practically unlimited archive. It needs the S3 build target and a display driver.
 - Power it from a **wall charger, not a PC port.** Many PCs cut USB power when they sleep. Wall chargers don't auto-switch-off the way battery banks can.
+
+---
+
+## 17. Ideas (not planned)
+
+*Parked 2026-11-28. Nothing here is in `tasks.md`. Revisit after living with the base station and reading a few worlds' Gazettes.*
+
+### The world senses your day
+Today's outside inputs are real but carry no meaning: radio noise is pure dice, and temperature only nudges the seasons. The world would feel more alive in your pocket if what it senses meant something, so its history reflected your day. Each signal would be recorded on the tape like noise and temperature, so replay still works.
+
+| Your day | The world |
+| :--- | :--- |
+| Many Wi-Fi networks around (downtown) | ports boom, trade and rumors spread |
+| Many Bluetooth devices nearby (crowds) | unrest, festivals, plague risk |
+| Quiet, no networks (home, outdoors) | calm years, harvests, stability |
+| Night (clock from the base station) | armies camp, intrigue rises |
+| On the battery bank vs plugged in | a voyage season vs a harbor season |
+
+The goal is a Gazette line like "while you were downtown at 2 PM, the Free Ports grew rich and declared war". Cost: Wi-Fi and BLE scans in the firmware, which briefly compete with ESP-NOW and use some power, plus one batch of simulation rules (JS + C++, golden seeds, soak).
 
 ---
 

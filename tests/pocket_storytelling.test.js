@@ -223,3 +223,31 @@ test('5. Long Night wakes replay idempotently: seed + tape rebuilds the counter 
   assert.equal(built.finalState.getLongNightCount(), 2);
   assert.equal(built.finalState.computeCrc32(), live.state.computeCrc32());
 });
+
+test('6. Tape files: a live-noise world saved in the board dock format reloads bit-for-bit through LocalSimDriver.loadTapeWorld', async () => {
+  const { buildTapeFile, readTapeFile } = await import('../src/ui/tape_file.js');
+  const config = await loadBalanceConfig();
+  const live = new LocalSimDriver({ seed: 0x1234abcd, boardId: 0x54430001, config, liveNoise: true });
+  live.step(600); // 50 noise words, recorded as NOISE like a board's RF entropy
+  const noiseCount = live.getTapeRecords().filter((r) => r.type === TapeRecordType.NOISE).length;
+  assert.equal(noiseCount, 50);
+  live.engine.applyLongNight(1, 1);
+  live.getTapeRecords().push({
+    type: TapeRecordType.EVENT,
+    tick: live.getStateView().getTick(),
+    event: { tick: live.getStateView().getTick(), eventType: EventType.LONG_NIGHT, salience: 11, causeTag: 0, actorA: 255, actorB: 255, regionId: 255, eraId: 0, magA: 1, magB: 1, auxRef: 0 },
+  });
+  live.step(120);
+
+  const file = JSON.parse(JSON.stringify(buildTapeFile({ records: live.getTapeRecords(), worldState: live.getStateView(), epochSec: 1795900000 })));
+  const tape = readTapeFile(file);
+  assert.equal(tape.records.length, live.getTapeRecords().length);
+  assert.equal(tape.tick, 720);
+
+  const viewer = new LocalSimDriver({ config, liveNoise: true });
+  await viewer.loadTapeWorld({ seed: tape.seed, boardId: tape.boardId, records: tape.records, targetTick: tape.tick, epochSec: tape.epochSec });
+  assert.equal(viewer.getStateView().computeCrc32(), live.getStateView().computeCrc32());
+  assert.equal(viewer.getStateView().getLongNightCount(), 1);
+  assert.deepEqual(viewer.clockAnchor, { tick: 720, epochMs: 1795900000 * 1000 });
+  assert.equal(viewer.liveNoise, true, 'live noise resumes after the replay');
+});

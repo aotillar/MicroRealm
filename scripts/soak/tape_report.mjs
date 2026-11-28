@@ -91,7 +91,7 @@ const replayed = [];
 const origPush = engine.events.pushEvent.bind(engine.events);
 engine.events.pushEvent = (...a) => {
   const [tick, eventType, salience, causeTag, actorA, actorB, regionId, eraId, magA, magB, auxRef] = a;
-  replayed.push({ tick, eventType, salience, causeTag, actorA, actorB, regionId, eraId, magA, magB, auxRef });
+  if ((salience | 0) >= 2) replayed.push({ tick, eventType, salience: Math.min(15, salience | 0), causeTag, actorA, actorB, regionId, eraId, magA, magB, auxRef });
   return origPush(...a);
 };
 
