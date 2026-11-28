@@ -1,6 +1,6 @@
 # Tiny Civilizations: How the Civilizations Interact
 
-*First written 2026-11-27 from commit `fa9f8de` (Phases 0–3). **Updated 2026-11-28** after the rebalance and the C++ port (uncommitted working tree on top of `fa9f8de`). The numbers in §11 come from 20 seeds × 20,000 ticks against the current `balance.json`, with the earlier run kept for comparison.*
+*First written 2026-11-27 from commit `fa9f8de` (Phases 0–3). **Last updated 2026-11-28 for `bb86640`** (Phase 6: pocket world, simulation batch, storytelling). §1–§10 describe the current rules. §11 has the latest measurements (20 seeds × 20,000 ticks) with the earlier runs kept for comparison. §12–§15 carry status markers. The canonical technical spec is `architecture.md`; open work is `tasks.md`.*
 
 ---
 
@@ -26,7 +26,7 @@ Tiny Civilizations is a **zero-player world** that runs continuously on a small 
 
 At one tick per 30 seconds, a dynasty lasts hours and a world era lasts days. The world is meant to sit on a desk and be checked in on, like an aquarium with politics.
 
-Right now the whole simulation runs in JavaScript in the browser (`index.html`), written to match the future C++ firmware byte for byte. Phase 4, the hardware port, has not started.
+The simulation runs in two bit-identical forms: JavaScript in the browser (`index.html`) and C++ firmware on the ESP32 (current target: a Seeed XIAO ESP32-C5). A parity test keeps them in lockstep. Since Phase 6 the board also keeps a **chronicle tape** in flash, so a day carried in your pocket can be downloaded and replayed later (§14).
 
 ---
 
@@ -46,7 +46,7 @@ A faction is a realm with a ruler. It starts with:
 | **Stability** | legitimacy, decadence, war exhaustion, unrest in its provinces | Decides whether the realm holds together or breaks apart. |
 | **Bandit memory** (6 numbers) | how well each kind of action has paid off recently | "Emboldened by recent plunder" or "chastened by a failed siege." |
 
-The game starts with **6–10 factions** spread apart on the island. More appear later through rebellions and succession splits (see §6).
+The game starts with **6–8 factions** spread apart on the island. More appear later through rebellions and succession splits (see §6), but the rules keep about 8–9 alive at a time: rebellions only found new realms while slots are under the cap. The board has 16 slots in all.
 
 ### The relationship ledger (every faction pair)
 Every faction keeps a 4-byte record about **every other faction**. Nearly all interaction runs through it:
@@ -109,9 +109,9 @@ flowchart LR
 Each choice is stamped with a **cause tag**, the single biggest reason behind it (grudge, greed, hegemon threat, peace boredom…). That tag is how the Gazette later says *why* something happened.
 
 ### What alliances mean (and don't)
-An alliance is a **non-aggression pact with a defensive call to arms**. Allies won't pick each other as war or spy targets. When a faction is attacked, **up to 2 of its allies** declare war on the attacker. An ally skips the call if it is also allied with the attacker, already at war with it, exhausted (≥ 90), or short of troops (< 180 manpower). Allies are *not* called when their partner is the aggressor. Alliances fade on their own when allies share a border during long peace. Any war or coalition between the two tears the alliance up.
+An alliance is a **non-aggression pact with a defensive call to arms**. Allies won't pick each other as war or spy targets. When a faction is attacked, **up to 2 of its allies that border the attacker** declare war on it. An ally skips the call if it is also allied with the attacker, already at war with it, exhausted (≥ 90), or short of troops (< 180 manpower). Allies are *not* called when their partner is the aggressor. Alliances fade on their own when allies share a border during long peace. Any war or coalition between the two tears the alliance up.
 
-Joining allies **don't need a shared border** with the attacker. An ally that can't reach the attacker sits in a war with no front line until the war-boredom clock ends it (see §11).
+*(History: the first version let allies anywhere join, which produced frontless "paper wars," 41% of all war-time. Requiring a shared border with the attacker cut that to 13%. See §11.)*
 
 ---
 
@@ -126,13 +126,13 @@ stateDiagram-v2
     Allied --> Neutral: idle alliance decays<br/>(border + long peace)
     Neutral --> AtWar: AI declares war<br/>or peace-boredom guard<br/>or coalition<br/>or rebellion
     Allied --> AtWar: coalition / rebellion<br/>(breaks the alliance)
-    AtWar --> Truce: both sides bored (200+ ticks)<br/>or one side exhausted
+    AtWar --> Truce: this war is 4 h+ old (roll)<br/>or one side exhausted
     Truce --> Neutral: 120-tick truce expires
     AtWar --> [*]: one side loses its last province
 ```
 
 ### Fighting
-War is fought **province by province along the border**. Each tick, every province an at-war faction holds gets a 1-in-10 roll to attack an adjacent enemy province, with at most one attack per faction per tick:
+War is fought **province by province along the border**. Each tick, every province an at-war faction holds gets a 1-in-15 roll to attack an adjacent enemy province, with at most one attack per faction per tick. A **Grand Citadel** landmark gives its defender +12.
 
 ```text
    ATTACKER POWER                               DEFENDER POWER
@@ -152,11 +152,12 @@ Invaders lose extra manpower in forests and mountains that aren't their home (gu
 
 ### How wars end
 Nobody chooses to make peace. Peace happens to them:
-- **War boredom:** once both sides have fought 200+ ticks, each politics pulse has a 1-in-6 chance of a white peace.
+- **War boredom (per pair):** each pair of enemies has its own war clock, stored in spare diplomacy bits. Once *this* war is 480 ticks (4 h) old, each politics pulse has a 1-in-18 chance of a white peace.
 - **Exhaustion:** if either side's war exhaustion reaches 160, peace is immediate.
 - Peace gives a **120-tick truce**. During it neither side can declare on the other.
-- Exhaustion now builds at half the old rate (+1 every 4 ticks), so it takes ~640 ticks to force peace. In practice the boredom clock almost always ends wars first.
+- Exhaustion builds at +1 every 4 ticks, so it takes ~640 ticks to force peace.
 - A faction at war refills garrisons at half speed, so a long siege wears a province down.
+- **Conquest often ends wars first.** Median war length is ~4.3 h (§11). Many wars end when the loser is simply wiped out, faster than the 12–48 h arcs the design wants (`tasks.md` 2.1).
 
 ### The peace-boredom guard (no "eternal hugbox")
 If the **whole island** goes 160 ticks without a single war, the engine forces one: it finds the bordering pair who like each other least and starts a war between them, tagged *peace boredom*.
@@ -170,18 +171,18 @@ Most of the drama comes from realms breaking apart. Several paths create a new f
 ```mermaid
 flowchart TD
     subgraph Pressure
-        OE[Too many provinces<br/>over governing cap<br/>6 + rationality bonus] --> DEC[Decadence ↑<br/>Legitimacy ↓]
+        OE[Too many provinces<br/>over governing cap<br/>8 + rationality bonus] --> DEC[Decadence ↑<br/>Legitimacy ↓]
         CD[Province culture drifts<br/>away from the crown] --> SEP[Separatism ↑ · Unrest ↑]
         CQ[Conquered, non-core<br/>province] --> SEP
         DEC --> SEP
     end
 
     SEP -->|unrest ≥145 or unrest+sep ≥210| REB{{REBELLION}}
-    REB -->|old core nation is dead<br/>and < 13 factions alive| RES[That nation is<br/>RESURRECTED as the rebels]
-    REB -->|< 11 factions alive| NEW[A new rebel faction<br/>at war with its old master]
+    REB -->|old core nation is dead<br/>and < 9 factions alive| RES[That nation is<br/>RESURRECTED as the rebels]
+    REB -->|< 8 factions alive| NEW[A new rebel faction<br/>at war with its old master]
     REB -->|otherwise| RAZE[Province is razed:<br/>empty for 25 ticks]
 
-    DEATH[Ruler dies<br/>old age / mortality roll] -->|8+ provinces and<br/>legitimacy ≤ 165| PART{{CONFEDERATE PARTITION}}
+    DEATH[Ruler dies<br/>old age / mortality roll] -->|10+ provinces and<br/>legitimacy ≤ 165| PART{{CONFEDERATE PARTITION}}
     PART --> HEIR[Half the realm splits off<br/>as a sibling dynasty]
 
     HEG[Hegemon: 19+ provinces<br/>or very threatening] -->|neighbors gang up| COAL{{COALITION WAR}}
@@ -214,10 +215,21 @@ Seasons change which land is valuable. Drought hurts plains and deserts; Ice hur
 
 | Era | Condition |
 | :--- | :--- |
-| **Age of Ash** | heavy plague (total > 240), or wars ≥ factions alive + 2 |
-| **Twilight** | average decadence ≥ 8 |
-| **Golden Age** | average prosperity ≥ 2,700 and wars ≤ factions alive |
+| **Age of Ash** | heavy plague (total > 220), or wars ≥ realms alive (min 4) |
+| **Twilight** | any average decadence, or average war exhaustion ≥ 12 |
+| **Golden Age** | average prosperity ≥ 2,800 and wars ≤ ⅔ of realms |
 | **Age of Legends** | anything else |
+
+All four eras now occur, roughly Legends 40%, Golden 30%, Ash 18%, Twilight 13% (§11). On the board, the chip's temperature also bends the seasons. A warm pocket (≥ +4 °C above its running baseline) pushes the next season to **Drought**; a cold car (≤ −4 °C) pushes it to **Ice**.
+
+### Landmarks (places that last)
+Up to **4 landmarks** can exist at once, stored in the world header:
+- **Grand Citadels:** found in rich, fortified provinces; +12 defense
+- **Trade Emporiums:** rich coastal or river provinces; +prosperity
+- **Sacred Sanctuaries:** founded at a capital when a festival forges a relic; −unrest
+- **Ruined Capitals:** sacked capitals
+
+The holder gains renown and era score every 12 ticks, and the AI targets landmark provinces in war. Each landmark tracks how many hours its current holder has kept it. Today they change hands too often (~23 times a day across the 4), so a citadel's story lasts hours rather than weeks (`tasks.md` 2.2).
 
 Each faction also has its own age: **Dark Age** after a bad run (−15% tax), a **Heroic Age** buff on recovering from one, or a **Golden Age** (+20% tax) after a strong run. Bigger realms need more success to reach a Golden Age.
 
@@ -271,6 +283,10 @@ sequenceDiagram
 
 The rules lean toward **the newcomer**. A fresh island can't be conquered outright: raids are capped and bleed across the ocean, defenders fight better at home, and contact speeds up their tech. The **elder** island pays in a different way: returning ships bring disease and foreign ideas that hit its crowded, decadent ports hardest.
 
+Two Phase 6 additions:
+- **Reunion:** when a storm-shrouded neighbor is heard again, a `REUNION` event records how long the sea was closed.
+- **Neighbors survive a power cut:** known neighbors and the fleet schedule are saved with each hourly snapshot, so a reboot reconnects quietly instead of announcing a new First Contact. Catch-up now runs in 50-tick chunks, so a long fast-forward can't trip the board's watchdog.
+
 ---
 
 ## 10. How the story gets told
@@ -292,27 +308,79 @@ The sifter looks for four story shapes:
 
 Candidates are ranked by **how rare that kind of story has been** ("select the unexpected"), so the front page favors surprises over routine wars. Each event's link to its actor's previous event lets the Gazette trace a cause chain backward.
 
-A real edition (seed 2026, after one simulated day):
+Since Phase 6 an edition contains:
+- the headline
+- **continuing storylines** (ongoing wars by hour, hegemons, landmark holders)
+- three **time-stamped** briefs
+- the 24 h map diff
+- **power rankings** with each realm's motto and its ruler's epithet
+- **ruler obituaries**
+- **world landmarks** and relics
+- a **Follow Realm** spotlight
+
+A real edition (seed 1047162402, 8 simulated hours starting at 9:00 am, `bb86640`):
 
 ```text
-=== THE MORNING GAZETTE — EDITION #1 (DAY 2, TICK 2880) ===
-Turn of the Wheel: Chroniclers Proclaim the Age of Legends
+=== THE MORNING GAZETTE — EDITION #1 (DAY 1, TICK 960) ===
+Age of Twilight | Ash & Plague | 17:00 (today)
 
---- REGIONAL BRIEFS ---
-1. Khanate of Halethheim at Fernford: Chroniclers log Relic Forged tied to
-   emboldened marshals riding recent victories, ...
+Two Thrones from One: Hegemony of Ironuncrest Breaks Free of Republic of Caelelmere
+Confederate Partition — Succession Crisis [15:12 (today)]
+
+--- CONTINUING STORYLINES ---
+- Hegemony of Ironuncrest commands 24 provinces as Continental Hegemon.
+- Hour 4 of the war between Wardenate of Rivenosmont and Imperium of Thalemia.
+- Hegemony of Ironuncrest has held The Red Amphitheater of Stoneridge for 2h.
+
 --- POWER RANKINGS ---
-1. Imperium of Solasland: 7 prov, 2587 renown, 7510g, tech 15
-2. Throne of Dravuncrest: 8 prov, 2379 renown, 6696g, tech 15
+1. Hegemony of Ironuncrest ("By Banners and Crown") — Arch-Prelate Oswin III
+   of House Therian "the Sacker": 24 prov [HEGEMON]
+3. Imperium of Thalemia ("By Tides and Crown") — Imperator Mirella I ...: 10 prov
 ```
+
+Known Gazette issues from that run (`tasks.md` 2.5–2.6):
+- every ruler got the same epithet ("the Sacker")
+- briefs and obituaries name a realm by its faction **slot**, so after a slot is reused, old events carry the new occupant's name
 
 ---
 
 ## 11. What actually happens in a run
 
-To see how the rules play out, I ran **20 seeds × 20,000 ticks** (about 7 simulated days each) and logged every event and decision. That was done once on the original balance (2026-11-27) and again after the rebalance (2026-11-28). The full 100-seed soak harness passes all 5 invariants on the new balance (100/100), and all 35 tests pass, including C++ ↔ JS bit-exact parity.
+To see how the rules play out, I ran **20 seeds × 20,000 ticks** (about 7 simulated days each) and logged every event and decision. This was done three times: on the original balance (`fa9f8de`), after the first rebalance (`10c12c3`), and after Phase 6 (`bb86640`).
 
-### Before and after the rebalance
+### Latest: after Phase 6 (`bb86640`, 2026-11-28)
+Verification: 48/48 tests (incl. C++ ↔ JS parity), 100-seed soak 100/100, multi-board soak 10/10.
+
+| Measure | Original | First rebalance | **Phase 6 (current)** | Target |
+| :--- | :--- | :--- | :--- | :--- |
+| Realms alive (avg) | 15.8 | 12.0 | **8.7** | 5–8 |
+| Largest realm (avg provinces) | 8.0 | 10.8 | **13.1** | — |
+| Events per day | 945 | 743 | **~460–490** (soak median 0.159/tick ≈ 458; this 20-seed run 487) | 430–575 |
+| Typical war | ~40 min | ~1.9 h | **~4.3 h** median, p90 ~7 h | 12–48 h |
+| Wars at once (avg) | 6.5 | 11.2 | **6.7** | — |
+| Frontless "paper wars" | — | 41% | **13%** | low |
+| War declarations per day | 232 | 129 | **32** | — |
+| Provinces changing hands per day | 30 | 188 | **169** | — |
+| Rebellions / dynasty extinctions per day | 67 / 2.4 | 69 / 10.2 | **64 / 5.8** | fewer |
+| Landmark captures per day | — | — | **~23** | days-to-weeks per landmark |
+| World eras (Legends / Golden / Ash / Twilight) | 11 / 1 / 88 / 0% | 16 / 61 / 22 / 1% | **40 / 30 / 18 / 13%** | all in use |
+
+```mermaid
+xychart-beta
+    title "Typical war length, hours (target 12-48)"
+    x-axis ["Original", "1st rebalance", "Phase 6"]
+    y-axis "hours" 0 --> 12
+    bar [0.7, 1.9, 4.3]
+```
+
+**What this means:**
+- Story volume, realm count and eras are now on target.
+- Wars still run in hours, not days, and the island still churns: ~64 rebellions a day, and landmarks flip ~23 times a day. That's `tasks.md` Phase 2.
+- Single seeds vary a lot. Seed 1047162402 had 177 province captures in its first 8 hours, about 3× the average pace, because a hegemon rose early.
+
+The subsections below are the **earlier** (first rebalance, `10c12c3`) analysis, kept for history.
+
+### Before and after the first rebalance
 
 | Measure | Before | After | Read |
 | :--- | :--- | :--- | :--- |
@@ -447,43 +515,45 @@ Board A ran alone for 72 simulated hours, then a fresh Board B connected. All 10
 
 ## 12. Where the project stands
 
-> [!NOTE]
-> **Update 2026-11-28 (later):** Gemini built the §15 work packages as Phase 6: chronicle tape, exact recovery, Long Night, Reunion, 6–8 realms, per-pair war clock, landmarks, temperature seasons, clock mapper, epithets, storylines, Follow Realm and timelapse. After fixes to the boot replay, everything passes: 48/48 tests, soak 100/100 at ~458 events/day, archipelago soak 10/10, clean ESP-IDF C5 build. Finished phases now live in `history.md`. Open work (hardware validation, networked replay parity, pacing) is in `tasks.md`. The table below is the earlier snapshot.
+*Current as of `bb86640` (2026-11-28). Finished phases are archived in `history.md`; open work is in `tasks.md`.*
 
-| Phase | Status |
+| Phase (original numbering, `history.md`) | Status |
 | :--- | :--- |
 | 0. Binary layouts, PRNG, fixed-point math | ✅ done |
-| 1. Simulation engine + 100-seed soak harness | ✅ done (re-passes 100/100 after rebalance) |
+| 1. Simulation engine + 100-seed soak harness | ✅ done (100/100 on current balance) |
 | 2. PC map, story sifter, Gazette, tuning dashboard | ✅ done |
-| 3. Virtual multi-board archipelago | ✅ done |
-| 4. C++ port to ESP32 + 24 h hardware burn-in | 🟨 port, flash ring, USB/COBS transport, ESP-NOW transport and WebSerial driver marked done. C++ parity test passes against all 5 golden seeds. 24 h burn-in (T4.5) still open; a smoke run on an ESP32-C5 is recorded in `tasks.md` but not verified here |
-| 5. Post-burn-in (RF entropy, Gazette archiving) | ⬜ new, not started |
+| 3. Virtual multi-board archipelago | ✅ done (10/10) |
+| 4. C++ port, flash ring, USB/COBS + ESP-NOW transport | ✅ done; C++ ↔ JS parity on 5 golden seeds. The 24 h burn-in moved to `tasks.md` Phase 0 |
+| 5. Live RF entropy mixing, Gazette archive | ✅ done |
+| 6. Pocket world: chronicle tape, exact recovery, simulation batch, storytelling | ✅ done in software; boot replay fixed on top (live order, muted TX, catch-up chunks, saved schedule, −32 KB RAM) |
 
-None of this is committed yet. Everything sits in the working tree on top of `fa9f8de`.
+| Open work (`tasks.md`) | What |
+| :--- | :--- |
+| **Phase 0. Hardware validation** | Flash the C5, prove power-cut recovery on real hardware, 24 h burn-in (heap, watchdog, tick time, battery draw) |
+| **Phase 1. Networked replay parity** | JS catch-up order to match C++, timelapse replays packets, C++ sea-lane parity test, guard against old-world tape, never apply an unrecorded input |
+| **Phase 2. Pacing & readability** | Longer wars (window *and* slower sieges), landmarks that last days, less rebellion churn, realm-count decision, Gazette lineage naming, epithet variety |
 
-### Open points from this review
+### Status of the earlier review points
 
-| # | Point | Status |
+| # | Point (raised 2026-11-27/28) | Status now |
 | :--- | :--- | :--- |
-| 1 | Map saturates at 16 small realms; coalition / partition / phoenix unused | ✅ fixed |
-| 2 | Age of Ash is the permanent era | ⚠ **over-corrected**: now Golden Age is (61%), even during ~11 wars |
-| 3 | Wars too short and rarely move borders | 🟨 borders now move; wars still end on a ~2 h timer, none past 6 h |
-| 4 | Alliances never defensive | ✅ added, but creates **frontless "paper wars"** (41% of war-time) |
-| 5 | War causes all read "recent victories" | ✅ fixed for aggressors; allied joins are all "border fear" |
-| 6 | Event volume too high for the ring buffer | 🟨 945 → 743/day; ring holds ~2.6 days vs 3.3–4.4 target |
-| 7 | Gazette briefs dominated by *Relic Forged* | ⚠ new: rarity ranking hides the routine wars |
-
-Possible directions (designer's call):
-- **Eras:** judge Golden/Ash by wars *per faction*, or by border-moving wars only.
-- **Paper wars:** let only allies that border the attacker join, or let a frontless ally drop out early.
-- **War length:** a per-pair war clock (today `war_ticks` is per faction) or a much longer boredom window would let some wars run for days.
-- **Briefs:** reserve one brief slot for the biggest border change of the day.
+| 1 | Map saturated at 16 small realms; coalition / partition / phoenix unused | ✅ fixed: ~9 realms; coalitions and partitions fire |
+| 2 | One era dominated (first Ash, then Golden) | ✅ fixed: all four eras in use |
+| 3 | Wars too short; borders rarely moved | 🟨 borders move; wars ~4.3 h median, target 12–48 h (`tasks.md` 2.1) |
+| 4 | Alliances never defensive, then frontless "paper wars" | ✅ fixed: defensive allies must border the attacker (41% → 13%) |
+| 5 | War causes all read "recent victories" | ✅ fixed |
+| 6 | Event volume too high for the ring buffer | ✅ fixed: ~460–490/day, ring holds ~4 days |
+| 7 | Gazette briefs dominated by *Relic Forged* | ✅ fixed: briefs carry sacks, battles, schisms |
+| 8 | New: repeated epithets, slot-reuse naming in the Gazette | ⬜ open (`tasks.md` 2.5–2.6) |
 
 ---
 
 ## 13. Direction
 
 *Review from three angles (art director, game designer, architect), 2026-11-28. These are recommendations, not decisions.*
+
+> [!NOTE]
+> **Status (`bb86640`):** most of this section was built in Phase 6. Each table below now carries its status. What's still open lives in `tasks.md`.
 
 ### Verdict
 Keep the simulation **deterministic**. Don't stir radio noise into its dice. The architecture from the original research was right. Where the build falls short of that research is **pacing and memory**, not randomness.
@@ -530,6 +600,8 @@ Radio noise has a better home **as weather, not as dice.** Measure real channel 
 | Known peers (`ArchipelagoNode` peer table) aren't saved with the checkpoint | After a power cut, every neighbor triggers a fresh **First Contact**. That event is important enough (salience 12) to be written into the permanent Annals, so the Annals gain a duplicate entry every time the power drops. | Save peer board IDs and catch-up flags with the checkpoint. |
 | Received packets since the last checkpoint aren't recorded | A rolled-back hour on a networked board replays differently from what the PC already printed. | Keep a small tick-stamped log of received packets and replay it after recovery. |
 
+**Status:** ✅ both fixed. Neighbors and the fleet schedule are saved with each snapshot, and packets, noise words and temperatures are recorded on the chronicle tape and replayed in live order (`schemas.md` §5.4).
+
 ### Pacing: the world runs too fast for a daily check-in
 
 ```text
@@ -540,15 +612,17 @@ Radio noise has a better home **as weather, not as dice.** Measure real channel 
  design brief                                       ██████████████████
 ```
 
+**Status:** wars are now ~4.3 h median (p90 ~7 h), up from ~2 h, but still short of the brief (`tasks.md` 2.1).
+
 ### The research's five check-in rules against the current build
 
 | Rule | Status |
 | :--- | :--- |
-| 01 Human-speed pacing (arcs over 12–48 h) | ✗ Wars end on a ~2 h timer. 743 events/day against the playbook's ~518 (0.18/tick). |
-| 02 Morning Gazette | ✓ Built, but the regional briefs drown in *Relic Forged*. |
-| 03 Lasting map scars (ruins that successors fight over) | ✗ Landmarks are names on the PC only. The simulation doesn't know they exist. |
+| 01 Human-speed pacing (arcs over 12–48 h) | 🟨 Events now ~460–490/day, on target. Wars ~4.3 h, still short (`tasks.md` 2.1). |
+| 02 Morning Gazette | ✓ Built. Briefs now carry real politics, and editions add storylines, time stamps, epithets and obituaries. Open: epithet variety, slot-reuse naming (2.5–2.6). |
+| 03 Lasting map scars (ruins that successors fight over) | 🟨 4 landmarks now live in the simulation and matter in play, but they change hands ~23 times a day (2.2). |
 | 04 Rare hidden events (rebel press, corsair league) | ✗ None built. These are where the sense of wonder comes from. |
-| 05 Decline you can follow, act by act | 🟨 Coalitions and partitions now fire, but ~10 dynasties a day go extinct. That reads as noise more than tragedy. |
+| 05 Decline you can follow, act by act | 🟨 Coalitions and partitions fire; extinctions down to ~6/day, but ~64 rebellions/day still read as churn (2.3). |
 
 **Art direction: fewer, bigger, slower.** Twelve realms on 48 provinces looks like confetti on the map. Six to eight long-lived realms, wars that can last a day, and eras that mean something make a more readable piece. Today the era usually reads "Golden Age" during eleven simultaneous wars (§11).
 
@@ -556,18 +630,21 @@ Radio noise has a better home **as weather, not as dice.** Measure real channel 
 
 | # | Step | Area |
 | :--- | :--- | :--- |
-| 1 | **Commit** the rebalance and C++ port, which are still uncommitted on top of `fa9f8de` | housekeeping |
-| 2 | **Fix the reboot gaps:** save known peers with the checkpoint; record received packets between checkpoints | architecture |
-| 3 | ~~Rewrite T5.1 as radio weather~~ *Superseded:* T5.1 noise mixing is already built (on by default). Keep it, but **record each noise word** (see §14) | architecture |
-| 4 | **Slow the world:** give each pair of factions its own war clock (today `war_ticks` is per faction); cap the map at ~8 living realms; aim for ~500 events/day; judge eras by wars per realm; let only allies that border the attacker join | game design |
-| 5 | **Make memory part of the simulation:** keep ruins and relics in the world state so they matter in play, then add 3–5 rare hidden events. Unused space for small additions: 20 bytes in the header, 1 per faction, plus 448 spare bytes in the flash sector | game design / art |
-| 6 | **Rebalance the Gazette:** keep one brief slot for the day's biggest border change so routine wars aren't always pushed out by relics | art direction |
+| 1 | ✅ **Commit** the rebalance and C++ port *(done: `10c12c3`, then `bb86640`)* | housekeeping |
+| 2 | ✅ **Fix the reboot gaps:** save known peers with the checkpoint; record received packets between checkpoints | architecture |
+| 3 | ✅ ~~Rewrite T5.1 as radio weather~~ *Superseded:* keep T5.1 noise mixing, but **record each noise word** *(done: `NOISE` tape records)* | architecture |
+| 4 | 🟨 **Slow the world:** give each pair of factions its own war clock (today `war_ticks` is per faction); cap the map at ~8 living realms; aim for ~500 events/day; judge eras by wars per realm; let only allies that border the attacker join *(done, except war length: `tasks.md` 2.1)* | game design |
+| 5 | 🟨 **Make memory part of the simulation:** keep ruins and relics in the world state so they matter in play, then add 3–5 rare hidden events. Unused space for small additions: 20 bytes in the header, 1 per faction, plus 448 spare bytes in the flash sector *(landmarks done; rare hidden events not started)* | game design / art |
+| 6 | ✅ **Rebalance the Gazette:** keep one brief slot for the day's biggest border change so routine wars aren't always pushed out by relics *(outcome achieved: briefs no longer dominated by relics)* | art direction |
 
 ---
 
 ## 14. The World in Your Pocket
 
 *Added 2026-11-28. Design notes for the project's real use case: a world you carry all day and check in on later.*
+
+> [!NOTE]
+> **Status (`bb86640`):** built in software as Phase 6. The chronicle tape (1.5 MB, not the 2 MB proposed below), exact recovery, saved neighbors, Long Night, temperature seasons, the clock mapper and the seed + tape timelapse all exist. Not yet proven on hardware (`tasks.md` Phase 0). The timelapse is exact for solo boards only (Phase 1).
 
 ### The idea
 The appeal isn't randomness. It's that **this world lived through your day**. You carry a board around, and in the evening (or a week later) you open the Gazette or a timelapse to see what unfolded in your pocket. The inspirations are the Rick and Morty microverse battery and the French project Microcontrôland.
@@ -597,18 +674,17 @@ Expect **a few power-offs a day**: unplugging, swapping between bank and car, th
  22:00 ▏ docked at the PC                → the Gazette is printed
 ```
 
-### What a power cut does today
+### What a power cut did before Phase 6, and now
 
-| What | After a power cut today |
-| :--- | :--- |
-| World state | Rolls back to the last hourly checkpoint, so up to 1 h of world is lost |
-| **Events (the story)** | **All events not yet sent to the PC are lost.** The event ring and Annals live in RAM only. |
-| The lost hour | Replays differently, because the noise mixing (T5.1) isn't recorded |
-| Neighbor boards | Forgotten. Each neighbor triggers a duplicate "First Contact" in the Annals |
-| Time | The board doesn't know how long it was off |
+| What | Before Phase 6 | Now (`bb86640`) |
+| :--- | :--- | :--- |
+| World state | Rolled back up to 1 h to the last checkpoint | Snapshot + tape replay rebuilds it to within ~12 ticks of the cut |
+| **Events (the story)** | **Lost unless already sent to the PC** (RAM only) | Saved on the chronicle tape as they happen |
+| The lost hour | Replayed differently (noise not recorded) | Replays exactly: noise, packets and temperature are recorded |
+| Neighbor boards | Forgotten; duplicate "First Contact" | Saved with the snapshot, along with the fleet schedule |
+| Time | Unknown | Still unknown without an RTC; the PC anchors sessions on docking |
 
-> [!WARNING]
-> With a few cuts a day and no SD card, the pocket use case loses **most of each day's story**. By the evening the Gazette only covers events since the last cut. Saving the story on the board is the first thing to fix.
+Before Phase 6, a few cuts a day meant losing most of each day's story. The tape fixes that, pending the hardware proof in `tasks.md` 0.1.
 
 ### The fix: internal flash as the chronicle tape
 
@@ -663,8 +739,8 @@ How often the power goes off can become part of the story: a day of many cuts co
 | Power cuts / boot count | ✅ free | Long Night events; restless eras |
 | Session length (uptime) | ✅ free | Long uninterrupted days → stable golden ages |
 | Neighbor boards in range | ✅ built | Sea lanes open, close and reopen; reunion lore |
-| T5.1 radio noise | ✅ built (needs recording) | Uniqueness |
-| Chip temperature (internal sensor; check C5 support) | 🟨 small code change | Seasons: warm pocket = drought, cold car = ice |
+| T5.1 radio noise | ✅ built and recorded | Uniqueness |
+| Chip temperature (internal sensor, sampled hourly) | ✅ built | Seasons: warm pocket = drought, cold car = ice |
 | Wi-Fi networks nearby | 🟨 possible later | Busy city = trade and rumors. Scanning competes with ESP-NOW and costs power. |
 | Battery level | ✗ bank doesn't report it | Later, with a LiPo on the XIAO battery pads |
 | Real clock time | ✗ no RTC | See below |
@@ -693,19 +769,32 @@ The Gazette feels like garble mostly because there's **nothing to attach to**, n
 
 | # | Step | Needs new hardware? |
 | :--- | :--- | :--- |
-| 1 | **Chronicle tape** partition: events, noise words, packets, session markers | No |
-| 2 | **Exact recovery**: snapshot + tape replay, no duplicate events, neighbors saved | No |
-| 3 | **Long Night** event and the "world sleeps / world moved on" rule | No |
-| 4 | **Dock sync**: PC copies the tape, acknowledges, board clears; PC rebuilds a **tick-by-tick timelapse** from seed + tape | No |
-| 5 | **Temperature → seasons** | No (check C5 sensor) |
-| 6 | **Pacing and identity**: slower world, 5–8 realms, named rulers, storylines (§13) | No |
-| 7 | Later: SD card, LiPo battery level, RTC, on-board screen (e.g. T-Dongle-S3) | Yes |
+| 1 | ✅ **Chronicle tape** partition: events, noise words, packets, session markers | No |
+| 2 | ✅ **Exact recovery**: snapshot + tape replay, no duplicate events, neighbors saved *(hardware proof: `tasks.md` 0.1)* | No |
+| 3 | ✅ **Long Night** event and the "world sleeps / world moved on" rule | No |
+| 4 | ✅ **Dock sync**: PC copies the tape, acknowledges, board clears; PC rebuilds a **tick-by-tick timelapse** from seed + tape *(solo boards; networked: Phase 1)* | No |
+| 5 | ✅ **Temperature → seasons** | No |
+| 6 | 🟨 **Pacing and identity**: slower world, 5–8 realms, named rulers, storylines (§13) *(identity done; war length and churn: Phase 2)* | No |
+| 7 | ⬜ Later: SD card, LiPo battery level, RTC, on-board screen (e.g. T-Dongle-S3) | Yes |
 
 ---
 
 ## 15. Cost Breakdown: Hardware and Firmware
 
-*Added 2026-11-28. Estimates of what the §13–§14 suggestions cost on the board, from the current ESP32-C5 build (`firmware/build/tiny_civilizations.map`). Line counts are rough estimates.*
+*Added 2026-11-28. Estimates of what the §13–§14 suggestions cost on the board, from the ESP32-C5 build at the time (`firmware/build/tiny_civilizations.map`). Line counts are rough estimates.*
+
+> [!NOTE]
+> **Actuals after Phase 6 (`bb86640`):**
+>
+> | | Estimate | Actual |
+> | :--- | :--- | :--- |
+> | Firmware lines | ~800–1,200 | ~1,350 added (~975 in `main` + `transport`, ~375 in `sim_core`) |
+> | JS simulation lines | — | ~270 |
+> | PC (Gazette, driver, UI) lines | ~800–1,200 | ~1,320 |
+> | Static RAM added | < 2 KB | +36 KB at first (a 32 KB boot-only replay buffer), removed by streaming the replay. Final: 226 KB of 321 KB HP SRAM used, ~95 KB free |
+> | Tape partition | 2 MB | 1.5 MB (fits 4 MB boards too) |
+>
+> The catch-up watchdog risk below is fixed: catch-up runs in 50-tick chunks.
 
 ### Summary
 Nearly everything that would make you care about the world runs **on the PC, not the board**. On the board, the proposals:

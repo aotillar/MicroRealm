@@ -172,7 +172,7 @@ Every binary frame sent between ESP32 and PC Chronicler is encoded with **Consis
 - `sim_ring` (`0x40`): `0x40000` (256 KB = 64 × 4 KB sectors) at `0x1F0000`
 - `chronicle` (`0x41`): `0x180000` (1.5 MB = 384 × 4 KB sectors) at `0x230000` (ends at `0x3B0000`, fits both 4 MB & 8 MB boards)
 
-### 5.2 `FlashCheckpointSector.reserved[432]` — `PersistedPeerTable` (332 B)
+### 5.2 `FlashCheckpointSector.reserved[432]` — `PersistedPeerTable` (340 B)
 ```c
 typedef struct __attribute__((packed)) {
     uint32_t board_id;                 // 0..3
@@ -187,13 +187,23 @@ typedef struct __attribute__((packed)) {
 } PersistedPeerEntry;                  // 16 bytes exact
 
 typedef struct __attribute__((packed)) {
+    uint32_t tick_counter;             // 0..3   ArchipelagoNode on_tick() count (beacon/mission timing)
+    uint16_t tx_seq;                   // 4..5   Next outgoing seq_num
+    uint8_t  mission_peer_cursor;      // 6      Round-robin mission target slot
+    uint8_t  mission_toggle;           // 7      Bit0 alternates TRADE_FLEET / EXPEDITION
+} PersistedSchedule;                   // 8 bytes exact
+
+typedef struct __attribute__((packed)) {
     uint32_t magic;                    // 0..3   0x54435054 ("TCPT")
     uint8_t  count;                    // 4      0..20
     uint8_t  reserved[3];              // 5..7
     PersistedPeerEntry entries[20];    // 8..327
-    uint32_t crc32;                    // 328..331 CRC32 over bytes 0..327
-} PersistedPeerTable;                  // 332 bytes <= 432 bytes reserved
+    PersistedSchedule schedule;        // 328..335
+    uint32_t crc32;                    // 336..339 CRC32 over bytes 0..335
+} PersistedPeerTable;                  // 340 bytes <= 432 bytes reserved
 ```
+
+Saved with every hourly checkpoint, under the same lock as the `WorldState` copy, so the schedule matches the snapshot's tick. Older 332-byte tables fail the CRC check under this layout and are ignored on boot (peers re-pair via `BEACON`).
 
 ### 5.3 `ChronicleTape` Append-Only Circular Sector & Record Format
 - **`TapeSectorHeader` (16 Bytes):** `magic=0x54435450 ("TCTP")`, `sector_seq: u32`, `start_tick: u32`, `header_crc32: u32` (CRC32 over bytes `0..11`).
@@ -206,3 +216,22 @@ typedef struct __attribute__((packed)) {
     - `3 = PACKET`: `20..250 B` (received `ArchipelagoPacket`)
     - `4 = SESSION`: `12 B` (`[reason_boot: u8][flags: u8][reserved: u16][unix_epoch_sec: u32][session_index: u32]`)
     - `5 = TEMP`: `4 B` (`[temp_c: int8][baseline_c: int8][delta_c: int8][reserved: u8]`)
+
+### 5.4 Input Recording & Replay Order (contract for firmware recovery and the PC timelapse)
+Every input that changes the simulation from outside (`PACKET`, `NOISE`, `TEMP`) is appended to the tape **before** it is applied, stamped with `cur_tick` = `WorldState.tick` *before* the step it affects. Within one live `sim_task` iteration the order is fixed:
+
+1. Pop each received ESP-NOW frame → append `PACKET` → `ArchipelagoNode::receive_packet()` (queue only).
+2. If `cur_tick % CONFIG_TINYCIV_RF_ENTROPY_INTERVAL_TICKS == 0` → append `NOISE` → `mix_entropy()`.
+3. If a temperature sample is due → append `TEMP` → `set_external_temp_delta()`.
+4. `step()`. Queued packets are drained inside `on_tick()` at the **end** of this step.
+5. Append each new `HistEvent` as an `EVENT` record.
+
+While a Genesis catch-up is pending, `sim_task` runs catch-up chunks (50 ticks) *instead of* the next regular iteration. Packets arriving meanwhile wait in the radio queue until the next regular iteration.
+
+A replay (firmware boot recovery, or the PC rebuilding a day from seed + tape) must reproduce this exactly:
+- Advance to each input's tick, running pending catch-up chunks before regular steps.
+- Apply inputs in tape order. Queue packets, never drain them early.
+- Mute radio TX: those packets were already sent live.
+- Don't re-append `EVENT` records: they're already on the tape.
+
+*Status 2026-11-28:* the firmware follows this. The PC timelapse (`src/ui/timelapse.js`) replays `NOISE` and `TEMP` only, so it's exact for solo boards; networked parity is `tasks.md` Phase 1.

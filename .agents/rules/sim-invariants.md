@@ -16,8 +16,9 @@ description: Mandatory embedded, determinism, and reliability invariants for Tin
 3. **Saturating Arithmetic Only:**
    - All `uint16_t` and `uint8_t` counters (population, prosperity, treasury, manpower, unrest, decadence) MUST use saturating add/sub helpers to prevent wrap-around bugs.
 4. **Flash Persistence Rules (ESP-IDF):**
-   - NEVER store `WorldState` or `HistEvent` logs in NVS.
-   - Use the 256 KB raw circular flash partition (64 × 4 KB sectors). Always call `esp_partition_erase_range()` before `esp_partition_write()` and validate CRC32 on boot.
+   - NEVER store `WorldState`, `HistEvent` logs or tape records in NVS.
+   - Snapshots use the 256 KB `sim_ring` partition (64 × 4 KB sectors). Always call `esp_partition_erase_range()` on a sector before writing it, and validate CRC32 on boot.
+   - The chronicle tape uses the 1.5 MB `chronicle` partition. Erase each sector once when opening it, then only append records into erased flash. Every record carries a CRC-16.
 5. **ESP-NOW Production Hardening:**
    - Lock all packets to **≤250 bytes** (ESP-NOW v1.0 cap).
    - Never run simulation logic inside `esp_now_recv_cb_t` (copy to FreeRTOS queue immediately).
@@ -26,3 +27,7 @@ description: Mandatory embedded, determinism, and reliability invariants for Tin
    - On ESP32-C5, force `WIFI_BAND_MODE_2G_ONLY` when interoperating with S3/C6 fleets.
 6. **Hardware RNG Safety:**
    - Only call `esp_fill_random()` after `esp_wifi_start()` (RF entropy active). Never call `bootloader_random_enable()` while Wi-Fi/ADC/I2S is active.
+7. **Record Every Input, Replay in Live Order:**
+   - Anything that changes the simulation from outside must be appended to the chronicle tape **before** it is applied, stamped with the pre-step tick: RF noise words, received sea-lane packets, temperature deltas, and any future sensor.
+   - Any replay (boot recovery or the PC timelapse) applies inputs in the exact live order of `schemas.md` §5.4: packets queued and drained at the end of the next step, pending catch-up chunks before regular steps, radio TX muted, events never re-appended.
+   - A board's history must always be reproducible from `world_seed` + tape. If an input can't be recorded, don't apply it.

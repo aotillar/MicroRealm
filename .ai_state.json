@@ -40,10 +40,10 @@
     }
   ],
   "recent_changes": [
+    "Documentation pass: rewrote architecture.md, AGENTS.md and the four .agents role files to the current system; schemas.md gained the 340 B peer table and the replay-order contract (§5.4); sim-invariants rule 7 (record every input); overview doc §1-§15 updated with current rules, latest measurements and status markers; tasks.md added 1.5, 2.5, 2.6 and widened 2.1.",
     "Fixed boot-time tape replay in firmware/main/main.cpp: streams from flash in live order (packets drained at end of step), mutes radio TX, runs pending catch-up chunks, and restores the saved beacon/mission schedule; freed 32 KB static RAM (95 KB HP SRAM now free).",
     "Fixed the pocket_storytelling test import (48/48 tests pass); 100-seed soak 100/100 at ~458 events/day; archipelago soak 10/10; ESP-IDF C5 build clean.",
     "Restructured tasks.md to the workspace format (finished phases moved to history.md) and created .ai_state.json.",
-    "Gemini: Phase 6 pocket foundation, simulation batch (6-8 realms, per-pair war clock, landmarks, temperature seasons) and storytelling (clock mapper, epithets, storylines, Follow Realm, timelapse).",
-    "Gemini: rebalance, C++17 sim_core port with bit-exact parity, USB/ESP-NOW/flash transport, live RF entropy mixing."
+    "Gemini: Phase 6 pocket foundation, simulation batch (6-8 realms, per-pair war clock, landmarks, temperature seasons) and storytelling (clock mapper, epithets, storylines, Follow Realm, timelapse)."
   ]
 }
