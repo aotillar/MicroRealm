@@ -15,6 +15,7 @@
 // in tape order, the same as firmware boot recovery (schemas.md §5.4).
 
 import { readFileSync } from 'node:fs';
+import { NameLedger } from '../../src/chronicler/lineage.js';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -110,16 +111,22 @@ const LN = sim.EventType.LONG_NIGHT;
 const inputs = records.filter(
   (r) => r.type === T.NOISE || r.type === T.TEMP || (r.type === T.EVENT && r.event.eventType === LN)
 );
+const ledger = new NameLedger();
+ledger.observe(engine.state);
+const step = () => {
+  engine.step();
+  ledger.observe(engine.state);
+};
 for (const r of inputs) {
-  while (engine.state.getTick() < r.tick) engine.step();
+  while (engine.state.getTick() < r.tick) step();
   if (engine.state.getTick() !== r.tick) continue;
   if (r.type === T.NOISE) engine.mixEntropy(r.rfWord >>> 0);
   else if (r.type === T.TEMP) engine.setExternalTempDelta(r.deltaC | 0);
   else engine.applyLongNight(r.event.magA, r.event.magB);
 }
-while (engine.state.getTick() < boardTick) engine.step();
+while (engine.state.getTick() < boardTick) step();
 
-// auxRef (causal link) is compared separately: it resets on the board at every wake (tasks.md 2.7).
+// auxRef (causal link) is compared separately: it resets on the board at every wake (tasks.md 3.7).
 const sigNoAux = (e) => [e.tick, e.eventType, e.salience, e.causeTag, e.actorA, e.actorB, e.regionId, e.eraId, e.magA, e.magB].join(':');
 const tapeSigs = evRecs.map(sigNoAux);
 const replaySigs = replayed.filter((e) => e.tick <= Math.max(...ticks)).map(sigNoAux);
@@ -161,15 +168,18 @@ if (burninPath) {
     return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   };
 }
-const g = gz.compileMorningGazette(engine.state, engine.events, { tapeRecords: records });
+const g = gz.compileMorningGazette(engine.state, engine.events, { tapeRecords: records, nameLedger: ledger });
 console.log('\n== Gazette (replayed world)\n');
 console.log(gz.formatGazetteText(g));
 
 console.log('\n== Timeline (salience >= 9)');
 for (const e of evRecs.filter((x) => x.salience >= 9)) {
   const when = wallOf ? wallOf(e.tick) : `tick ${e.tick}`;
-  const a = e.actorA < 16 ? names.getFactionName(engine.state, e.actorA) : '';
-  const b = e.actorB < 16 ? names.getFactionName(engine.state, e.actorB) : '';
+  // Named as of the event (the slot may hold another realm now); never blank (1.5, 1.7).
+  const view = ledger.viewAt(engine.state, e.tick);
+  const noActor = e.eventType === sim.EventType.LONG_NIGHT || e.eventType === sim.EventType.ERA_SHIFT || e.eventType === sim.EventType.SEASON_SHIFT;
+  const a = noActor ? (e.eventType === sim.EventType.LONG_NIGHT ? `#${e.magA}` : '') : names.getActorName(view, e.actorA, e.eventType);
+  const b = e.actorB < 16 ? names.getFactionName(view, e.actorB) : '';
   const where = e.regionId < 48 ? names.getRegionName(seed, e.regionId) : '';
   console.log(`   ${when.padStart(8)}  ${names.getEventTypeName(e.eventType).padEnd(22)} ${a}${b ? ' vs ' + b : ''}${where ? ' @ ' + where : ''}`);
 }

@@ -11,6 +11,7 @@ import {
   hashCombine,
   hashU32,
   getFactionName,
+  getActorName,
   getFactionIdentity,
   getMonarchTitleAndName,
   getRegionName,
@@ -31,6 +32,7 @@ import {
   extractAnnalsFromPool,
   siftMicrostories,
 } from './sifter.js';
+import { namesAt } from './lineage.js';
 import {
   buildClockMapper,
   buildRulerChronicle,
@@ -168,7 +170,7 @@ function tickToDay(tick) {
   return Math.floor((tick >>> 0) / TICKS_PER_DAY) + 1;
 }
 
-function formatCausalLine(story, stateView, worldSeed) {
+function formatCausalLine(story, stateView, worldSeed, ledger = null) {
   const causeProse = getCauseTagProse(story.causeTag);
   const chain = story.causalChain ?? [];
   if (chain.length === 0) {
@@ -182,7 +184,9 @@ function formatCausalLine(story, stateView, worldSeed) {
   const rootDay = tickToDay(root.tick);
   const rootRegion = getRegionName(worldSeed, root.regionId);
   const rootActor =
-    root.actorA < FACTION_COUNT ? getFactionName(stateView, root.actorA) : 'regional forces';
+    root.actorA < FACTION_COUNT
+      ? getFactionName(namesAt(ledger, stateView, root.tick), root.actorA)
+      : 'regional forces';
 
   if (chain.length === 1) {
     return `Driven by ${causeProse}, the crisis echoes an earlier ${rootType} involving ${rootActor} at ${rootRegion} (Day ${rootDay}).`;
@@ -194,7 +198,7 @@ function formatCausalLine(story, stateView, worldSeed) {
 
 function buildLeadGrammar(story, stateView, worldSeed) {
   const ev = story.event;
-  const actorA = getFactionName(stateView, ev.actorA);
+  const actorA = getActorName(stateView, ev.actorA, ev.eventType);
   const actorB =
     ev.actorB !== FACTION_NONE
       ? getFactionName(stateView, ev.actorB)
@@ -532,7 +536,7 @@ function buildSyntheticBrief(regionId, stateView, worldSeed, idx, rngSeed, coold
   };
 }
 
-function collectRelicsAndLandmarks(gazetteState, stateView, eventPool, windowEvents) {
+function collectRelicsAndLandmarks(gazetteState, stateView, eventPool, windowEvents, ledger = null) {
   const worldSeed = stateView.getWorldSeed();
   const annals = extractAnnalsFromPool(eventPool);
   const combined = [...annals, ...windowEvents];
@@ -550,7 +554,7 @@ function collectRelicsAndLandmarks(gazetteState, stateView, eventPool, windowEve
         name: relicName,
         regionId: ev.regionId,
         regionName: getRegionName(worldSeed, ev.regionId),
-        holderName: getFactionName(stateView, ev.actorA),
+        holderName: getFactionName(namesAt(ledger, stateView, ev.tick), ev.actorA),
         day: tickToDay(ev.tick),
       });
     } else if (
@@ -564,7 +568,7 @@ function collectRelicsAndLandmarks(gazetteState, stateView, eventPool, windowEve
         name: landmarkName,
         regionId: ev.regionId,
         regionName: getRegionName(worldSeed, ev.regionId),
-        holderName: getFactionName(stateView, ev.actorA),
+        holderName: getFactionName(namesAt(ledger, stateView, ev.tick), ev.actorA),
         day: tickToDay(ev.tick),
       });
     }
@@ -607,7 +611,7 @@ function buildPowerRankings(stateView, monarchsByFaction = null) {
   return rankings.map(({ _score, ...rest }) => rest);
 }
 
-function summarizeMapDiff(mapDiff, stateView, worldSeed) {
+function summarizeMapDiff(mapDiff, stateView, worldSeed, prevView = stateView) {
   if (!mapDiff || !Array.isArray(mapDiff.changes) || mapDiff.flippedCount === 0) {
     return {
       flippedCount: 0,
@@ -618,7 +622,7 @@ function summarizeMapDiff(mapDiff, stateView, worldSeed) {
   const namedChanges = mapDiff.changes.slice(0, 6).map((c) => ({
     regionId: c.regionId,
     regionName: getRegionName(worldSeed, c.regionId),
-    prevOwnerName: getFactionName(stateView, c.prevOwner),
+    prevOwnerName: getFactionName(prevView, c.prevOwner),
     nextOwnerName: getFactionName(stateView, c.nextOwner),
   }));
   const sampleText = namedChanges
@@ -646,6 +650,9 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
   const nowEpochMs = options.nowEpochMs ?? Date.now();
   const followTarget = options.followTarget ?? null;
   const tickSeconds = options.tickSeconds ?? 30;
+  // Who held each slot when (lineage.js); without it, names come from the live state.
+  const nameLedger = options.nameLedger ?? null;
+  const at = (t) => namesAt(nameLedger, stateView, t);
 
   gazetteState.editionNumber += 1;
   if (!gazetteState.cooldowns) gazetteState.cooldowns = {};
@@ -676,7 +683,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
 
   if (stories.length > 0) {
     leadStoryObj = stories[0];
-    const leadGrammar = buildLeadGrammar(leadStoryObj, stateView, worldSeed);
+    const leadGrammar = buildLeadGrammar(leadStoryObj, at(leadStoryObj.event.tick), worldSeed);
     headline = expandGrammar(
       leadGrammar,
       'headline',
@@ -691,7 +698,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       gazetteState.cooldowns,
       `lead_body_${leadStoryObj.archetype}`
     );
-    const causalNote = formatCausalLine(leadStoryObj, stateView, worldSeed);
+    const causalNote = formatCausalLine(leadStoryObj, stateView, worldSeed, nameLedger);
     subhead = `${leadStoryObj.archetype} — ${getCauseTagName(leadStoryObj.causeTag)} (Salience ${leadStoryObj.salience}, Unexpectedness ${leadStoryObj.unexpectedness}x)`;
     leadStory = `${body} ${causalNote}`;
   } else {
@@ -756,7 +763,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     if (usedArchetypes.has(st.archetype) || st.archetype === StoryArchetype.RELIC) continue;
 
     const bIdx = regionalBriefs.length;
-    const briefGrammar = buildBriefGrammar(st, stateView, worldSeed);
+    const briefGrammar = buildBriefGrammar(st, at(st.event.tick), worldSeed);
     const briefText = expandGrammar(
       briefGrammar,
       'briefLine',
@@ -768,7 +775,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       regionId: r,
       regionName: getRegionName(worldSeed, r),
       factionId: a,
-      factionName: getFactionName(stateView, a),
+      factionName: getFactionName(at(st.event.tick), a),
       archetype: st.archetype,
       causeTagName: getCauseTagName(st.causeTag),
       timeLabel: clockMapper.formatTickTime(st.event.tick),
@@ -790,7 +797,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     if (usedRegions.has(r) || usedArchetypes.has(st.archetype)) continue;
 
     const bIdx = regionalBriefs.length;
-    const briefGrammar = buildBriefGrammar(st, stateView, worldSeed);
+    const briefGrammar = buildBriefGrammar(st, at(st.event.tick), worldSeed);
     const briefText = expandGrammar(
       briefGrammar,
       'briefLine',
@@ -802,7 +809,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       regionId: r,
       regionName: getRegionName(worldSeed, r),
       factionId: a,
-      factionName: getFactionName(stateView, a),
+      factionName: getFactionName(at(st.event.tick), a),
       archetype: st.archetype,
       causeTagName: getCauseTagName(st.causeTag),
       timeLabel: clockMapper.formatTickTime(st.event.tick),
@@ -823,7 +830,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     if (usedRegions.has(r)) continue;
 
     const bIdx = regionalBriefs.length;
-    const briefGrammar = buildBriefGrammar(st, stateView, worldSeed);
+    const briefGrammar = buildBriefGrammar(st, at(st.event.tick), worldSeed);
     const briefText = expandGrammar(
       briefGrammar,
       'briefLine',
@@ -835,7 +842,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       regionId: r,
       regionName: getRegionName(worldSeed, r),
       factionId: a,
-      factionName: getFactionName(stateView, a),
+      factionName: getFactionName(at(st.event.tick), a),
       archetype: st.archetype,
       causeTagName: getCauseTagName(st.causeTag),
       timeLabel: clockMapper.formatTickTime(st.event.tick),
@@ -866,14 +873,16 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     gazetteState,
     stateView,
     eventPool,
-    windowEvents
+    windowEvents,
+    nameLedger
   );
   const rulerChronicle = buildRulerChronicle(
     stateView,
     windowEvents,
     allPoolEvents,
     worldSeed,
-    clockMapper
+    clockMapper,
+    nameLedger
   );
   const worldLandmarks = collectWorldLandmarks(stateView, worldSeed);
   const ongoingStorylines = detectOngoingStorylines(stateView, worldSeed, worldLandmarks);
@@ -886,7 +895,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     rulerChronicle.monarchsByFaction
   );
   const powerRankings = buildPowerRankings(stateView, rulerChronicle.monarchsByFaction);
-  const mapDiffSummary = summarizeMapDiff(mapDiff, stateView, worldSeed);
+  const mapDiffSummary = summarizeMapDiff(mapDiff, stateView, worldSeed, at(sinceTick));
   const leadTimeLabel = leadStoryObj
     ? clockMapper.formatTickTime(leadStoryObj.event.tick)
     : clockMapper.formatTickTime(tick);

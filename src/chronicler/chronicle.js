@@ -17,6 +17,7 @@ import {
   getEventTypeName,
   getCauseTagName,
 } from './names.js';
+import { namesAt } from './lineage.js';
 
 const TICKS_PER_DAY = 2880;
 const TAPE_REC_SESSION = 4;
@@ -37,9 +38,30 @@ function formatDurationHm(ticks, tickSeconds = 30) {
   return h > 0 ? `+${h}h${pad2(m)}m` : `+${m}m`;
 }
 
+// Reset reasons after which the board is back within seconds (ESP-IDF esp_reset_reason_t:
+// SW 3, PANIC 4, INT_WDT 5, TASK_WDT 6, WDT 7, USB 11, JTAG 12). Power-on (1), external
+// (2) and brownout (9) can hide any amount of time with the power off.
+const INSTANT_RESET_REASONS = new Set([3, 4, 5, 6, 7, 11, 12]);
+
+function dayLabel(epochMs, nowEpochMs) {
+  const d = new Date(epochMs);
+  const n = new Date(nowEpochMs);
+  const dayStart = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diffDays = Math.round((dayStart(n) - dayStart(d)) / 86400000);
+  if (diffDays === 0) return 'today';
+  if (diffDays === 1) return 'yesterday';
+  return d.toLocaleDateString([], { weekday: 'short' });
+}
+
 /**
- * Pin the latest waking power session to desktop wall-clock time when docked,
- * while labeling earlier waking sessions by waking index and elapsed offset.
+ * Put wall-clock times on ticks (tasks.md 1.8).
+ *
+ * The tape splits into powered runs at each boot (`SESSION` with the Long Night
+ * flag, or genesis). Within a run ticks are 30 s apart, so any clock anchor in
+ * the run (a `SESSION` carrying unix time, or "now" at the current tick) times
+ * the whole run, before and after it. Across a boot the anchor is carried only
+ * if the reset was instant (watchdog, software, USB); those times are marked
+ * "~". Runs with no anchor keep the "Waking #n +Xm" label.
  */
 export function buildClockMapper(
   tapeRecords = [],
@@ -52,11 +74,14 @@ export function buildClockMapper(
     for (let i = 0; i < tapeRecords.length; i++) {
       const r = tapeRecords[i];
       if (r && r.type === TAPE_REC_SESSION) {
+        const flags = r.flags ?? 0;
         sessions.push({
           tick: r.tick >>> 0,
           unixEpochSec: r.unixEpochSec >>> 0,
           sessionIndex: (r.sessionIndex >>> 0) || sessions.length + 1,
-          isLongNight: ((r.flags ?? 0) & 0x02) !== 0,
+          isLongNight: (flags & 0x02) !== 0,
+          isBoot: (flags & 0x02) !== 0 || (flags & 0x01) === 0,
+          reasonBoot: r.reasonBoot,
         });
       }
     }
@@ -79,7 +104,55 @@ export function buildClockMapper(
   const latest = merged.length > 0 ? merged[merged.length - 1] : null;
   const sessionStartTick = latest ? latest.tick : 0;
   const hasWallClock = merged.length > 0;
-  const anchorEpochMs = nowEpochMs;
+  const tickMs = tickSeconds * 1000;
+
+  // Powered runs, split at boots. A run's end is instant only if every boot at that tick was.
+  const bootTicks = [];
+  const instantAt = new Map();
+  for (const s of sessions) {
+    if (!s.isBoot) continue;
+    if (!instantAt.has(s.tick)) bootTicks.push(s.tick);
+    const instant = INSTANT_RESET_REASONS.has(s.reasonBoot);
+    instantAt.set(s.tick, (instantAt.get(s.tick) ?? true) && instant);
+  }
+  if (bootTicks.length === 0 || bootTicks[0] > 0) {
+    bootTicks.unshift(0);
+    instantAt.set(0, false);
+  }
+  const runs = bootTicks.map((start, k) => ({
+    start,
+    end: k + 1 < bootTicks.length ? bootTicks[k + 1] : Infinity,
+    endsInstant: k + 1 < bootTicks.length && instantAt.get(bootTicks[k + 1]) === true,
+    anchor: null, // { tick, ms, estimated }
+  }));
+  const runOf = (t) => {
+    let k = 0;
+    while (k + 1 < runs.length && runs[k + 1].start <= t) k++;
+    return k;
+  };
+
+  const anchors = sessions.filter((s) => s.unixEpochSec > 0).map((s) => ({ tick: s.tick, ms: s.unixEpochSec * 1000 }));
+  if (merged.length > 0) anchors.push({ tick: currentTick >>> 0, ms: nowEpochMs });
+  for (const a of anchors) {
+    const run = runs[runOf(a.tick)];
+    if (!run.anchor || a.tick >= run.anchor.tick) run.anchor = { ...a, estimated: false };
+  }
+  const wallMs = (run, t) => run.anchor.ms + (t - run.anchor.tick) * tickMs;
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (let k = 0; k < runs.length; k++) {
+      if (runs[k].anchor) continue;
+      const next = runs[k + 1];
+      const prev = runs[k - 1];
+      if (next?.anchor && runs[k].endsInstant) {
+        runs[k].anchor = { tick: next.start, ms: wallMs(next, next.start), estimated: true };
+        changed = true;
+      } else if (prev?.anchor && prev.endsInstant) {
+        runs[k].anchor = { tick: runs[k].start, ms: wallMs(prev, runs[k].start), estimated: true };
+        changed = true;
+      }
+    }
+  }
 
   function formatTickTime(tick) {
     const t = tick >>> 0;
@@ -88,22 +161,13 @@ export function buildClockMapper(
       const hm = formatDurationHm(t % TICKS_PER_DAY, tickSeconds);
       return `Day ${day} (${hm})`;
     }
-    if (t >= sessionStartTick) {
-      const deltaMs = Math.max(0, (currentTick - t) * tickSeconds * 1000);
-      return `${formatWallHm(anchorEpochMs - deltaMs)} (today)`;
+    const k = runOf(t);
+    const run = runs[k];
+    if (run.anchor) {
+      const ms = wallMs(run, t);
+      return `${run.anchor.estimated ? '~' : ''}${formatWallHm(ms)} (${dayLabel(ms, nowEpochMs)})`;
     }
-    // Find which earlier waking session owns tick t
-    let wakingNum = 1;
-    let wakingStart = 0;
-    for (let i = 0; i < merged.length; i++) {
-      if (merged[i].tick <= t) {
-        wakingNum = i + 1;
-        wakingStart = merged[i].tick;
-      } else {
-        break;
-      }
-    }
-    return `Waking #${wakingNum} ${formatDurationHm(t - wakingStart, tickSeconds)}`;
+    return `Waking #${k + 1} ${formatDurationHm(t - run.start, tickSeconds)}`;
   }
 
   return {
@@ -116,60 +180,148 @@ export function buildClockMapper(
   };
 }
 
-function chooseEpithet(factionId, stateView, factionEvents) {
-  let sacks = 0;
-  let captures = 0;
-  let relics = 0;
-  let warsWon = 0;
-  for (let i = 0; i < factionEvents.length; i++) {
-    const ev = factionEvents[i];
-    if (ev.actorA === factionId) {
-      if (ev.eventType === EventType.CAPITAL_SACKED) sacks++;
-      else if (ev.eventType === EventType.PROVINCE_CAPTURED) captures++;
-      else if (ev.eventType === EventType.RELIC_FORGED) relics++;
-    } else if (ev.eventType === EventType.WAR_DECLARED && ev.actorB === factionId) {
-      warsWon++;
+// Deeds a reign can be known for. Each family has a few variants so two rulers
+// known for the same deed still read differently (tasks.md 1.6).
+const EPITHET_DEEDS = [
+  { match: (ev, f) => ev.eventType === EventType.CAPITAL_SACKED && ev.actorA === f,
+    names: ['the Sacker', 'the Scourge', 'the Burner'] },
+  { match: (ev, f) => (ev.eventType === EventType.LANDMARK_CHANGED_HANDS || ev.eventType === EventType.LANDMARK_FOUNDED) && ev.actorA === f,
+    names: ['the Builder', 'the Keeper of Stones', 'the Citadel-Taker'] },
+  { match: (ev, f) => ev.eventType === EventType.RELIC_FORGED && ev.actorA === f,
+    names: ['the Patron', 'the Magnificent', 'the Wise'] },
+  { match: (ev, f) => ev.eventType === EventType.DECISIVE_BATTLE && ev.actorA === f,
+    names: ['the Victorious', 'the Hammer', 'the Lionheart'] },
+  { match: (ev, f) => ev.eventType === EventType.PROVINCE_CAPTURED && ev.actorA === f,
+    names: ['the Conqueror', 'the Annexer', 'the Wolf'] },
+  { match: (ev, f) => ev.eventType === EventType.WAR_DECLARED && ev.actorB === f,
+    names: ['the Steadfast', 'the Unyielding', 'the Besieged'] },
+  { match: (ev, f) => ev.eventType === EventType.PEACE_SIGNED && (ev.actorA === f || ev.actorB === f),
+    names: ['the Peacemaker', 'the Mediator', 'the Just'] },
+  { match: (ev, f) => ev.eventType === EventType.WAR_DECLARED && ev.actorA === f,
+    names: ['the Warlike', 'the Restless', 'the Belligerent'] },
+  { match: (ev, f) => ev.eventType === EventType.RELIGIOUS_SCHISM && ev.actorA === f,
+    names: ['the Zealot', 'the Reformer', 'the Heretic'] },
+  { match: (ev, f) => ev.eventType === EventType.RESOURCE_BOOM && ev.actorA === f,
+    names: ['the Golden', 'the Prosperous', 'the Rich'] },
+  { match: (ev, f) => ev.eventType === EventType.PLAGUE_OUTBREAK && ev.actorA === f,
+    names: ['the Pale', 'the Afflicted', 'the Unlucky'] },
+];
+
+const REIGN_BOUNDARY = new Set([
+  EventType.MONARCH_DEATH,
+  EventType.MONARCH_CORONATION,
+  EventType.DYNASTY_EXTINCT,
+]);
+
+/** Tick the current reign in slot f began: its last succession or extinction event, else 0. */
+function reignStartTick(f, events) {
+  let start = 0;
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    if (ev.actorA === f && REIGN_BOUNDARY.has(ev.eventType) && ev.tick > start) start = ev.tick;
+  }
+  return start;
+}
+
+/** Epithets for a reign with no standout deeds, best first: age, era, then strongest trait. */
+function fallbackEpithets(f, stateView) {
+  const flags = stateView.getFactionAliveFlags(f);
+  const age = stateView.getFactionRulerAge(f);
+  const out = [];
+  if ((flags & FactionAliveFlags.HEROIC_AGE) !== 0) out.push('the Unbroken');
+  if ((flags & FactionAliveFlags.GOLDEN_AGE) !== 0) out.push('the Lawgiver');
+  if (age >= 64) out.push('the Elder');
+  if (age <= 24) out.push('the Young');
+  const traits = [
+    [stateView.getFactionTrait(f, TraitIndex.BOLDNESS), 'the Bold'],
+    [stateView.getFactionTrait(f, TraitIndex.PARANOIA), 'the Wary'],
+    [stateView.getFactionTrait(f, TraitIndex.MERCY), 'the Kind'],
+    [stateView.getFactionTrait(f, TraitIndex.GREED), 'the Grasping'],
+    [stateView.getFactionTrait(f, TraitIndex.ZEAL), 'the Devout'],
+    [stateView.getFactionTrait(f, TraitIndex.RATIONALITY), 'the Shrewd'],
+  ].sort((a, b) => b[0] - a[0]);
+  for (const [, name] of traits) out.push(name);
+  out.push('the Watchful', 'the Quiet', 'the Patient');
+  return out;
+}
+
+/**
+ * One epithet per living ruler, from the deeds of their own reign that are
+ * rarest among their peers; variants keep two rulers from sharing a name.
+ * @returns {Map<number, string>}
+ */
+function chooseEpithets(stateView, events) {
+  const living = [];
+  for (let f = 0; f < FACTION_COUNT; f++) {
+    if ((stateView.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) !== 0) living.push(f);
+  }
+  const counts = new Map(); // f -> count per deed
+  const totals = new Array(EPITHET_DEEDS.length).fill(0);
+  for (const f of living) {
+    const start = reignStartTick(f, events);
+    const c = new Array(EPITHET_DEEDS.length).fill(0);
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      if (ev.tick < start) continue;
+      for (let d = 0; d < EPITHET_DEEDS.length; d++) {
+        if (EPITHET_DEEDS[d].match(ev, f)) c[d]++;
+      }
     }
+    for (let d = 0; d < c.length; d++) totals[d] += c[d];
+    counts.set(f, c);
   }
 
-  const age = stateView.getFactionRulerAge(factionId);
-  const bold = stateView.getFactionTrait(factionId, TraitIndex.BOLDNESS);
-  const flags = stateView.getFactionAliveFlags(factionId);
+  // Score = own count against the other rulers' average; earlier deeds win ties.
+  const picks = living.map((f) => {
+    const c = counts.get(f);
+    const ranked = [];
+    for (let d = 0; d < c.length; d++) {
+      if (c[d] === 0) continue;
+      const others = living.length > 1 ? (totals[d] - c[d]) / (living.length - 1) : 0;
+      ranked.push({ d, score: c[d] / (1 + others) });
+    }
+    ranked.sort((x, y) => y.score - x.score || x.d - y.d);
+    return { f, ranked, score: ranked.length ? ranked[0].score : 0 };
+  });
 
-  if (sacks >= 1) return 'the Sacker';
-  if (captures >= 3) return 'the Conqueror';
-  if ((flags & FactionAliveFlags.HEROIC_AGE) !== 0) return 'the Unbroken';
-  if (relics >= 1) return 'the Patron';
-  if ((flags & FactionAliveFlags.GOLDEN_AGE) !== 0) return 'the Lawgiver';
-  if (age >= 64) return 'the Elder';
-  if (warsWon >= 2) return 'the Steadfast';
-  if (bold >= 40) return 'the Bold';
-  return 'the Watchful';
+  // The most distinctive reigns choose first. A ruler takes an unused variant of
+  // their best deed, else of their next deed, else a trait-based epithet.
+  picks.sort((a, b) => b.score - a.score || a.f - b.f);
+  const used = new Set();
+  const out = new Map();
+  for (const p of picks) {
+    const h = stateView.getFactionRulerNameSeed(p.f) >>> 0;
+    let name = null;
+    for (const { d } of p.ranked) {
+      const names = EPITHET_DEEDS[d].names;
+      for (let k = 0; k < names.length && name === null; k++) {
+        const cand = names[(h + k) % names.length];
+        if (!used.has(cand)) name = cand;
+      }
+      if (name !== null) break;
+    }
+    if (name === null) {
+      const pool = fallbackEpithets(p.f, stateView);
+      name = pool.find((n) => !used.has(n)) ?? pool[0];
+    }
+    used.add(name);
+    out.set(p.f, name);
+  }
+  return out;
 }
 
 /**
  * Derive current monarchs with earned epithets plus Obituaries for fallen rulers.
  */
-export function buildRulerChronicle(stateView, windowEvents, allEvents, worldSeed, clockMapper) {
-  const eventsByFaction = new Map();
-  const poolSrc = Array.isArray(allEvents) && allEvents.length > 0 ? allEvents : windowEvents;
-  for (let i = 0; i < poolSrc.length; i++) {
-    const ev = poolSrc[i];
-    if (ev.actorA < FACTION_COUNT) {
-      let arr = eventsByFaction.get(ev.actorA);
-      if (!arr) {
-        arr = [];
-        eventsByFaction.set(ev.actorA, arr);
-      }
-      arr.push(ev);
-    }
-  }
+export function buildRulerChronicle(stateView, windowEvents, allEvents, worldSeed, clockMapper, ledger = null) {
+  const poolSrc = Array.isArray(allEvents) && allEvents.length > 0 ? allEvents : (windowEvents ?? []);
+  const epithets = chooseEpithets(stateView, poolSrc);
 
   const monarchsByFaction = new Map();
   for (let f = 0; f < FACTION_COUNT; f++) {
     if ((stateView.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) === 0) continue;
     const baseName = getMonarchTitleAndName(stateView, f);
-    const epithet = chooseEpithet(f, stateView, eventsByFaction.get(f) ?? []);
+    const epithet = epithets.get(f) ?? 'the Watchful';
     const gen = stateView.getFactionDynastyGen(f);
     monarchsByFaction.set(f, {
       factionId: f,
@@ -190,7 +342,8 @@ export function buildRulerChronicle(stateView, windowEvents, allEvents, worldSee
     }
     const f = ev.actorA;
     if (f >= FACTION_COUNT) continue;
-    const realmName = getFactionName(stateView, f);
+    // Named as of the event: the slot may hold a different realm now (1.5).
+    const realmName = getFactionName(namesAt(ledger, stateView, ev.tick), f);
     const regionName = getRegionName(worldSeed, ev.regionId);
     const timeLabel = clockMapper ? clockMapper.formatTickTime(ev.tick) : `t=${ev.tick}`;
     if (ev.eventType === EventType.DYNASTY_EXTINCT) {
@@ -200,7 +353,7 @@ export function buildRulerChronicle(stateView, windowEvents, allEvents, worldSee
         realmName,
         tick: ev.tick,
         timeLabel,
-        text: `${realmName} fell silent near ${regionName} at ${timeLabel}, closing Dynasty Gen ${ev.magB}.`,
+        text: `${realmName} fell silent${ev.regionId < REGION_COUNT ? ` near ${regionName}` : ''} at ${timeLabel}, closing Dynasty Gen ${ev.magB}.`,
       });
     } else {
       obituaries.push({
@@ -209,7 +362,7 @@ export function buildRulerChronicle(stateView, windowEvents, allEvents, worldSee
         realmName,
         tick: ev.tick,
         timeLabel,
-        text: `The sovereign of ${realmName} died at age ${ev.magA} in ${regionName} (${timeLabel}); Gen ${ev.magB + 1} ascended.`,
+        text: `The sovereign of ${realmName} died at age ${ev.magA}${ev.regionId < REGION_COUNT ? ` in ${regionName}` : ''} (${timeLabel}); Gen ${ev.magB + 1} ascended.`,
       });
     }
   }

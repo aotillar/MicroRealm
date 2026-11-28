@@ -597,6 +597,7 @@ export async function initDashboard() {
         tapeRecords: typeof activeDriver.getTapeRecords === 'function' ? activeDriver.getTapeRecords() : [],
         nowEpochMs: gazetteNowMs(stateView, activeDriver),
         followTarget: uiState.followTarget,
+        nameLedger: typeof activeDriver.getNameLedger === 'function' ? activeDriver.getNameLedger() : null,
       });
       uiState.lastCompiledDay = currentGazette.dayNumber;
       if (meta) {

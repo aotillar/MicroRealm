@@ -51,14 +51,18 @@ Open work only. Finished phases live in `history.md`. Design background and the 
   - ~64 rebellions and ~6 dynasty extinctions a day still read as noise. Aim for decline you can follow, act by act (playbook rule 05).
 - [ ] **1.4 DECIDE: Target realm count**
   - Average is 8.7 alive (rebellion caps `<9` / `<8`) against the suggested 5–8. Pick the number the map should read at.
-- [ ] **1.5 BUILD: Name realms by lineage, not slot, everywhere in the Gazette** (`src/chronicler/`)
+- [x] **1.5 BUILD: Name realms by lineage, not slot, everywhere in the Gazette** (`src/chronicler/`)
   - Briefs and obituaries resolve names from the slot's *current* occupant. When a realm dies and its slot is reused, old events get the new realm's name. Seed 1047162402: "Hegemony of Ironuncrest fell silent at 15:11" was the slot's previous occupant, and a coalition brief names Thalisreach instead of Rivenengard. Capture `name_seed` / `dynasty_gen` per event at sift time (Follow Realm already tracks lineage this way).
-- [ ] **1.6 BUILD: Vary ruler epithets**
+  - Done 2026-11-28: `src/chronicler/lineage.js` `NameLedger` records each slot's identity (name seed, ideology, ruler, generation, flags) whenever it changes; `viewAt(state, tick)` answers the name getters as of that tick, so the existing name functions work unchanged. Fed after every step by `LocalSimDriver`, `world.mjs` and `tape_report.mjs`, and on every snapshot by `WebSerialDriver` (coarser: a board only sends snapshots). The Gazette lead, briefs, causal line, relics, map diff and obituaries use it. Seed 1047162402 reuses 9 slots in 2 days; the lead and a brief now name the realm that acted. Test: `tests/gazette_readability.test.js`.
+- [x] **1.6 BUILD: Vary ruler epithets**
   - In seed 1047162402 every ruler in the power rankings is "the Sacker." Weight epithets by each reign's *distinctive* deeds (rarest relative to others), and add more epithet families.
-- [ ] **1.7 BUILD: Name rebel and empty-slot actors in the timeline**
+  - Done 2026-11-28: epithets count only the current reign (since the slot's last succession or extinction event, so it works on a board tape too); 11 deed families with 3 variants each; each ruler takes the deed rarest among their peers, the most distinctive reigns pick first, and a used variant falls to the next deed, then to age, era and trait epithets. Seeds 1047162402, 1337 and 42: every living ruler's epithet is different.
+- [x] **1.7 BUILD: Name rebel and empty-slot actors in the timeline**
   - On the hardware tape, a `LANDMARK_CHANGED_HANDS` at Sunreach (05:26) has an actor whose name resolves to an empty string. Fall back to the lineage name or "rebels".
-- [ ] **1.8 BUILD: Keep wall-clock times for sessions before the last dock**
+  - Done 2026-11-28: `getActorName()` (`names.js`) never returns an empty string: no slot means "rebels" for seizures, captures, sacks and risings, else "the Unclaimed Wilds". Used by the Gazette lead and the `tape_report.mjs` timeline, which also names actors as of the event and numbers each Long Night. Obituaries drop "near the Known World" when the realm had no capital left.
+- [x] **1.8 BUILD: Keep wall-clock times for sessions before the last dock**
   - `buildClockMapper` only puts clock times on ticks after the latest `SESSION`; earlier ones read "Waking #5 +27m". On the hardware tape most of the night shows as "Waking #2 +5h00m". When a wake lost no ticks (recovered tick = last tape tick), carry the anchor backwards across it; otherwise estimate the gap from a stored uptime or the next `SET_CLOCK`. This is what makes "4:45 pm, the Kingdom of Penguins…" work.
+  - Done 2026-11-28: `buildClockMapper` splits the tape into powered runs at each boot. Any clock record in a run (or "now" at the current tick) times the whole run, before and after it. Across an instant reboot (reset reasons 3–7, 11, 12) the time carries over, marked "~"; across a power cut (1, 2, 9) it doesn't, and those runs keep "Waking #n". Labels say today / yesterday / weekday. On the hardware tape the overnight run now reads ~01:57 to ~08:38 (the burn-in log says 01:56 to 08:38); only the battery run (ended by a real power cut) stays "Waking #5".
 
 **Phase 1 Gate:** 100-seed soak still passes, and a 3-day Gazette run reads as a few followable storylines.
 

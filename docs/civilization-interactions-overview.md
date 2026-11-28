@@ -338,7 +338,7 @@ Confederate Partition — Succession Crisis [15:12 (today)]
 3. Imperium of Thalemia ("By Tides and Crown") — Imperator Mirella I ...: 10 prov
 ```
 
-Known Gazette issues from that run (`tasks.md` 1.5–1.6):
+Gazette issues from that run, fixed 2026-11-28 (`tasks.md` 1.5–1.6):
 - every ruler got the same epithet ("the Sacker")
 - briefs and obituaries name a realm by its faction **slot**, so after a slot is reused, old events carry the new occupant's name
 
@@ -545,7 +545,7 @@ Board A ran alone for 72 simulated hours, then a fresh Board B connected. All 10
 | 5 | War causes all read "recent victories" | ✅ fixed |
 | 6 | Event volume too high for the ring buffer | ✅ fixed: ~460–490/day, ring holds ~4 days |
 | 7 | Gazette briefs dominated by *Relic Forged* | ✅ fixed: briefs carry sacks, battles, schisms |
-| 8 | New: repeated epithets, slot-reuse naming in the Gazette | ⬜ open (`tasks.md` 1.5–1.6) |
+| 8 | New: repeated epithets, slot-reuse naming in the Gazette | ✅ fixed: names by lineage (name ledger), epithets from each reign's rarest deeds (`tasks.md` 1.5–1.6) |
 
 ---
 

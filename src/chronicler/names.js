@@ -439,6 +439,28 @@ export function getFactionName(stateView, factionId) {
   return `${title} ${titled}`;
 }
 
+// Events where an actor with no slot means a rising, not an empty map.
+const SEIZURE_EVENT_TYPES = new Set([
+  EventType.LANDMARK_CHANGED_HANDS,
+  EventType.PROVINCE_CAPTURED,
+  EventType.CAPITAL_SACKED,
+  EventType.REBELLION_ERUPTED,
+]);
+
+/**
+ * A name for an event's actor that is never empty (tasks.md 1.7). Rebels and the
+ * unclaimed have no faction slot; armadas keep their own names.
+ * @param {import('../sim/state.js').WorldStateView} stateView
+ * @param {number} factionId
+ * @param {number} eventType
+ */
+export function getActorName(stateView, factionId, eventType) {
+  if (factionId === FACTION_NONE || (factionId >= FACTION_COUNT && factionId < 0xF0)) {
+    return SEIZURE_EVENT_TYPES.has(eventType) ? 'rebels' : 'the Unclaimed Wilds';
+  }
+  return getFactionName(stateView, factionId);
+}
+
 /**
  * Deterministically generate the current monarch's title and name.
  * @param {import('../sim/state.js').WorldStateView} stateView

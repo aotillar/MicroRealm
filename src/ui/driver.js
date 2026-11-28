@@ -14,6 +14,7 @@ import { ArchipelagoNode } from '../sim/archipelago.js';
 import { computeMapDiff } from '../map/voronoi.js';
 import { VirtualEspNow } from './virtual_espnow.js';
 import { isReplayInput, applyReplayInput } from './tape_file.js';
+import { NameLedger } from '../chronicler/lineage.js';
 import {
   AckFlags,
   CobsStreamDecoder,
@@ -163,6 +164,11 @@ export class SimDriver {
     throw new Error('SimDriver.get24hMapDiff() must be implemented by subclass');
   }
 
+  /** Who held each faction slot when, for naming old events (chronicler/lineage.js). */
+  getNameLedger() {
+    return this.nameLedger ?? null;
+  }
+
   getTelemetryHistory() {
     throw new Error('SimDriver.getTelemetryHistory() must be implemented by subclass');
   }
@@ -234,6 +240,7 @@ export class LocalSimDriver extends SimDriver {
     this._archipelagoNode = null;
     this._archipelagoUnsub = null;
     this._tapeRecords = [];
+    this.nameLedger = new NameLedger();
 
     if (options.autoInit !== false) {
       this.reset(this.seed);
@@ -309,6 +316,8 @@ export class LocalSimDriver extends SimDriver {
     this.seed = (seed >>> 0) || 1;
     this.clockAnchor = null; // { tick, epochMs } for a world loaded from a tape
     this.engine.init(this.seed, this.boardId);
+    this.nameLedger.reset();
+    this.nameLedger.observe(this.engine.state);
     this._ownerRing.fill(0xFF);
     this._recordOwnerSnapshot(0);
     this._tapeRecords = [
@@ -361,6 +370,7 @@ export class LocalSimDriver extends SimDriver {
       this.injectSimulatedNoise(randomU32());
     }
     this.engine.step();
+    this.nameLedger.observe(this.engine.state);
     const tick = this.engine.state.getTick();
     this._recordOwnerSnapshot(tick);
     return tick;
@@ -702,6 +712,7 @@ export class LocalSimDriver extends SimDriver {
 export class WebSerialDriver extends SimDriver {
   constructor() {
     super();
+    this.nameLedger = new NameLedger();
     this.driverName = 'WebSerialDriver';
     this.status = 'WebSerial disconnected — click "Connect ESP32"';
     this.connected = false;
@@ -957,6 +968,8 @@ export class WebSerialDriver extends SimDriver {
 
       this._state.bytes.set(frame.payload);
       this._hasSnapshot = true;
+      if (seedChanged) this.nameLedger.reset();
+      this.nameLedger.observe(this._state);
       this._currentSeed = incomingSeed;
       this._lastSyncTime = Date.now();
 

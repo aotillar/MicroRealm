@@ -123,7 +123,7 @@ All math is integer / fixed-point with saturating helpers.
    - 24 h map diff, power rankings with mottos and ruler epithets
    - ruler obituaries, world landmarks, relics
    - a Follow Realm spotlight that tracks lineage by `name_seed` across slot reuse
-   - known issues: repeated epithets, slot-reuse naming (`tasks.md` 1.5–1.6)
+   - names old events as of their tick (`src/chronicler/lineage.js` name ledger), so a reused slot never renames history; epithets come from each reign's own rarest deeds (`tasks.md` 1.5–1.6)
 5. **Archive & timelapse:** editions, telemetry and events persist in browser `localStorage` (`src/ui/archive.js`). `src/ui/timelapse.js` rebuilds frames from seed + tape.
 
 ## 10. Verification

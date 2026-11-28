@@ -28,6 +28,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { randomInt, getRandomValues } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { NameLedger } from '../src/chronicler/lineage.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const imp = (p) => import(pathToFileURL(path.join(root, p)).href);
@@ -68,6 +69,8 @@ if (opt('start')) {
 const config = await sim.loadBalanceConfig(pathToFileURL(path.join(root, 'balance.json')));
 const engine = new sim.SimEngine(config);
 engine.init(seed, boardId);
+const ledger = new NameLedger();
+ledger.observe(engine.state);
 const st = engine.state;
 const ws = st.getWorldSeed();
 
@@ -150,6 +153,7 @@ for (let t = 0; t < ticks; t++) {
     engine.mixEntropy(word);
   }
   engine.step();
+  ledger.observe(st);
   if (st.getTick() % every === 0 || t === ticks - 1) snapshots.push({ tick: st.getTick(), realms: realms() });
 }
 const ms = performance.now() - t0;
@@ -201,6 +205,7 @@ console.log(`       ${[...counts.values()].reduce((a, b) => a + b, 0)} events in
 if (!flag('no-gazette')) {
   const g = G.compileMorningGazette(st, engine.events, {
     gazetteState: G.createGazetteState(),
+    nameLedger: ledger,
     windowTicks: Math.min(ticks, 2880),
     tickSeconds: 30,
     nowEpochMs: startMs + ticks * TICK_MS,
