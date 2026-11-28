@@ -19,8 +19,11 @@ import {
   encodeWireFrame,
   decodeWireFrame,
   CobsStreamDecoder,
+  AckFlags,
+  TapeRecordType,
   buildAckPayload,
   parseTelemetryPayload,
+  parseTapeChunkPayload,
 } from '../src/ui/cobs.js';
 import { WebSerialDriver } from '../src/ui/driver.js';
 
@@ -174,6 +177,104 @@ test('3. WebSerialDriver ingests WorldState, HistEvent batch (with 0x04 ACK), An
   assert.ok(reasons.includes('events'));
   assert.ok(reasons.includes('telemetry'));
 
+  streamCtrl.close();
+  await driver.disconnect();
+});
+
+test('5. Pocket transport: SET_CLOCK 12-byte ACK and TAPE_CHUNK CRC16 decode/WebSerialDriver ingestion', async () => {
+  const ack = buildAckPayload(12, AckFlags.SET_CLOCK | AckFlags.REQ_TAPE, 0, 1732750000);
+  assert.equal(ack.length, 12);
+  const ackDv = new DataView(ack.buffer);
+  assert.equal(ackDv.getUint32(0, true), 12);
+  assert.equal(ack[4], AckFlags.SET_CLOCK | AckFlags.REQ_TAPE);
+  assert.equal(ackDv.getUint32(8, true), 1732750000);
+
+  // Build synthetic TAPE_CHUNK with 1 NOISE record (4 B) + 1 TEMP record (4 B) + 1 SESSION record (12 B)
+  function crc16Ccitt(bytes) {
+    let crc = 0xFFFF;
+    for (let i = 0; i < bytes.length; i++) {
+      crc ^= bytes[i] << 8;
+      for (let b = 0; b < 8; b++) {
+        crc = (crc & 0x8000) !== 0 ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF;
+      }
+    }
+    return crc;
+  }
+
+  function makeRec(type, tick, payloadBytes) {
+    const plen = payloadBytes.length;
+    const out = new Uint8Array(8 + plen);
+    const dv = new DataView(out.buffer);
+    out[0] = type;
+    out[1] = plen;
+    dv.setUint32(4, tick >>> 0, true);
+    out.set(payloadBytes, 8);
+
+    const crcBuf = new Uint8Array(6 + plen);
+    crcBuf[0] = type;
+    crcBuf[1] = plen;
+    crcBuf[2] = tick & 0xFF;
+    crcBuf[3] = (tick >>> 8) & 0xFF;
+    crcBuf[4] = (tick >>> 16) & 0xFF;
+    crcBuf[5] = (tick >>> 24) & 0xFF;
+    crcBuf.set(payloadBytes, 6);
+    dv.setUint16(2, crc16Ccitt(crcBuf), true);
+    return out;
+  }
+
+  const noisePayload = new Uint8Array(4);
+  new DataView(noisePayload.buffer).setUint32(0, 0xDEADBEEF, true);
+  const tempPayload = new Uint8Array(4);
+  new DataView(tempPayload.buffer).setInt8(0, 29);
+  new DataView(tempPayload.buffer).setInt8(1, 25);
+  new DataView(tempPayload.buffer).setInt8(2, 4);
+  const sessPayload = new Uint8Array(12);
+  sessPayload[0] = 4; // boot reason
+  sessPayload[1] = 0x02; // LONG_NIGHT
+  new DataView(sessPayload.buffer).setUint32(4, 1732750000, true);
+  new DataView(sessPayload.buffer).setUint32(8, 2, true);
+
+  const r1 = makeRec(TapeRecordType.NOISE, 100, noisePayload);
+  const r2 = makeRec(TapeRecordType.TEMP, 120, tempPayload);
+  const r3 = makeRec(TapeRecordType.SESSION, 150, sessPayload);
+
+  const chunk = new Uint8Array(8 + r1.length + r2.length + r3.length);
+  const cdv = new DataView(chunk.buffer);
+  cdv.setUint32(0, 0, true); // chunkSeq
+  cdv.setUint16(4, 0x01, true); // EOF
+  cdv.setUint16(6, 3, true); // expectedCount
+  let pos = 8;
+  chunk.set(r1, pos); pos += r1.length;
+  chunk.set(r2, pos); pos += r2.length;
+  chunk.set(r3, pos);
+
+  const parsed = parseTapeChunkPayload(chunk);
+  assert.ok(parsed);
+  assert.equal(parsed.isEof, true);
+  assert.equal(parsed.records.length, 3);
+  assert.equal(parsed.records[0].rfWord, 0xDEADBEEF);
+  assert.equal(parsed.records[1].deltaC, 4);
+  assert.equal(parsed.records[2].sessionIndex, 2);
+  assert.equal(parsed.records[2].flags, 0x02);
+
+  // Feed encoded TAPE_CHUNK through WebSerialDriver
+  const frameBytes = encodeWireFrame(WireFrameType.TAPE_CHUNK, chunk);
+  const config = await loadBalanceConfig();
+  const ws = new WorldStateView();
+  const pool = new HistEventPool({ slim: true });
+  generateWorld(ws, new Xoshiro128PP(99), config, 0x54430099);
+
+  let streamCtrl = null;
+  const readable = new ReadableStream({ start(c) { streamCtrl = c; } });
+  const writable = new WritableStream({ write() {} });
+  const driver = new WebSerialDriver();
+  await driver.connectStream(readable, writable);
+  streamCtrl.enqueue(encodeWireFrame(WireFrameType.WORLD_STATE, ws.bytes));
+  streamCtrl.enqueue(frameBytes);
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.equal(driver.isTapeSynced(), true);
+  assert.equal(driver.getTapeRecords().length, 3);
   streamCtrl.close();
   await driver.disconnect();
 });

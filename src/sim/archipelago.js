@@ -514,8 +514,8 @@ export class ArchipelagoNode {
     }
 
     this._recordSeq(slot, seqNum);
+    this._clearPeerShroud(slot);
     this._peerTicksSinceRx[slot] = 0;
-    this._peerShrouded[slot] = 0;
 
     if (this.isCatchingUp) {
       return;
@@ -534,6 +534,29 @@ export class ArchipelagoNode {
       }
       this._handleCulturePlague(pkt, slot);
     }
+  }
+
+  _clearPeerShroud(slot) {
+    if (this._peerShrouded[slot] === 0) return;
+    this._peerShrouded[slot] = 0;
+    const portalReg =
+      this._peerPortalRegion[slot] < REGION_COUNT
+        ? this._peerPortalRegion[slot]
+        : this._findOrPairPortalRegion(slot);
+    const portalOwner = this._findLocalPortalOwner(portalReg);
+    emitMilestoneEvent(
+      this.engine.state,
+      this.engine.events,
+      this.engine._lastFactionEvent,
+      EventType.REUNION,
+      10,
+      CauseTag.FOREIGN_CONTACT,
+      portalOwner,
+      0xF0 | (slot & 0x0F),
+      portalReg,
+      this._peerWorldAgeHr[slot],
+      this._peerTicksSinceRx[slot] & 0x7FFF
+    );
   }
 
   _handleBeacon(pkt, srcBoardId, seqNum, existingSlot) {
@@ -562,8 +585,8 @@ export class ArchipelagoNode {
     }
 
     this._recordSeq(slot, seqNum);
+    this._clearPeerShroud(slot);
     this._peerTicksSinceRx[slot] = 0;
-    this._peerShrouded[slot] = 0;
 
     const remoteAgeHr = pkt.getSrcWorldAgeHr();
     this._peerWorldAgeHr[slot] = remoteAgeHr;

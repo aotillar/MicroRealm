@@ -7,6 +7,7 @@ import {
   GlobalSeason,
   CauseTag,
   EventType,
+  LandmarkKind,
   BiomeType,
   ResourceType,
   TraitIndex,
@@ -155,7 +156,61 @@ export const EVENT_TYPE_NAMES = Object.freeze({
   [EventType.FOREIGN_EXPEDITION]: 'Foreign Expedition',
   [EventType.TECH_REVERSE_ENGINEERED]: 'Tech Reverse-Engineered',
   [EventType.SEA_LANE_STORM]: 'Sea-Lane Storm',
+  [EventType.LONG_NIGHT]: 'The Long Night',
+  [EventType.REUNION]: 'Sea-Lane Reunion',
+  [EventType.LANDMARK_FOUNDED]: 'Landmark Founded',
+  [EventType.LANDMARK_CHANGED_HANDS]: 'Landmark Seized',
 });
+
+export const LANDMARK_KIND_NAMES = Object.freeze({
+  [LandmarkKind.NONE]: 'None',
+  [LandmarkKind.GRAND_CITADEL]: 'Grand Citadel',
+  [LandmarkKind.SACRED_SANCTUARY]: 'Sacred Sanctuary',
+  [LandmarkKind.RUINED_CAPITAL]: 'Ruined Capital',
+  [LandmarkKind.TRADE_EMPORIUM]: 'Trade Emporium',
+});
+
+export function getLandmarkKindName(kind) {
+  return LANDMARK_KIND_NAMES[kind] ?? 'Historic Site';
+}
+
+const FACTION_MOTTO_VERBS = [
+  'Endures', 'Remembers', 'Conquers', 'Watches', 'Builds', 'Reclaims', 'Prevails', 'Voyages',
+];
+const FACTION_MOTTO_NOUNS = [
+  'Iron', 'Ash', 'Stone', 'Gold', 'Oaths', 'Tides', 'Lanterns', 'Banners',
+];
+
+export function getFactionIdentity(stateView, factionId) {
+  if (!stateView || factionId < 0 || factionId >= FACTION_COUNT) {
+    return { motto: 'Hold the Frontier', temperament: 'Uncharted Clans' };
+  }
+  const seed = stateView.getFactionNameSeed(factionId);
+  const ideology = stateView.getFactionIdeology(factionId);
+  const h = hashCombine(seed, ideology * 53 + factionId);
+  const noun = FACTION_MOTTO_NOUNS[h % FACTION_MOTTO_NOUNS.length];
+  const verb = FACTION_MOTTO_VERBS[(h >>> 5) % FACTION_MOTTO_VERBS.length];
+  const motto = (h & 8) === 0 ? `${noun} ${verb}` : `By ${noun} and Crown`;
+
+  const bold = stateView.getFactionTrait(factionId, TraitIndex.BOLDNESS);
+  const greed = stateView.getFactionTrait(factionId, TraitIndex.GREED);
+  const zeal = stateView.getFactionTrait(factionId, TraitIndex.ZEAL);
+  const para = stateView.getFactionTrait(factionId, TraitIndex.PARANOIA);
+  const rat = stateView.getFactionTrait(factionId, TraitIndex.RATIONALITY);
+  const mercy = stateView.getFactionTrait(factionId, TraitIndex.MERCY);
+
+  const candidates = [
+    [bold, 'Fierce Expansionist'],
+    [greed, 'Mercantile Pragmatist'],
+    [zeal, 'Zealous Orthodoxy'],
+    [para, 'Vigilant Bastion'],
+    [rat, 'Calculating Statecraft'],
+    [mercy, 'Conciliatory Court'],
+  ];
+  candidates.sort((a, b) => b[0] - a[0]);
+  const temperament = candidates[0][1];
+  return { motto, temperament };
+}
 
 export const BIOME_TYPE_NAMES = Object.freeze({
   [BiomeType.PLAINS]: 'Plains',

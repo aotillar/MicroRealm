@@ -6,6 +6,7 @@ import {
   REGION_WORLDWIDE,
   CauseTag,
   EventType,
+  LandmarkKind,
   RegionBiomeFlags,
   FactionAliveFlags,
   DiplomacyTruceFlags,
@@ -182,6 +183,72 @@ export class SimEngine {
     );
     state.setFactionPeaceTicks(a, 0);
     state.setFactionPeaceTicks(b, 0);
+  }
+
+  setExternalTempDelta(deltaC) {
+    this.state.setTempDeltaC(clampInt(deltaC | 0, -40, 40));
+  }
+
+  findLandmarkAt(regionId) {
+    if (regionId >= REGION_COUNT) return -1;
+    const state = this.state;
+    for (let slot = 0; slot < 4; slot++) {
+      if (state.getLandmarkKind(slot) !== 0 && state.getLandmarkRegion(slot) === regionId) {
+        return slot;
+      }
+    }
+    return -1;
+  }
+
+  tryFoundLandmark(regionId, kind, founderId) {
+    if (regionId >= REGION_COUNT || kind === LandmarkKind.NONE) return false;
+    if (this.findLandmarkAt(regionId) >= 0) return false;
+    const state = this.state;
+    for (let slot = 0; slot < 4; slot++) {
+      if (state.getLandmarkKind(slot) === 0 || state.getLandmarkRegion(slot) >= REGION_COUNT) {
+        state.setLandmarkRegion(slot, regionId);
+        state.setLandmarkKind(slot, kind);
+        state.setLandmarkFounder(slot, founderId);
+        state.setLandmarkStreak(slot, 0);
+        emitMilestoneEvent(
+          state,
+          this.events,
+          this._lastFactionEvent,
+          EventType.LANDMARK_FOUNDED,
+          12,
+          CauseTag.NONE,
+          founderId,
+          FACTION_NONE,
+          regionId,
+          kind,
+          slot
+        );
+        return true;
+      }
+    }
+    return false;
+  }
+
+  _onLandmarkTransfer(regionId, newOwner, prevOwner) {
+    const slot = this.findLandmarkAt(regionId);
+    if (slot < 0) return;
+    const state = this.state;
+    const kind = state.getLandmarkKind(slot);
+    const prevStreak = state.getLandmarkStreak(slot);
+    state.setLandmarkStreak(slot, 0);
+    emitMilestoneEvent(
+      state,
+      this.events,
+      this._lastFactionEvent,
+      EventType.LANDMARK_CHANGED_HANDS,
+      11,
+      CauseTag.RECENT_WIN_BIAS,
+      newOwner,
+      prevOwner,
+      regionId,
+      kind,
+      prevStreak
+    );
   }
 
   _spawnNewFactionAt(slot, regionId, parentFaction, techBase) {
@@ -681,7 +748,10 @@ export class SimEngine {
         state.getRegionCoreOwnerId(targetN) === targetDef ? asym.home_turf_damage_bonus_pct : 0;
       const defGar = state.getRegionGarrison(targetN);
       const defFort = state.getRegionFortification(targetN);
-      const defBase = 38 + (defGar >> 1) + (defFort >> 1) + terrainBonus;
+      const lmSlot = this.findLandmarkAt(targetN);
+      const citadelBonus =
+        lmSlot >= 0 && state.getLandmarkKind(lmSlot) === LandmarkKind.GRAND_CITADEL ? 12 : 0;
+      const defBase = 38 + (defGar >> 1) + (defFort >> 1) + terrainBonus + citadelBonus;
       const defPower = clampInt(((defBase * (100 - defPen + homeBonus)) / 100) | 0, 10, 250);
 
       // Guerrilla attrition in non-core mountains/forests
@@ -794,6 +864,10 @@ export class SimEngine {
               this._factionRegionCounts[atk]
             );
           }
+          this._onLandmarkTransfer(targetN, atk, targetDef);
+          if (wasCap) {
+            this.tryFoundLandmark(targetN, LandmarkKind.RUINED_CAPITAL, targetDef);
+          }
         }
       } else {
         const atkLoss = clampInt(25 + ((defRoll - atkRoll) >> 1), 20, 85);
@@ -905,10 +979,10 @@ export class SimEngine {
       if (
         core < FACTION_COUNT &&
         (state.getFactionAliveFlags(core) & FactionAliveFlags.ALIVE) === 0 &&
-        activeFactions < 13
+        activeFactions < 9
       ) {
         rebelSlot = core;
-      } else if (activeFactions < 11) {
+      } else if (activeFactions < 8) {
         rebelSlot = this._findFreeFactionSlot();
       }
 
@@ -918,6 +992,7 @@ export class SimEngine {
         const ownerTech = state.getFactionTechLevel(owner);
         this._spawnNewFactionAt(rebelSlot, r, owner, ownerTech);
         this._declareWarPair(rebelSlot, owner);
+        this._onLandmarkTransfer(r, rebelSlot, owner);
         // Join up to 1 adjacent high-unrest region of the same owner
         let lo = state.getRegionAdjMaskLo(r) >>> 0;
         let joined = 0;
@@ -932,6 +1007,7 @@ export class SimEngine {
             state.setRegionOwnerId(n, rebelSlot);
             state.setRegionUnrest(n, 10);
             state.setRegionGarrison(n, 30);
+            this._onLandmarkTransfer(n, rebelSlot, owner);
             joined++;
           }
         }
@@ -953,6 +1029,7 @@ export class SimEngine {
         state.setRegionUnrest(r, 0);
         state.setRegionSeparatism(r, 0);
         state.setRegionClimateMod(r, anti.razed_resettlement_lockout_ticks);
+        this._onLandmarkTransfer(r, FACTION_NONE, owner);
         emitMilestoneEvent(
           state,
           this.events,
@@ -1004,7 +1081,8 @@ export class SimEngine {
 
       const doPartition =
         numReg >= anti.partition_min_regions &&
-        (legit <= anti.partition_max_legitimacy || numReg >= 16);
+        (legit <= anti.partition_max_legitimacy || numReg >= 18) &&
+        (activeFactions < 9 || numReg >= 16);
 
       if (doPartition) {
         const heirSlot = this._findFreeFactionSlot();
@@ -1019,6 +1097,7 @@ export class SimEngine {
             const splitTarget = clampInt(numReg >> 1, 2, candCount);
             const heirCap = this._candidateRegions[candCount - 1];
             this._spawnNewFactionAt(heirSlot, heirCap, f, state.getFactionTechLevel(f));
+            this._onLandmarkTransfer(heirCap, heirSlot, f);
             let moved = 1;
             for (let i = candCount - 2; i >= 0 && moved < splitTarget; i--) {
               const reg = this._candidateRegions[i];
@@ -1029,6 +1108,7 @@ export class SimEngine {
                 state.setRegionOwnerId(reg, heirSlot);
                 state.setRegionSeparatism(reg, 0);
                 state.setRegionUnrest(reg, 5);
+                this._onLandmarkTransfer(reg, heirSlot, f);
                 moved++;
               }
             }
@@ -1189,14 +1269,12 @@ export class SimEngine {
         }
 
         if (atWar) {
-          const warA = state.getFactionWarTicks(a);
-          const warB = state.getFactionWarTicks(b);
+          const pairHours = tfA & DiplomacyTruceFlags.TRUCE_MASK;
+          const pairWarTicks = pairHours * 120;
           const weA = state.getFactionWarExhaustion(a);
           const weB = state.getFactionWarExhaustion(b);
           if (
-            (warA >= anti.war_boredom_ticks &&
-              warB >= anti.war_boredom_ticks &&
-              prng.nextBounded(18) === 0) ||
+            (pairWarTicks >= anti.war_boredom_ticks && prng.nextBounded(18) === 0) ||
             weA >= 160 ||
             weB >= 160
           ) {
@@ -1222,7 +1300,7 @@ export class SimEngine {
               a,
               b,
               state.getFactionCapitalRegion(a),
-              warA,
+              pairWarTicks,
               weA
             );
           }
@@ -1343,11 +1421,13 @@ export class SimEngine {
             const splitN = clampInt(numReg >> 1, 2, candCount);
             const newCap = this._candidateRegions[candCount - 1];
             this._spawnNewFactionAt(freeSlot, newCap, f, state.getFactionTechLevel(f));
+            this._onLandmarkTransfer(newCap, freeSlot, f);
             for (let i = candCount - 2; i >= candCount - splitN && i >= 0; i--) {
               const reg = this._candidateRegions[i];
               state.setRegionOwnerId(reg, freeSlot);
               state.setRegionSeparatism(reg, 0);
               state.setRegionUnrest(reg, 5);
+              this._onLandmarkTransfer(reg, freeSlot, f);
             }
             state.setFactionHegemonLives(f, anti.hegemon_initial_lives);
             state.setFactionDecadence(f, satSubU8(state.getFactionDecadence(f), 40));
@@ -1488,12 +1568,58 @@ export class SimEngine {
         state.getTick() & 0x7FFF
       );
     }
+
+    // 11. Lasting Landmark Passive Effects
+    for (let slot = 0; slot < 4; slot++) {
+      const reg = state.getLandmarkRegion(slot);
+      const kind = state.getLandmarkKind(slot);
+      if (reg >= REGION_COUNT || kind === LandmarkKind.NONE) continue;
+      const owner = state.getRegionOwnerId(reg);
+      if (owner >= FACTION_COUNT || (state.getFactionAliveFlags(owner) & FactionAliveFlags.ALIVE) === 0) {
+        continue;
+      }
+      state.setFactionRenown(owner, satAddU16(state.getFactionRenown(owner), 2));
+      state.setFactionEraScore(owner, satAddI16(state.getFactionEraScore(owner), 1));
+      if (kind === LandmarkKind.TRADE_EMPORIUM) {
+        state.setRegionProsperity(reg, satAddU16(state.getRegionProsperity(reg), 8));
+      } else if (kind === LandmarkKind.SACRED_SANCTUARY) {
+        state.setRegionUnrest(reg, satSubU8(state.getRegionUnrest(reg), 3));
+      }
+    }
   }
 
   _stepEraPulse() {
     const state = this.state;
     const eraPulse = this.config.anti_stagnation.era_pulse_ticks;
     state.setWorldAgeHr(satAddU16(state.getWorldAgeHr(), 1));
+
+    // Advance active landmark holder streaks & check organic landmark founding
+    for (let slot = 0; slot < 4; slot++) {
+      const reg = state.getLandmarkRegion(slot);
+      const kind = state.getLandmarkKind(slot);
+      if (reg < REGION_COUNT && kind !== LandmarkKind.NONE) {
+        const owner = state.getRegionOwnerId(reg);
+        if (owner < FACTION_COUNT && (state.getFactionAliveFlags(owner) & FactionAliveFlags.ALIVE) !== 0) {
+          state.setLandmarkStreak(slot, satAddU8(state.getLandmarkStreak(slot), 1));
+        }
+      }
+    }
+    const scanStart = (state.getTick() >> 7) % REGION_COUNT;
+    for (let k = 0; k < REGION_COUNT; k++) {
+      const r = (scanStart + k) % REGION_COUNT;
+      const owner = state.getRegionOwnerId(r);
+      if (owner >= FACTION_COUNT || this.findLandmarkAt(r) >= 0) continue;
+      const prosp = state.getRegionProsperity(r);
+      const fort = state.getRegionFortification(r);
+      const bf = state.getRegionBiomeFlags(r);
+      if (prosp >= 3200 && fort >= 55) {
+        this.tryFoundLandmark(r, LandmarkKind.GRAND_CITADEL, owner);
+        break;
+      } else if (prosp >= 3100 && (bf & (RegionBiomeFlags.COAST | RegionBiomeFlags.RIVER)) !== 0) {
+        this.tryFoundLandmark(r, LandmarkKind.TRADE_EMPORIUM, owner);
+        break;
+      }
+    }
 
     const eraTicks = satAddU16(state.getEraTicks(), eraPulse);
     const curEra = state.getEraId();
@@ -1516,8 +1642,15 @@ export class SimEngine {
       totalWarExhaustion += state.getFactionWarExhaustion(a);
       for (let b = a + 1; b < FACTION_COUNT; b++) {
         if ((state.getFactionAliveFlags(b) & FactionAliveFlags.ALIVE) === 0) continue;
-        if ((state.getDiplomacyTruceFlags(a, b) & DiplomacyTruceFlags.AT_WAR) !== 0) {
+        const tfA = state.getDiplomacyTruceFlags(a, b);
+        if ((tfA & DiplomacyTruceFlags.AT_WAR) !== 0) {
           activeWars++;
+          const warHours = tfA & DiplomacyTruceFlags.TRUCE_MASK;
+          if (warHours < 63) {
+            state.setDiplomacyTruceFlags(a, b, (tfA & ~DiplomacyTruceFlags.TRUCE_MASK) | (warHours + 1));
+            const tfB = state.getDiplomacyTruceFlags(b, a);
+            state.setDiplomacyTruceFlags(b, a, (tfB & ~DiplomacyTruceFlags.TRUCE_MASK) | (warHours + 1));
+          }
         }
       }
     }
@@ -1526,13 +1659,13 @@ export class SimEngine {
     const avgDec = aliveCount > 0 ? ((totalDecadence / aliveCount) | 0) : 0;
     const avgWe = aliveCount > 0 ? ((totalWarExhaustion / aliveCount) | 0) : 0;
 
-    const ashWarThresh = aliveCount >= 6 ? aliveCount - 1 : 5;
+    const ashWarThresh = aliveCount >= 5 ? aliveCount : 4;
     let nextEra = WorldEra.AGE_OF_LEGENDS;
-    if (totalPlague > 240 || activeWars >= ashWarThresh) {
+    if (totalPlague > 220 || activeWars >= ashWarThresh) {
       nextEra = WorldEra.AGE_OF_ASH;
-    } else if (avgDec >= 1 || avgWe >= 11) {
+    } else if (avgDec >= 1 || avgWe >= 12) {
       nextEra = WorldEra.TWILIGHT;
-    } else if (avgProsp >= 2850 && activeWars * 3 <= aliveCount * 2) {
+    } else if (avgProsp >= 2800 && activeWars * 3 <= aliveCount * 2) {
       nextEra = WorldEra.GOLDEN_AGE;
     }
 
@@ -1567,12 +1700,19 @@ export class SimEngine {
     this._stepFactionEconomyAndClocks(tick);
     this._stepWarSieges();
 
-    // Season rotation clock
+    // Season rotation clock (biased by external relative die temperature delta when available)
     const anti = cfg.anti_stagnation;
     const nextSeasonTicks = state.getSeasonTicks() + 1;
     if (nextSeasonTicks >= anti.season_duration_ticks) {
       state.setSeasonTicks(0);
-      const nextSeason = (state.getGlobalSeason() + 1) % 5;
+      const curSeason = state.getGlobalSeason();
+      const tempDelta = state.getTempDeltaC();
+      let nextSeason = (curSeason + 1) % 5;
+      if (tempDelta >= 4 && curSeason !== GlobalSeason.SUN_DROUGHT) {
+        nextSeason = GlobalSeason.SUN_DROUGHT;
+      } else if (tempDelta <= -4 && curSeason !== GlobalSeason.ICE) {
+        nextSeason = GlobalSeason.ICE;
+      }
       state.setGlobalSeason(nextSeason);
       emitMilestoneEvent(
         state,
@@ -1604,7 +1744,7 @@ export class SimEngine {
         for (let p = 0; p < FACTION_COUNT; p++) {
           const tf = state.getDiplomacyTruceFlags(f, p);
           const truce = tf & DiplomacyTruceFlags.TRUCE_MASK;
-          if (truce > 0) {
+          if ((tf & DiplomacyTruceFlags.AT_WAR) === 0 && truce > 0) {
             state.setDiplomacyTruceFlags(f, p, (tf & ~DiplomacyTruceFlags.TRUCE_MASK) | (truce - 1));
           }
         }

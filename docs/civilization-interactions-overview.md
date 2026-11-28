@@ -447,6 +447,9 @@ Board A ran alone for 72 simulated hours, then a fresh Board B connected. All 10
 
 ## 12. Where the project stands
 
+> [!NOTE]
+> **Update 2026-11-28 (later):** Gemini built the §15 work packages as Phase 6: chronicle tape, exact recovery, Long Night, Reunion, 6–8 realms, per-pair war clock, landmarks, temperature seasons, clock mapper, epithets, storylines, Follow Realm and timelapse. After fixes to the boot replay, everything passes: 48/48 tests, soak 100/100 at ~458 events/day, archipelago soak 10/10, clean ESP-IDF C5 build. Finished phases now live in `history.md`. Open work (hardware validation, networked replay parity, pacing) is in `tasks.md`. The table below is the earlier snapshot.
+
 | Phase | Status |
 | :--- | :--- |
 | 0. Binary layouts, PRNG, fixed-point math | ✅ done |

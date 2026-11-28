@@ -52,6 +52,39 @@ class ArchipelagoNode {
   bool receive_packet(const uint8_t* bytes, size_t len);
   void drain_inbox();
   void on_tick();
+  uint32_t step_catch_up_chunk(uint32_t max_ticks);
+
+  struct __attribute__((packed)) PersistedPeer {
+    uint32_t board_id;
+    uint16_t world_age_hr;
+    uint8_t portal_region;
+    uint8_t remote_portal_slot;
+    uint8_t flags; // bit0:active, bit1:catch_up_done, bit2:shrouded
+    uint8_t last_known_tech;
+    uint8_t last_known_factions;
+    uint8_t culture[4];
+    uint8_t reserved;
+  };
+  static_assert(sizeof(PersistedPeer) == 16, "PersistedPeer must be 16 bytes");
+
+  uint8_t export_peers(PersistedPeer* out, uint8_t max_entries) const;
+  void import_peers(const PersistedPeer* entries, uint8_t count);
+
+  // Beacon/mission schedule counters. Persisted with the peer table so a
+  // post-power-cut tape replay re-times beacons and fleets exactly as live.
+  struct __attribute__((packed)) PersistedSchedule {
+    uint32_t tick_counter;
+    uint16_t tx_seq;
+    uint8_t mission_peer_cursor;
+    uint8_t mission_toggle;
+  };
+  static_assert(sizeof(PersistedSchedule) == 8, "PersistedSchedule must be 8 bytes");
+
+  PersistedSchedule export_schedule() const;
+  void import_schedule(const PersistedSchedule& sched);
+
+  bool deferred_catch_up = false;
+  uint32_t pending_catch_up_ticks() const { return pending_catch_up_ticks_; }
 
   bool is_catching_up = false;
   bool ports_open = true;
@@ -62,6 +95,8 @@ class ArchipelagoNode {
   Stats stats{};
 
  private:
+  uint32_t pending_catch_up_ticks_ = 0;
+  uint32_t pending_catch_up_slot_ = 0;
   uint16_t next_seq();
   int32_t find_peer_slot(uint32_t board_id) const;
   bool is_duplicate_seq(uint32_t slot, uint16_t seq_num) const;
@@ -83,6 +118,7 @@ class ArchipelagoNode {
                                  uint8_t region_id);
   void handle_mission(uint32_t slot, uint8_t msg_type);
   void handle_culture_plague(uint32_t slot);
+  void clear_peer_shroud(uint32_t slot);
 
   SimEngine& engine_;
   TxFn tx_fn_ = nullptr;

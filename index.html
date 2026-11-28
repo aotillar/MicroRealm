@@ -67,6 +67,13 @@
           </div>
           <span id="map-diff-counter">24h Flips: 0</span>
         </div>
+        <div class="timelapse-bar">
+          <button id="btn-build-timelapse" class="btn" type="button" title="Replay Seed + Tape for tick-by-tick timelapse">Timelapse</button>
+          <button id="btn-timelapse-play" class="btn hidden" type="button">Play</button>
+          <input id="timelapse-scrubber" class="timelapse-scrubber hidden" type="range" min="0" max="0" value="0" />
+          <button id="btn-timelapse-exit" class="btn hidden" type="button">Live Map</button>
+          <span id="timelapse-caption" class="mono-meta" style="color:#d6cbb3">Pocket Day Replay idle</span>
+        </div>
       </div>
 
       <div class="card">
@@ -111,6 +118,9 @@
         <div class="gazette-archive-bar">
           <select id="gazette-archive-select" class="archive-select" aria-label="Gazette Edition Archive">
             <option value="live">Live (Latest)</option>
+          </select>
+          <select id="follow-faction-select" class="archive-select" style="flex:0.8 1 150px" aria-label="Follow a Nation">
+            <option value="">Follow Realm: None</option>
           </select>
           <span id="archive-stats" class="mono-meta">Saved: 0 ed · 0 tel · 0 ev</span>
           <div class="archive-actions">

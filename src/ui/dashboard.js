@@ -28,7 +28,9 @@ import {
   createGazetteState,
   compileMorningGazette,
 } from '../chronicler/gazette.js';
+import { loadBalanceConfig } from '../sim/config.js';
 import { LocalSimDriver, WebSerialDriver } from './driver.js';
+import { buildTimelapseFrames, createTimelapseStateProxy } from './timelapse.js';
 import { renderDashboardSparklines } from './sparklines.js';
 import {
   ChronicleArchiveStore,
@@ -188,6 +190,15 @@ export async function initDashboard() {
     fastForwardBusy: false,
     selectedArchiveIndex: -1,
     lastCompiledDay: -1,
+    followTarget: null,
+    followWorldKey: null,
+    timelapse: {
+      active: false,
+      frames: [],
+      index: 0,
+      playing: false,
+      timerId: null,
+    },
   };
 
   // Pick initial owned region/faction
@@ -228,7 +239,102 @@ export async function initDashboard() {
   const btnExportCsv = getEl('btn-export-csv');
   const btnClearArchive = getEl('btn-clear-archive');
   const factionSelect = getEl('faction-select');
+  const followFactionSelect = getEl('follow-faction-select');
   const btnArchipelagoToggle = getEl('btn-archipelago-toggle');
+  const btnBuildTimelapse = getEl('btn-build-timelapse');
+  const btnTimelapsePlay = getEl('btn-timelapse-play');
+  const timelapseScrubber = getEl('timelapse-scrubber');
+  const btnTimelapseExit = getEl('btn-timelapse-exit');
+  const timelapseCaption = getEl('timelapse-caption');
+
+  function getFollowStorageKey(meta) {
+    if (!meta) return null;
+    return `tinyciv_follow_${meta.driverName}_${formatHexU32(meta.boardId)}_${formatHexU32(meta.worldSeed)}`;
+  }
+
+  function loadFollowTarget(meta) {
+    if (typeof localStorage === 'undefined' || !meta) return null;
+    try {
+      const raw = localStorage.getItem(getFollowStorageKey(meta));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && Number.isInteger(parsed.slot)) return parsed;
+    } catch (_) {}
+    return null;
+  }
+
+  function saveFollowTarget(meta, target) {
+    if (typeof localStorage === 'undefined' || !meta) return;
+    try {
+      const key = getFollowStorageKey(meta);
+      if (!target) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(target));
+    } catch (_) {}
+  }
+
+  function syncFollowSelect(stateView) {
+    if (!followFactionSelect || !stateView) return;
+    const opts = ['<option value="">Follow Realm: None</option>'];
+    let selectedVal = '';
+    const target = uiState.followTarget;
+    for (let f = 0; f < FACTION_COUNT; f++) {
+      if ((stateView.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) === 0) continue;
+      const nameSeed = stateView.getFactionNameSeed(f);
+      const val = `${f}:${nameSeed}`;
+      const isMatch =
+        target &&
+        ((target.nameSeed !== undefined && target.nameSeed === nameSeed) ||
+          (target.nameSeed === undefined && target.slot === f));
+      if (isMatch) selectedVal = val;
+      opts.push(
+        `<option value="${val}" ${isMatch ? 'selected' : ''}>Follow: ${escapeHtml(getFactionName(stateView, f))}</option>`
+      );
+    }
+    followFactionSelect.innerHTML = opts.join('');
+    followFactionSelect.value = selectedVal;
+  }
+
+  function stopTimelapsePlayback() {
+    if (uiState.timelapse.timerId) {
+      clearInterval(uiState.timelapse.timerId);
+      uiState.timelapse.timerId = null;
+    }
+    uiState.timelapse.playing = false;
+  }
+
+  function syncTimelapseControls() {
+    const tl = uiState.timelapse;
+    const active = tl.active && tl.frames.length > 0;
+    if (btnTimelapsePlay) {
+      btnTimelapsePlay.classList.toggle('hidden', !active);
+      btnTimelapsePlay.textContent = tl.playing ? 'Pause' : 'Play';
+    }
+    if (timelapseScrubber) {
+      timelapseScrubber.classList.toggle('hidden', !active);
+      timelapseScrubber.max = String(Math.max(0, tl.frames.length - 1));
+      timelapseScrubber.value = String(tl.index);
+    }
+    if (btnTimelapseExit) {
+      btnTimelapseExit.classList.toggle('hidden', !active);
+    }
+    if (timelapseCaption) {
+      if (!active) {
+        timelapseCaption.textContent = 'Pocket Day Replay idle';
+      } else {
+        const f = tl.frames[tl.index];
+        timelapseCaption.textContent = `Frame ${tl.index + 1}/${tl.frames.length} · Day ${f.day} (Tick ${f.tick}) · ${f.activeFactions} realms · ${f.warsActive} wars`;
+      }
+    }
+  }
+
+  function exitTimelapse() {
+    stopTimelapsePlayback();
+    uiState.timelapse.active = false;
+    uiState.timelapse.frames = [];
+    uiState.timelapse.index = 0;
+    syncTimelapseControls();
+    renderMap();
+  }
 
   function ensureValidSelectedFaction(stateView) {
     if (!stateView) return;
@@ -283,8 +389,13 @@ export async function initDashboard() {
     const stateView = activeDriver.getStateView();
     if (!mapCtx || !mapCanvas || !stateView) return;
 
-    const mapDiff = uiState.show24hDiff ? activeDriver.get24hMapDiff() : null;
-    renderIslandMap(mapCtx, mesh, stateView, {
+    const tl = uiState.timelapse;
+    const isTimelapse = tl.active && tl.frames.length > 0;
+    const frame = isTimelapse ? tl.frames[Math.min(tl.index, tl.frames.length - 1)] : null;
+    const drawView = frame ? createTimelapseStateProxy(stateView, frame) : stateView;
+    const mapDiff = !isTimelapse && uiState.show24hDiff ? activeDriver.get24hMapDiff() : null;
+
+    renderIslandMap(mapCtx, mesh, drawView, {
       width: mapCanvas.width,
       height: mapCanvas.height,
       selectedRegionId: uiState.selectedRegionId,
@@ -293,10 +404,18 @@ export async function initDashboard() {
       showLabels: uiState.showLabels,
     });
 
+    if (isTimelapse) {
+      syncTimelapseControls();
+    }
+
     const diffMeta = getEl('map-diff-counter');
     if (diffMeta) {
-      const d = mapDiff ?? activeDriver.get24hMapDiff();
-      diffMeta.textContent = `24h Flips: ${d.flippedCount}`;
+      if (isTimelapse && frame) {
+        diffMeta.textContent = `Timelapse: Day ${frame.day} · Tick ${frame.tick}`;
+      } else {
+        const d = mapDiff ?? activeDriver.get24hMapDiff();
+        diffMeta.textContent = `24h Flips: ${d.flippedCount}`;
+      }
     }
   }
 
@@ -434,12 +553,22 @@ export async function initDashboard() {
       return;
     }
 
+    const worldKey = getFollowStorageKey(meta);
+    if (worldKey !== uiState.followWorldKey) {
+      uiState.followWorldKey = worldKey;
+      uiState.followTarget = loadFollowTarget(meta);
+    }
+    syncFollowSelect(stateView);
+
     if (!currentGazette || forceCompile) {
       if (!currentGazette) restoreGazetteCounter(meta);
       currentGazette = compileMorningGazette(stateView, eventPool, {
         gazetteState,
         mapDiff: activeDriver.get24hMapDiff(),
         windowTicks: 2880,
+        tapeRecords: typeof activeDriver.getTapeRecords === 'function' ? activeDriver.getTapeRecords() : [],
+        nowEpochMs: Date.now(),
+        followTarget: uiState.followTarget,
       });
       uiState.lastCompiledDay = currentGazette.dayNumber;
       if (meta) {
@@ -466,10 +595,24 @@ export async function initDashboard() {
     `
       : '';
 
+    const spotlightHtml = g.followedSpotlight
+      ? `
+      <div class="spotlight-box">
+        <strong>Followed Realm — ${escapeHtml(g.followedSpotlight.name)}</strong>
+        <div>${escapeHtml(g.followedSpotlight.summaryLine)}</div>
+        ${
+          g.followedSpotlight.deeds?.length > 0
+            ? `<ul class="brief-list" style="margin-top:4px">${g.followedSpotlight.deeds.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}</ul>`
+            : ''
+        }
+      </div>
+    `
+      : '';
+
     const briefsHtml = g.regionalBriefs
       .map(
         (b) =>
-          `<li><strong>${escapeHtml(b.regionName)}:</strong> ${escapeHtml(b.text)}</li>`
+          `<li>${b.timeLabel ? `<span class="mono-meta">[${escapeHtml(b.timeLabel)}]</span> ` : ''}<strong>${escapeHtml(b.regionName)}:</strong> ${escapeHtml(b.text)}</li>`
       )
       .join('');
 
@@ -477,34 +620,58 @@ export async function initDashboard() {
       .slice(0, 6)
       .map(
         (p) =>
-          `<li><strong>${escapeHtml(p.name)}</strong> — ${p.regions} prov, ${p.renown} renown, ${p.treasury}g${p.isHegemon ? ' <span class="era-pill hegemon">HEGEMON</span>' : ''}</li>`
+          `<li><strong>${escapeHtml(p.name)}</strong> — ${p.regions} prov, ${p.renown} renown, ${p.treasury}g${p.isHegemon ? ' <span class="era-pill hegemon">HEGEMON</span>' : ''}${p.monarchFull ? ` <span class="mono-meta">(${escapeHtml(p.monarchFull)})</span>` : ''}${p.motto ? ` <span class="mono-meta">· "${escapeHtml(p.motto)}"</span>` : ''}</li>`
       )
       .join('');
 
+    const landmarkItems = [];
+    if (Array.isArray(g.worldLandmarks)) {
+      for (const lm of g.worldLandmarks) {
+        landmarkItems.push(
+          `<li><strong>${escapeHtml(lm.landmarkName)}</strong> <span class="mono-meta">(${escapeHtml(lm.kindName)} · ${escapeHtml(lm.regionName)} · held by ${escapeHtml(lm.ownerName)}, ${lm.streakHr}h)</span></li>`
+        );
+      }
+    }
+    if (Array.isArray(g.relicsAndLandmarks)) {
+      for (const r of g.relicsAndLandmarks.slice(0, 5)) {
+        landmarkItems.push(
+          `<li><strong>${escapeHtml(r.name)}</strong> <span class="mono-meta">(${escapeHtml(r.kind)} · ${escapeHtml(r.regionName)}, Day ${r.day})</span></li>`
+        );
+      }
+    }
     const relicsHtml =
-      g.relicsAndLandmarks.length > 0
-        ? g.relicsAndLandmarks
-            .slice(0, 5)
-            .map(
-              (r) =>
-                `<li><strong>${escapeHtml(r.name)}</strong> <span class="mono-meta">(${escapeHtml(r.kind)} · ${escapeHtml(r.regionName)}, Day ${r.day})</span></li>`
-            )
-            .join('')
+      landmarkItems.length > 0
+        ? landmarkItems.join('')
         : '<li class="mono-meta">No relics forged or grand monuments recorded yet.</li>';
+
+    const storylinesHtml =
+      g.ongoingStorylines?.length > 0
+        ? `<h4 class="gazette-section-title">Continuing Storylines</h4><ul class="brief-list">${g.ongoingStorylines.map((s) => `<li><strong>${escapeHtml(s.kind)}:</strong> ${escapeHtml(s.text)}</li>`).join('')}</ul>`
+        : '';
+
+    const obituariesHtml =
+      g.obituaries?.length > 0
+        ? `<h4 class="gazette-section-title">Dynastic Obituaries</h4><ul class="brief-list">${g.obituaries.map((o) => `<li><strong>${escapeHtml(o.kind)}:</strong> ${escapeHtml(o.text)}</li>`).join('')}</ul>`
+        : '';
+
+    const clockDateline = g.clockSummary?.datelineTime ? ` · ${escapeHtml(g.clockSummary.datelineTime)}` : '';
+    const leadPrefix = g.leadTimeLabel ? `<span class="mono-meta">[${escapeHtml(g.leadTimeLabel)}]</span> ` : '';
 
     container.innerHTML = `
       ${archiveBannerHtml}
       <div class="gazette-masthead">
         <h2>The Morning Gazette</h2>
-        <div class="gazette-dateline">Edition #${g.editionNumber} · Day ${g.dayNumber} (Tick ${g.tick}) · ${escapeHtml(g.eraName)} · ${escapeHtml(g.seasonName)}</div>
+        <div class="gazette-dateline">Edition #${g.editionNumber} · Day ${g.dayNumber} (Tick ${g.tick})${clockDateline} · ${escapeHtml(g.eraName)} · ${escapeHtml(g.seasonName)}</div>
       </div>
+      ${spotlightHtml}
       <h3 class="gazette-headline">${escapeHtml(g.headline)}</h3>
       <div class="gazette-subhead">${escapeHtml(g.subhead)}</div>
-      <p class="gazette-lead">${escapeHtml(g.leadStory)}</p>
+      <p class="gazette-lead">${leadPrefix}${escapeHtml(g.leadStory)}</p>
       <div class="gazette-columns">
         <div>
           <h4 class="gazette-section-title">Regional Briefs</h4>
           <ul class="brief-list">${briefsHtml}</ul>
+          ${storylinesHtml}
           <h4 class="gazette-section-title">24-Hour Cartographic Diff</h4>
           <div class="diff-box">${escapeHtml(g.mapDiffSummary.summaryLine)}</div>
         </div>
@@ -513,6 +680,7 @@ export async function initDashboard() {
           <ol class="ranking-list">${rankingsHtml}</ol>
           <h4 class="gazette-section-title">Relics &amp; Landmarks</h4>
           <ul class="relic-list">${relicsHtml}</ul>
+          ${obituariesHtml}
         </div>
       </div>
     `;
@@ -734,9 +902,11 @@ export async function initDashboard() {
   localDriver.subscribe((_, reason) => {
     if (activeDriver !== localDriver) return;
     if (reason === 'reset') {
+      exitTimelapse();
       mesh = buildIslandMesh(localDriver.getStateView());
       uiState.selectedArchiveIndex = -1;
       uiState.lastCompiledDay = -1;
+      uiState.followWorldKey = null;
       gazetteState = createGazetteState();
       currentGazette = null;
       restoreGazetteCounter(getWorldMeta(localDriver));
@@ -771,9 +941,11 @@ export async function initDashboard() {
     if (reason === 'reset') {
       const st = serialDriver.getStateView();
       if (st) {
+        exitTimelapse();
         mesh = buildIslandMesh(st);
         uiState.selectedArchiveIndex = -1;
         uiState.lastCompiledDay = -1;
+        uiState.followWorldKey = null;
         gazetteState = createGazetteState();
         currentGazette = null;
         ensureValidSelectedFaction(st);
@@ -781,7 +953,7 @@ export async function initDashboard() {
         archiveDriverTick(serialDriver, { forceTelemetry: true });
         renderAll(true);
       }
-    } else if (reason === 'snapshot' || reason === 'events') {
+    } else if (reason === 'snapshot' || reason === 'events' || reason === 'tape') {
       const st = serialDriver.getStateView();
       archiveDriverTick(serialDriver, {
         minTickDelta: 1,
@@ -794,7 +966,7 @@ export async function initDashboard() {
       renderFactionBrain();
       renderArchipelagoPanel();
       const day = st ? Math.floor(st.getTick() / 2880) + 1 : 1;
-      if (!currentGazette || reason === 'events' || day > uiState.lastCompiledDay) {
+      if (!currentGazette || reason === 'events' || reason === 'tape' || day > uiState.lastCompiledDay) {
         renderGazette(true);
       }
     } else if (reason === 'telemetry') {
@@ -871,8 +1043,10 @@ export async function initDashboard() {
 
   if (driverSelect) {
     driverSelect.addEventListener('change', () => {
+      exitTimelapse();
       uiState.selectedArchiveIndex = -1;
       uiState.lastCompiledDay = -1;
+      uiState.followWorldKey = null;
       gazetteState = createGazetteState();
       currentGazette = null;
       if (driverSelect.value === 'serial') {
@@ -992,6 +1166,116 @@ export async function initDashboard() {
       uiState.selectedFactionId = parseInt(factionSelect.value, 10) || 0;
       renderMap();
       renderFactionBrain();
+    });
+  }
+
+  if (followFactionSelect) {
+    followFactionSelect.addEventListener('change', () => {
+      const st = activeDriver.getStateView();
+      const meta = getWorldMeta();
+      const val = followFactionSelect.value;
+      if (!val || !st) {
+        uiState.followTarget = null;
+      } else {
+        const parts = val.split(':');
+        const slot = parseInt(parts[0], 10);
+        const nameSeed = parts[1] !== undefined ? parseInt(parts[1], 10) >>> 0 : st.getFactionNameSeed(slot);
+        uiState.followTarget = {
+          slot,
+          nameSeed,
+          name: getFactionName(st, slot),
+        };
+      }
+      if (meta) {
+        uiState.followWorldKey = getFollowStorageKey(meta);
+        saveFollowTarget(meta, uiState.followTarget);
+      }
+      renderGazette(true);
+    });
+  }
+
+  if (btnBuildTimelapse) {
+    btnBuildTimelapse.addEventListener('click', async () => {
+      const st = activeDriver.getStateView();
+      if (!st) return;
+      stopTimelapsePlayback();
+      const cfg =
+        (typeof activeDriver.getBalanceConfig === 'function' ? activeDriver.getBalanceConfig() : null) ||
+        (await loadBalanceConfig());
+      const tapeRecords =
+        typeof activeDriver.getTapeRecords === 'function' ? activeDriver.getTapeRecords() : [];
+      const built = buildTimelapseFrames({
+        worldSeed: st.getWorldSeed(),
+        boardId: st.getBoardId(),
+        targetTick: st.getTick(),
+        tapeRecords,
+        balanceConfig: cfg,
+        maxFrames: 60,
+      });
+      uiState.timelapse.frames = built.frames;
+      uiState.timelapse.index = 0;
+      uiState.timelapse.active = built.frames.length > 0;
+      uiState.timelapse.playing = uiState.timelapse.active;
+      if (uiState.timelapse.active) {
+        uiState.timelapse.timerId = setInterval(() => {
+          const tl = uiState.timelapse;
+          if (!tl.active || !tl.playing || tl.frames.length === 0) return;
+          if (tl.index < tl.frames.length - 1) {
+            tl.index++;
+            renderMap();
+          } else {
+            stopTimelapsePlayback();
+            syncTimelapseControls();
+          }
+        }, 180);
+      }
+      syncTimelapseControls();
+      renderMap();
+    });
+  }
+
+  if (btnTimelapsePlay) {
+    btnTimelapsePlay.addEventListener('click', () => {
+      const tl = uiState.timelapse;
+      if (!tl.active || tl.frames.length === 0) return;
+      if (tl.playing) {
+        stopTimelapsePlayback();
+        syncTimelapseControls();
+      } else {
+        if (tl.index >= tl.frames.length - 1) tl.index = 0;
+        tl.playing = true;
+        tl.timerId = setInterval(() => {
+          if (!tl.active || !tl.playing || tl.frames.length === 0) return;
+          if (tl.index < tl.frames.length - 1) {
+            tl.index++;
+            renderMap();
+          } else {
+            stopTimelapsePlayback();
+            syncTimelapseControls();
+          }
+        }, 180);
+        syncTimelapseControls();
+        renderMap();
+      }
+    });
+  }
+
+  if (timelapseScrubber) {
+    timelapseScrubber.addEventListener('input', () => {
+      stopTimelapsePlayback();
+      const idx = parseInt(timelapseScrubber.value, 10) || 0;
+      uiState.timelapse.index = Math.max(
+        0,
+        Math.min(idx, Math.max(0, uiState.timelapse.frames.length - 1))
+      );
+      syncTimelapseControls();
+      renderMap();
+    });
+  }
+
+  if (btnTimelapseExit) {
+    btnTimelapseExit.addEventListener('click', () => {
+      exitTimelapse();
     });
   }
 

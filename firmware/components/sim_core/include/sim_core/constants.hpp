@@ -97,7 +97,19 @@ inline constexpr uint8_t FOREIGN_FIRST_CONTACT = 20;
 inline constexpr uint8_t FOREIGN_EXPEDITION = 21;
 inline constexpr uint8_t TECH_REVERSE_ENGINEERED = 22;
 inline constexpr uint8_t SEA_LANE_STORM = 23;
+inline constexpr uint8_t LONG_NIGHT = 24;
+inline constexpr uint8_t REUNION = 25;
+inline constexpr uint8_t LANDMARK_FOUNDED = 26;
+inline constexpr uint8_t LANDMARK_CHANGED_HANDS = 27;
 } // namespace EventType
+
+namespace LandmarkKind {
+inline constexpr uint8_t NONE = 0;
+inline constexpr uint8_t GRAND_CITADEL = 1;
+inline constexpr uint8_t SACRED_SANCTUARY = 2;
+inline constexpr uint8_t RUINED_CAPITAL = 3;
+inline constexpr uint8_t TRADE_EMPORIUM = 4;
+} // namespace LandmarkKind
 
 namespace MacroAction {
 inline constexpr uint8_t WAR_RAID = 0;
@@ -114,6 +126,7 @@ inline constexpr uint8_t HIST_EVENT_BATCH = 0x02;
 inline constexpr uint8_t ANNALS_DUMP = 0x03;
 inline constexpr uint8_t ACK = 0x04;
 inline constexpr uint8_t TELEMETRY = 0x05;
+inline constexpr uint8_t TAPE_CHUNK = 0x06;
 } // namespace WireFrameType
 
 namespace ArchipelagoMsgType {

@@ -11,10 +11,12 @@ import {
   hashCombine,
   hashU32,
   getFactionName,
+  getFactionIdentity,
   getMonarchTitleAndName,
   getRegionName,
   getRelicName,
   getLandmarkName,
+  getLandmarkKindName,
   getEraName,
   getSeasonName,
   getCauseTagName,
@@ -29,6 +31,13 @@ import {
   extractAnnalsFromPool,
   siftMicrostories,
 } from './sifter.js';
+import {
+  buildClockMapper,
+  buildRulerChronicle,
+  collectWorldLandmarks,
+  detectOngoingStorylines,
+  buildFollowedSpotlight,
+} from './chronicle.js';
 
 const TICKS_PER_DAY = 2880;
 
@@ -389,6 +398,48 @@ function buildLeadGrammar(story, stateView, worldSeed) {
         ],
       };
 
+    case StoryArchetype.LONG_NIGHT:
+      return {
+        ...common,
+        headline: [
+          'The Long Night Ends: Realms Stir Beneath Returned Skies',
+          'Dawn After Silence: Courts Reopen Their Ledgers on Day #day#',
+          'Out of the Long Night, Watches Resume Across the Island',
+        ],
+        leadBody: [
+          'Astronomers mark a Long Night when the stars halted and hearths slept. Upon waking on Day #day#, clerks and marshals resumed their posts across all frontiers of the #era#.',
+          'Bells tolled across the provinces as the Long Night lifted, leaving every dynasty eager to reckon what passed before the hush.',
+        ],
+      };
+
+    case StoryArchetype.REUNION:
+      return {
+        ...common,
+        headline: [
+          'Sails Through Clearing Storms: Reunion at #region#',
+          'Sea Lanes Reopen as #actorA# Hails Distant Messengers',
+          'Beyond the Tempest: Harbor Bells Ring at #region#',
+        ],
+        leadBody: [
+          'After long silence beneath storm-wracked waters, foreign beacons broke through near #region# on Day #day#. Envoys of #actorA# hurried to the quays to greet the returning fleet.',
+          'Storm-shrouded straits cleared for #actorA# at #region#, renewing perilous sea lanes and ancient rivalries alike.',
+        ],
+      };
+
+    case StoryArchetype.LANDMARK:
+      return {
+        ...common,
+        headline: [
+          'A Monument of Memory at #region#: #actorA# Claims Historic Ground',
+          'Stones That Remember: Crowns Contend Over #region#',
+          'Banner Above the Stones: #actorA# Holds #region#',
+        ],
+        leadBody: [
+          'Courts near and far turn their eyes toward #region# on Day #day#, where storied stone walls lend weight and renown to the house of #actorA#.',
+          'Chroniclers enter #region# among the island\'s enduring seats of memory, drawing both pilgrims and rival banners.',
+        ],
+      };
+
     default:
       return {
         ...common,
@@ -525,7 +576,7 @@ function collectRelicsAndLandmarks(gazetteState, stateView, eventPool, windowEve
   return gazetteState.relicsAndLandmarks.slice();
 }
 
-function buildPowerRankings(stateView) {
+function buildPowerRankings(stateView, monarchsByFaction = null) {
   const rankings = [];
   for (let f = 0; f < FACTION_COUNT; f++) {
     const flags = stateView.getFactionAliveFlags(f);
@@ -535,9 +586,15 @@ function buildPowerRankings(stateView) {
     const treasury = stateView.getFactionTreasury(f);
     const techLevel = stateView.getFactionTechLevel(f);
     const isHegemon = (flags & FactionAliveFlags.HEGEMON) !== 0;
+    const identity = getFactionIdentity(stateView, f);
+    const monarchInfo = monarchsByFaction?.get(f);
     rankings.push({
       factionId: f,
       name: getFactionName(stateView, f),
+      nameSeed: stateView.getFactionNameSeed(f),
+      motto: identity.motto,
+      temperament: identity.temperament,
+      monarchFull: monarchInfo ? monarchInfo.fullName : getMonarchTitleAndName(stateView, f),
       regions,
       renown,
       treasury,
@@ -585,6 +642,10 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
   const gazetteState = options.gazetteState ?? createGazetteState();
   const windowTicks = options.windowTicks ?? TICKS_PER_DAY;
   const mapDiff = options.mapDiff ?? null;
+  const tapeRecords = options.tapeRecords ?? [];
+  const nowEpochMs = options.nowEpochMs ?? Date.now();
+  const followTarget = options.followTarget ?? null;
+  const tickSeconds = options.tickSeconds ?? 30;
 
   gazetteState.editionNumber += 1;
   if (!gazetteState.cooldowns) gazetteState.cooldowns = {};
@@ -596,8 +657,10 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
   const eraName = getEraName(stateView.getEraId());
   const seasonName = getSeasonName(stateView.getGlobalSeason());
 
+  const clockMapper = buildClockMapper(tapeRecords, tick, nowEpochMs, tickSeconds);
+  const allPoolEvents = extractEventsFromPool(eventPool, 0);
   const sinceTick = Math.max(0, tick - windowTicks);
-  const windowEvents = extractEventsFromPool(eventPool, sinceTick);
+  const windowEvents = allPoolEvents.filter((ev) => ev.tick >= sinceTick);
   const sifted = siftMicrostories(windowEvents, stateView, eventPool);
   const stories = sifted.stories;
 
@@ -708,6 +771,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       factionName: getFactionName(stateView, a),
       archetype: st.archetype,
       causeTagName: getCauseTagName(st.causeTag),
+      timeLabel: clockMapper.formatTickTime(st.event.tick),
       text: briefText,
     });
     if (st.event.slot !== undefined) usedSlots.add(st.event.slot);
@@ -741,6 +805,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       factionName: getFactionName(stateView, a),
       archetype: st.archetype,
       causeTagName: getCauseTagName(st.causeTag),
+      timeLabel: clockMapper.formatTickTime(st.event.tick),
       text: briefText,
     });
     if (st.event.slot !== undefined) usedSlots.add(st.event.slot);
@@ -773,6 +838,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       factionName: getFactionName(stateView, a),
       archetype: st.archetype,
       causeTagName: getCauseTagName(st.causeTag),
+      timeLabel: clockMapper.formatTickTime(st.event.tick),
       text: briefText,
     });
     if (st.event.slot !== undefined) usedSlots.add(st.event.slot);
@@ -802,8 +868,28 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     eventPool,
     windowEvents
   );
-  const powerRankings = buildPowerRankings(stateView);
+  const rulerChronicle = buildRulerChronicle(
+    stateView,
+    windowEvents,
+    allPoolEvents,
+    worldSeed,
+    clockMapper
+  );
+  const worldLandmarks = collectWorldLandmarks(stateView, worldSeed);
+  const ongoingStorylines = detectOngoingStorylines(stateView, worldSeed, worldLandmarks);
+  const followedSpotlight = buildFollowedSpotlight(
+    followTarget,
+    stateView,
+    allPoolEvents,
+    worldSeed,
+    clockMapper,
+    rulerChronicle.monarchsByFaction
+  );
+  const powerRankings = buildPowerRankings(stateView, rulerChronicle.monarchsByFaction);
   const mapDiffSummary = summarizeMapDiff(mapDiff, stateView, worldSeed);
+  const leadTimeLabel = leadStoryObj
+    ? clockMapper.formatTickTime(leadStoryObj.event.tick)
+    : clockMapper.formatTickTime(tick);
 
   const usedTemplates = gazetteState.cooldowns._lastUsed
     ? gazetteState.cooldowns._lastUsed.slice()
@@ -818,9 +904,19 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     headline,
     subhead,
     leadStory,
+    leadTimeLabel,
+    clockSummary: {
+      sessionCount: clockMapper.sessionCount,
+      hasWallClock: clockMapper.hasWallClock,
+      datelineTime: clockMapper.formatTickTime(tick),
+    },
     regionalBriefs,
     mapDiffSummary,
     relicsAndLandmarks,
+    worldLandmarks,
+    ongoingStorylines,
+    obituaries: rulerChronicle.obituaries,
+    followedSpotlight,
     powerRankings,
     usedTemplates,
   };
@@ -834,30 +930,67 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
 export function formatGazetteText(gazette) {
   const lines = [
     `=== THE MORNING GAZETTE — EDITION #${gazette.editionNumber} (DAY ${gazette.dayNumber}, TICK ${gazette.tick}) ===`,
-    `${gazette.eraName} | ${gazette.seasonName}`,
+    `${gazette.eraName} | ${gazette.seasonName} | ${gazette.clockSummary?.datelineTime ?? `Day ${gazette.dayNumber}`}`,
     '',
     gazette.headline,
-    gazette.subhead,
+    `${gazette.subhead}${gazette.leadTimeLabel ? ` [${gazette.leadTimeLabel}]` : ''}`,
     '',
     gazette.leadStory,
+  ];
+
+  if (gazette.followedSpotlight) {
+    lines.push('', `--- FOLLOWED REALM: ${gazette.followedSpotlight.name} ---`);
+    lines.push(gazette.followedSpotlight.summaryLine);
+    for (let i = 0; i < (gazette.followedSpotlight.deeds?.length ?? 0); i++) {
+      lines.push(`  * ${gazette.followedSpotlight.deeds[i]}`);
+    }
+  }
+
+  if (gazette.ongoingStorylines?.length > 0) {
+    lines.push('', '--- CONTINUING STORYLINES ---');
+    for (let i = 0; i < gazette.ongoingStorylines.length; i++) {
+      lines.push(`- ${gazette.ongoingStorylines[i].text}`);
+    }
+  }
+
+  lines.push(
     '',
     '--- REGIONAL BRIEFS ---',
-    ...gazette.regionalBriefs.map((b, i) => `${i + 1}. ${b.text}`),
+    ...gazette.regionalBriefs.map(
+      (b, i) => `${i + 1}. ${b.timeLabel ? `[${b.timeLabel}] ` : ''}${b.text}`
+    ),
     '',
     '--- 24H MAP DIFF ---',
     gazette.mapDiffSummary.summaryLine,
     '',
     '--- POWER RANKINGS ---',
     ...gazette.powerRankings
-      .slice(0, 5)
+      .slice(0, 6)
       .map(
         (p, i) =>
-          `${i + 1}. ${p.name}: ${p.regions} prov, ${p.renown} renown, ${p.treasury}g, tech ${p.techLevel}${p.isHegemon ? ' [HEGEMON]' : ''}`
-      ),
-  ];
+          `${i + 1}. ${p.name} ("${p.motto ?? ''}") — ${p.monarchFull ?? ''}: ${p.regions} prov, ${p.renown} renown, ${p.treasury}g, tech ${p.techLevel}${p.isHegemon ? ' [HEGEMON]' : ''}`
+      )
+  );
+
+  if (gazette.obituaries?.length > 0) {
+    lines.push('', '--- RULER OBITUARIES ---');
+    for (let i = 0; i < gazette.obituaries.length; i++) {
+      lines.push(`- ${gazette.obituaries[i].text}`);
+    }
+  }
+
+  if (gazette.worldLandmarks?.length > 0) {
+    lines.push('', '--- WORLD LANDMARKS ---');
+    for (let i = 0; i < gazette.worldLandmarks.length; i++) {
+      const lm = gazette.worldLandmarks[i];
+      lines.push(
+        `- ${lm.landmarkName} (${lm.kindName} in ${lm.regionName}) — held by ${lm.ownerName} (${lm.streakHr}h)`
+      );
+    }
+  }
 
   if (gazette.relicsAndLandmarks.length > 0) {
-    lines.push('', '--- RELICS & LANDMARKS ---');
+    lines.push('', '--- RELICS & CHRONICLES ---');
     for (let i = 0; i < Math.min(5, gazette.relicsAndLandmarks.length); i++) {
       const r = gazette.relicsAndLandmarks[i];
       lines.push(`- ${r.name} (${r.kind}, ${r.regionName}, Day ${r.day})`);

@@ -25,6 +25,10 @@ class SimEngine {
 
   void step();
   void mix_entropy(uint32_t word_u32);
+  void set_external_temp_delta(int32_t delta_c);
+  int32_t find_landmark_at(uint8_t region_id) const;
+  bool try_found_landmark(uint8_t region_id, uint8_t kind, uint8_t founder_id);
+  void on_landmark_transfer(uint8_t region_id, uint8_t new_owner, uint8_t prev_owner);
   uint32_t run_ticks(uint32_t n);
 
   uint32_t compute_crc32() const;

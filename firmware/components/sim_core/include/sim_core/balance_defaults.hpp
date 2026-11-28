@@ -60,16 +60,16 @@ inline constexpr BalanceConfig default_balance_config() {
       12,  // politics_pulse_ticks
       120, // era_pulse_ticks
       400, // season_duration_ticks
-      6,   // governing_cap_base
+      8,   // governing_cap_base
       18,  // excess_region_loyalty_penalty
       38,  // hegemon_region_share_pct
       55,  // hegemon_ae_threshold
       3,   // hegemon_initial_lives
-      8,   // partition_min_regions
+      10,  // partition_min_regions
       165, // partition_max_legitimacy
       66,  // decadence_max_econ_penalty_pct
       25,  // decadence_max_combat_penalty_pct
-      420, // war_boredom_ticks
+      480, // war_boredom_ticks
       140, // peace_boredom_ticks
       120, // post_war_truce_ticks
       25,  // razed_resettlement_lockout_ticks

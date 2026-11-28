@@ -492,3 +492,52 @@ test('3. End-to-end 72h Board A + fresh Board B contact integration over Virtual
   driverB.disableArchipelago();
   bus.close();
 });
+
+test('4. Archipelago shrouded reconnection emits EventType.REUNION when peer returns after SEA_LANE_STORM', async () => {
+  const config = await loadBalanceConfig();
+  const bus = new VirtualEspNowBus({ useVirtualClock: true });
+  const engine = new SimEngine(config);
+  engine.init(2026, 0x544300E1);
+  const transport = new VirtualEspNow({ bus, boardId: 0x544300E1, dropRate: 0 });
+  const node = new ArchipelagoNode(engine, {
+    transport,
+    beaconInterval: 10,
+    allowCatchUp: false,
+  });
+
+  const payload = new Uint8Array([8, 12, 0, 1, 2, 3, 4, 3, 0, 0]);
+  const beacon1 = buildSignedPacket({
+    msgType: ArchipelagoMsgType.BEACON,
+    srcBoardId: 0x544300E2,
+    seqNum: 1,
+    srcWorldAgeHr: 5,
+    payload,
+  });
+  node.receivePacket(beacon1);
+  node.drainInbox();
+  assert.equal(node.getPeers()[0].shrouded, false);
+
+  // Trigger SEA_LANE_STORM by advancing 3 missed beacons without Rx
+  for (let i = 0; i < 35; i++) {
+    node.onTick();
+  }
+  assert.equal(node.getPeers()[0].shrouded, true);
+
+  const beacon2 = buildSignedPacket({
+    msgType: ArchipelagoMsgType.BEACON,
+    srcBoardId: 0x544300E2,
+    seqNum: 2,
+    srcWorldAgeHr: 12,
+    payload,
+  });
+  node.receivePacket(beacon2);
+  node.drainInbox();
+
+  assert.equal(node.getPeers()[0].shrouded, false);
+  const events = extractEventsFromPool(engine.events, 0);
+  const reunion = events.find((e) => e.eventType === EventType.REUNION);
+  assert.ok(reunion, 'expected EventType.REUNION when shrouded peer reconnects');
+
+  transport.close();
+  bus.close();
+});

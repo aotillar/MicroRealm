@@ -192,6 +192,18 @@ export const EventType = Object.freeze({
   FOREIGN_EXPEDITION: 21,
   TECH_REVERSE_ENGINEERED: 22,
   SEA_LANE_STORM: 23,
+  LONG_NIGHT: 24,
+  REUNION: 25,
+  LANDMARK_FOUNDED: 26,
+  LANDMARK_CHANGED_HANDS: 27,
+});
+
+export const LandmarkKind = Object.freeze({
+  NONE: 0,
+  GRAND_CITADEL: 1,
+  SACRED_SANCTUARY: 2,
+  RUINED_CAPITAL: 3,
+  TRADE_EMPORIUM: 4,
 });
 
 export const MacroAction = Object.freeze({
@@ -209,6 +221,7 @@ export const WireFrameType = Object.freeze({
   ANNALS_DUMP: 0x03,
   ACK: 0x04,
   TELEMETRY: 0x05,
+  TAPE_CHUNK: 0x06,
 });
 
 export const ArchipelagoMsgType = Object.freeze({

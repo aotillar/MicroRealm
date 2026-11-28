@@ -695,3 +695,35 @@ body {
   font-size: 0.72rem;
   color: var(--ink-primary);
 }
+
+/* --- Pocket Timelapse & Follow Spotlight --- */
+.timelapse-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #2b3c4b;
+}
+
+.timelapse-scrubber {
+  flex: 1 1 180px;
+  accent-color: var(--accent-gold);
+}
+
+.spotlight-box {
+  background: #efe3c4;
+  border: 1px solid #b59a6a;
+  border-left: 4px solid var(--accent-teal);
+  padding: 6px 9px;
+  margin-bottom: 8px;
+  border-radius: 3px;
+  font-size: 0.81rem;
+}
+
+.spotlight-box ul {
+  margin: 4px 0 0 0;
+  padding-left: 16px;
+  font-size: 0.76rem;
+}

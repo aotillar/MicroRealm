@@ -171,6 +171,14 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
           if (w_cause == CauseTag::BORDER_FEAR) w_cause = CauseTag::RECENT_WIN_BIAS;
         }
         if (p_regs <= num_regions) w_score += 20;
+        for (uint32_t l = 0; l < 4u; l++) {
+          const uint8_t lm_reg = state.header.reserved[l * 4u + 0u];
+          const uint8_t lm_kind = state.header.reserved[l * 4u + 1u];
+          if (lm_kind != 0u && lm_reg < REGION_COUNT && state.regions[lm_reg].owner_id == p) {
+            w_score += 25;
+            break;
+          }
+        }
         if (w_score > best_war_target_score) {
           best_war_target_score = w_score;
           best_war_target = static_cast<uint8_t>(p);
@@ -523,10 +531,12 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
     const bool already_war = (tf_a & DiplomacyTruceFlags::AT_WAR) != 0u;
 
     if (!already_war) {
-      state.factions[faction_id].diplomacy[target].truce_flags =
-          static_cast<uint8_t>((tf_a & ~DiplomacyTruceFlags::ALLIED) | DiplomacyTruceFlags::AT_WAR);
-      state.factions[target].diplomacy[faction_id].truce_flags =
-          static_cast<uint8_t>((tf_b & ~DiplomacyTruceFlags::ALLIED) | DiplomacyTruceFlags::AT_WAR);
+      state.factions[faction_id].diplomacy[target].truce_flags = static_cast<uint8_t>(
+          (tf_a & ~(DiplomacyTruceFlags::ALLIED | DiplomacyTruceFlags::TRUCE_MASK)) |
+          DiplomacyTruceFlags::AT_WAR);
+      state.factions[target].diplomacy[faction_id].truce_flags = static_cast<uint8_t>(
+          (tf_b & ~(DiplomacyTruceFlags::ALLIED | DiplomacyTruceFlags::TRUCE_MASK)) |
+          DiplomacyTruceFlags::AT_WAR);
       state.factions[faction_id].peace_ticks = 0u;
       state.factions[target].peace_ticks = 0u;
       state.factions[faction_id].action_cd[7] = 36u;
@@ -742,6 +752,7 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
                            cap_region,
                            static_cast<int16_t>(next_renown),
                            next_era_score);
+      engine.try_found_landmark(cap_region, LandmarkKind::SACRED_SANCTUARY, faction_id);
       reward = 85;
     } else {
       reward = 55;

@@ -329,8 +329,17 @@ void generate_world(WorldState& state,
     }
   }
 
-  // 7. Initial 6..10 Factions via greedy farthest-point capital placement
-  const uint32_t num_init = 6u + prng.next_bounded(5u);
+  // 7. Initial 6..8 Factions via greedy farthest-point capital placement
+  for (uint32_t slot = 0; slot < 4u; slot++) {
+    state.header.reserved[slot * 4u + 0u] = REGION_UNOWNED;
+    state.header.reserved[slot * 4u + 1u] = 0u;
+    state.header.reserved[slot * 4u + 2u] = FACTION_NONE;
+    state.header.reserved[slot * 4u + 3u] = 0u;
+  }
+  state.header.reserved[16] = 0u; // temp_delta_c
+  state.header.reserved[17] = 0u; // long_night_count
+
+  const uint32_t num_init = 6u + prng.next_bounded(3u);
   const uint32_t first_cap = prng.next_bounded(REGION_COUNT);
   capitals[0] = static_cast<int16_t>(first_cap);
 

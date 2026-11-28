@@ -125,6 +125,70 @@ void SimEngine::declare_war_pair(uint8_t a, uint8_t b) {
   state.factions[b].peace_ticks = 0u;
 }
 
+void SimEngine::set_external_temp_delta(int32_t delta_c) {
+  state.header.reserved[16] = static_cast<uint8_t>(static_cast<int8_t>(clamp_int(delta_c, -40, 40)));
+}
+
+int32_t SimEngine::find_landmark_at(uint8_t region_id) const {
+  if (region_id >= REGION_COUNT) return -1;
+  for (uint32_t slot = 0u; slot < 4u; slot++) {
+    const uint8_t lm_reg = state.header.reserved[slot * 4u + 0u];
+    const uint8_t lm_kind = state.header.reserved[slot * 4u + 1u];
+    if (lm_kind != 0u && lm_reg == region_id) {
+      return static_cast<int32_t>(slot);
+    }
+  }
+  return -1;
+}
+
+bool SimEngine::try_found_landmark(uint8_t region_id, uint8_t kind, uint8_t founder_id) {
+  if (region_id >= REGION_COUNT || kind == LandmarkKind::NONE) return false;
+  if (find_landmark_at(region_id) >= 0) return false;
+  for (uint32_t slot = 0u; slot < 4u; slot++) {
+    const uint8_t cur_reg = state.header.reserved[slot * 4u + 0u];
+    const uint8_t cur_kind = state.header.reserved[slot * 4u + 1u];
+    if (cur_kind == 0u || cur_reg >= REGION_COUNT) {
+      state.header.reserved[slot * 4u + 0u] = region_id;
+      state.header.reserved[slot * 4u + 1u] = kind;
+      state.header.reserved[slot * 4u + 2u] = founder_id;
+      state.header.reserved[slot * 4u + 3u] = 0u;
+      emit_milestone_event(state,
+                           events,
+                           last_faction_event_,
+                           EventType::LANDMARK_FOUNDED,
+                           12,
+                           CauseTag::NONE,
+                           founder_id,
+                           FACTION_NONE,
+                           region_id,
+                           static_cast<int16_t>(kind),
+                           static_cast<int16_t>(slot));
+      return true;
+    }
+  }
+  return false;
+}
+
+void SimEngine::on_landmark_transfer(uint8_t region_id, uint8_t new_owner, uint8_t prev_owner) {
+  const int32_t slot = find_landmark_at(region_id);
+  if (slot < 0) return;
+  const uint32_t uslot = static_cast<uint32_t>(slot);
+  const uint8_t kind = state.header.reserved[uslot * 4u + 1u];
+  const uint8_t prev_streak = state.header.reserved[uslot * 4u + 3u];
+  state.header.reserved[uslot * 4u + 3u] = 0u;
+  emit_milestone_event(state,
+                       events,
+                       last_faction_event_,
+                       EventType::LANDMARK_CHANGED_HANDS,
+                       11,
+                       CauseTag::RECENT_WIN_BIAS,
+                       new_owner,
+                       prev_owner,
+                       region_id,
+                       static_cast<int16_t>(kind),
+                       static_cast<int16_t>(prev_streak));
+}
+
 void SimEngine::spawn_new_faction_at(uint8_t slot,
                                      uint8_t region_id,
                                      uint8_t parent_faction,
@@ -577,7 +641,13 @@ void SimEngine::step_war_sieges() {
                                    : 0;
     const uint8_t def_gar = state.regions[target_n].garrison;
     const uint8_t def_fort = state.regions[target_n].fortification;
-    const int32_t def_base = 38 + (def_gar >> 1) + (def_fort >> 1) + terrain_bonus;
+    const int32_t lm_slot = find_landmark_at(target_n);
+    const int32_t citadel_bonus =
+        (lm_slot >= 0 && state.header.reserved[static_cast<uint32_t>(lm_slot) * 4u + 1u] ==
+                             LandmarkKind::GRAND_CITADEL)
+            ? 12
+            : 0;
+    const int32_t def_base = 38 + (def_gar >> 1) + (def_fort >> 1) + terrain_bonus + citadel_bonus;
     const int32_t def_power =
         clamp_int((def_base * (100 - def_pen + home_bonus)) / 100, 10, 250);
 
@@ -677,6 +747,10 @@ void SimEngine::step_war_sieges() {
                                target_n,
                                static_cast<int16_t>(state.regions[target_n].population),
                                static_cast<int16_t>(faction_region_counts_[atk]));
+        }
+        on_landmark_transfer(target_n, atk, target_def);
+        if (was_cap) {
+          try_found_landmark(target_n, LandmarkKind::RUINED_CAPITAL, target_def);
         }
       }
     } else {
@@ -791,9 +865,9 @@ void SimEngine::step_politics_pulse() {
     uint8_t rebel_slot = FACTION_NONE;
     if (core < FACTION_COUNT &&
         (state.factions[core].alive_flags & FactionAliveFlags::ALIVE) == 0u &&
-        active_factions < 13u) {
+        active_factions < 9u) {
       rebel_slot = core;
-    } else if (active_factions < 11u) {
+    } else if (active_factions < 8u) {
       rebel_slot = find_free_faction_slot();
     }
 
@@ -804,6 +878,7 @@ void SimEngine::step_politics_pulse() {
       const uint8_t owner_tech = state.factions[owner].tech_level;
       spawn_new_faction_at(rebel_slot, static_cast<uint8_t>(r), owner, owner_tech);
       declare_war_pair(rebel_slot, owner);
+      on_landmark_transfer(static_cast<uint8_t>(r), rebel_slot, owner);
       // Match JS getRegionAdjMaskLo loop (bits 0..31)
       uint32_t lo = static_cast<uint32_t>(reg.adj_mask & 0xFFFFFFFFULL);
       int joined = 0;
@@ -815,6 +890,7 @@ void SimEngine::step_politics_pulse() {
           state.regions[n].owner_id = rebel_slot;
           state.regions[n].unrest = 10u;
           state.regions[n].garrison = 30u;
+          on_landmark_transfer(static_cast<uint8_t>(n), rebel_slot, owner);
           joined++;
         }
       }
@@ -834,6 +910,7 @@ void SimEngine::step_politics_pulse() {
       reg.unrest = 0u;
       reg.separatism = 0u;
       reg.climate_mod = static_cast<uint8_t>(anti.razed_resettlement_lockout_ticks);
+      on_landmark_transfer(static_cast<uint8_t>(r), FACTION_NONE, owner);
       emit_milestone_event(state,
                            events,
                            last_faction_event_,
@@ -884,7 +961,8 @@ void SimEngine::step_politics_pulse() {
 
     const bool do_partition =
         num_reg >= anti.partition_min_regions &&
-        (legit <= anti.partition_max_legitimacy || num_reg >= 16u);
+        (legit <= anti.partition_max_legitimacy || num_reg >= 18u) &&
+        (active_factions < 9u || num_reg >= 16u);
 
     if (do_partition) {
       const uint8_t heir_slot = find_free_faction_slot();
@@ -899,6 +977,7 @@ void SimEngine::step_politics_pulse() {
           const int32_t split_target = clamp_int(num_reg >> 1, 2, cand_count);
           const uint8_t heir_cap = candidate_regions_[cand_count - 1];
           spawn_new_faction_at(heir_slot, heir_cap, static_cast<uint8_t>(f), fac.tech_level);
+          on_landmark_transfer(heir_cap, heir_slot, static_cast<uint8_t>(f));
           int32_t moved = 1;
           for (int32_t i = cand_count - 2; i >= 0 && moved < split_target; i--) {
             const uint8_t reg = candidate_regions_[i];
@@ -906,6 +985,7 @@ void SimEngine::step_politics_pulse() {
               state.regions[reg].owner_id = heir_slot;
               state.regions[reg].separatism = 0u;
               state.regions[reg].unrest = 5u;
+              on_landmark_transfer(reg, heir_slot, static_cast<uint8_t>(f));
               moved++;
             }
           }
@@ -1053,12 +1133,11 @@ void SimEngine::step_politics_pulse() {
       }
 
       if (at_war) {
-        const uint16_t war_a = state.factions[a].war_ticks;
-        const uint16_t war_b = state.factions[b].war_ticks;
+        const uint8_t pair_hours = tf_a & DiplomacyTruceFlags::TRUCE_MASK;
+        const int32_t pair_war_ticks = static_cast<int32_t>(pair_hours) * 120;
         const uint8_t we_a = state.factions[a].war_exhaustion;
         const uint8_t we_b = state.factions[b].war_exhaustion;
-        if ((war_a >= anti.war_boredom_ticks && war_b >= anti.war_boredom_ticks &&
-             prng.next_bounded(18u) == 0u) ||
+        if ((pair_war_ticks >= anti.war_boredom_ticks && prng.next_bounded(18u) == 0u) ||
             we_a >= 160u || we_b >= 160u) {
           state.factions[a].diplomacy[b].truce_flags = static_cast<uint8_t>(
               (tf_a & ~(DiplomacyTruceFlags::AT_WAR | DiplomacyTruceFlags::TRUCE_MASK)) |
@@ -1077,7 +1156,7 @@ void SimEngine::step_politics_pulse() {
                                static_cast<uint8_t>(a),
                                static_cast<uint8_t>(b),
                                state.factions[a].capital_region,
-                               static_cast<int16_t>(war_a),
+                               static_cast<int16_t>(pair_war_ticks),
                                static_cast<int16_t>(we_a));
         }
       }
@@ -1191,11 +1270,13 @@ void SimEngine::step_politics_pulse() {
           const int32_t split_n = clamp_int(num_reg >> 1, 2, cand_count);
           const uint8_t new_cap = candidate_regions_[cand_count - 1];
           spawn_new_faction_at(free_slot, new_cap, static_cast<uint8_t>(f), state.factions[f].tech_level);
+          on_landmark_transfer(new_cap, free_slot, static_cast<uint8_t>(f));
           for (int32_t i = cand_count - 2; i >= cand_count - split_n && i >= 0; i--) {
             const uint8_t reg = candidate_regions_[i];
             state.regions[reg].owner_id = free_slot;
             state.regions[reg].separatism = 0u;
             state.regions[reg].unrest = 5u;
+            on_landmark_transfer(reg, free_slot, static_cast<uint8_t>(f));
           }
           state.factions[f].hegemon_lives = static_cast<uint8_t>(anti.hegemon_initial_lives);
           state.factions[f].decadence = sat_sub_u8(state.factions[f].decadence, 40);
@@ -1332,11 +1413,58 @@ void SimEngine::step_politics_pulse() {
                          static_cast<int16_t>(active_factions),
                          static_cast<int16_t>(state.header.tick & 0x7FFFu));
   }
+
+  // 11. Lasting Landmark Passive Effects
+  for (uint32_t slot = 0u; slot < 4u; slot++) {
+    const uint8_t reg = state.header.reserved[slot * 4u + 0u];
+    const uint8_t kind = state.header.reserved[slot * 4u + 1u];
+    if (reg >= REGION_COUNT || kind == LandmarkKind::NONE) continue;
+    const uint8_t owner = state.regions[reg].owner_id;
+    if (owner >= FACTION_COUNT || (state.factions[owner].alive_flags & FactionAliveFlags::ALIVE) == 0u) {
+      continue;
+    }
+    state.factions[owner].renown = sat_add_u16(state.factions[owner].renown, 2);
+    state.factions[owner].era_score = sat_add_i16(state.factions[owner].era_score, 1);
+    if (kind == LandmarkKind::TRADE_EMPORIUM) {
+      state.regions[reg].prosperity = sat_add_u16(state.regions[reg].prosperity, 8);
+    } else if (kind == LandmarkKind::SACRED_SANCTUARY) {
+      state.regions[reg].unrest = sat_sub_u8(state.regions[reg].unrest, 3);
+    }
+  }
 }
 
 void SimEngine::step_era_pulse() {
   const int32_t era_pulse = config.anti_stagnation.era_pulse_ticks;
   state.header.world_age_hr = sat_add_u16(state.header.world_age_hr, 1);
+
+  for (uint32_t slot = 0u; slot < 4u; slot++) {
+    const uint8_t reg = state.header.reserved[slot * 4u + 0u];
+    const uint8_t kind = state.header.reserved[slot * 4u + 1u];
+    if (reg < REGION_COUNT && kind != LandmarkKind::NONE) {
+      const uint8_t owner = state.regions[reg].owner_id;
+      if (owner < FACTION_COUNT &&
+          (state.factions[owner].alive_flags & FactionAliveFlags::ALIVE) != 0u) {
+        state.header.reserved[slot * 4u + 3u] =
+            sat_add_u8(state.header.reserved[slot * 4u + 3u], 1);
+      }
+    }
+  }
+  const uint32_t scan_start = (state.header.tick >> 7) % REGION_COUNT;
+  for (uint32_t k = 0u; k < REGION_COUNT; k++) {
+    const uint32_t r = (scan_start + k) % REGION_COUNT;
+    const uint8_t owner = state.regions[r].owner_id;
+    if (owner >= FACTION_COUNT || find_landmark_at(static_cast<uint8_t>(r)) >= 0) continue;
+    const uint16_t prosp = state.regions[r].prosperity;
+    const uint8_t fort = state.regions[r].fortification;
+    const uint8_t bf = state.regions[r].biome_flags;
+    if (prosp >= 3200u && fort >= 55u) {
+      try_found_landmark(static_cast<uint8_t>(r), LandmarkKind::GRAND_CITADEL, owner);
+      break;
+    } else if (prosp >= 3100u && (bf & (RegionBiomeFlags::COAST | RegionBiomeFlags::RIVER)) != 0u) {
+      try_found_landmark(static_cast<uint8_t>(r), LandmarkKind::TRADE_EMPORIUM, owner);
+      break;
+    }
+  }
 
   const uint16_t era_ticks = sat_add_u16(state.header.era_ticks, era_pulse);
   const uint8_t cur_era = state.header.era_id;
@@ -1359,8 +1487,17 @@ void SimEngine::step_era_pulse() {
     total_war_exhaustion += state.factions[a].war_exhaustion;
     for (uint32_t b = a + 1u; b < FACTION_COUNT; b++) {
       if ((state.factions[b].alive_flags & FactionAliveFlags::ALIVE) == 0u) continue;
-      if ((state.factions[a].diplomacy[b].truce_flags & DiplomacyTruceFlags::AT_WAR) != 0u) {
+      const uint8_t tf_a = state.factions[a].diplomacy[b].truce_flags;
+      if ((tf_a & DiplomacyTruceFlags::AT_WAR) != 0u) {
         active_wars++;
+        const uint8_t war_hours = tf_a & DiplomacyTruceFlags::TRUCE_MASK;
+        if (war_hours < 63u) {
+          state.factions[a].diplomacy[b].truce_flags =
+              static_cast<uint8_t>((tf_a & ~DiplomacyTruceFlags::TRUCE_MASK) | (war_hours + 1u));
+          const uint8_t tf_b = state.factions[b].diplomacy[a].truce_flags;
+          state.factions[b].diplomacy[a].truce_flags =
+              static_cast<uint8_t>((tf_b & ~DiplomacyTruceFlags::TRUCE_MASK) | (war_hours + 1u));
+        }
       }
     }
   }
@@ -1369,13 +1506,13 @@ void SimEngine::step_era_pulse() {
   const int32_t avg_dec = alive_count > 0 ? (total_decadence / alive_count) : 0;
   const int32_t avg_we = alive_count > 0 ? (total_war_exhaustion / alive_count) : 0;
 
-  const int32_t ash_war_thresh = alive_count >= 6 ? alive_count - 1 : 5;
+  const int32_t ash_war_thresh = alive_count >= 5 ? alive_count : 4;
   uint8_t next_era = WorldEra::AGE_OF_LEGENDS;
-  if (total_plague > 240 || active_wars >= ash_war_thresh) {
+  if (total_plague > 220 || active_wars >= ash_war_thresh) {
     next_era = WorldEra::AGE_OF_ASH;
-  } else if (avg_dec >= 1 || avg_we >= 11) {
+  } else if (avg_dec >= 1 || avg_we >= 12) {
     next_era = WorldEra::TWILIGHT;
-  } else if (avg_prosp >= 2850 && active_wars * 3 <= alive_count * 2) {
+  } else if (avg_prosp >= 2800 && active_wars * 3 <= alive_count * 2) {
     next_era = WorldEra::GOLDEN_AGE;
   }
 
@@ -1406,12 +1543,19 @@ void SimEngine::step() {
   step_faction_economy_and_clocks(tick);
   step_war_sieges();
 
-  // Season rotation clock
+  // Season rotation clock (biased by relative external die temperature delta)
   const BalanceConfig::AntiStagnation& anti = config.anti_stagnation;
   const int32_t next_season_ticks = static_cast<int32_t>(state.header.season_ticks) + 1;
   if (next_season_ticks >= anti.season_duration_ticks) {
     state.header.season_ticks = 0u;
-    const uint8_t next_season = static_cast<uint8_t>((state.header.global_season + 1u) % 5u);
+    const uint8_t cur_season = state.header.global_season;
+    const int8_t temp_delta = static_cast<int8_t>(state.header.reserved[16]);
+    uint8_t next_season = static_cast<uint8_t>((cur_season + 1u) % 5u);
+    if (temp_delta >= 4 && cur_season != GlobalSeason::SUN_DROUGHT) {
+      next_season = GlobalSeason::SUN_DROUGHT;
+    } else if (temp_delta <= -4 && cur_season != GlobalSeason::ICE) {
+      next_season = GlobalSeason::ICE;
+    }
     state.header.global_season = next_season;
     emit_milestone_event(state,
                          events,
@@ -1441,7 +1585,7 @@ void SimEngine::step() {
       for (uint32_t p = 0; p < FACTION_COUNT; p++) {
         const uint8_t tf = state.factions[f].diplomacy[p].truce_flags;
         const uint8_t truce = tf & DiplomacyTruceFlags::TRUCE_MASK;
-        if (truce > 0u) {
+        if ((tf & DiplomacyTruceFlags::AT_WAR) == 0u && truce > 0u) {
           state.factions[f].diplomacy[p].truce_flags =
               static_cast<uint8_t>((tf & ~DiplomacyTruceFlags::TRUCE_MASK) | (truce - 1u));
         }

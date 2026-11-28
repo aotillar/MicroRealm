@@ -193,16 +193,138 @@ export const AckFlags = Object.freeze({
   REQ_TELEMETRY: 0x04,
   REQ_CHECKPOINT: 0x08,
   SET_TICK_MS: 0x10,
+  REQ_TAPE: 0x20,
+  CLEAR_TAPE: 0x40,
+  SET_CLOCK: 0x80,
 });
 
-export function buildAckPayload(ackEventsCount = 0, flags = 0, tickMsOverride = 0) {
-  const buf = new Uint8Array(8);
+export const TapeRecordType = Object.freeze({
+  EVENT: 1,
+  NOISE: 2,
+  PACKET: 3,
+  SESSION: 4,
+  TEMP: 5,
+});
+
+export function buildAckPayload(
+  ackEventsCount = 0,
+  flags = 0,
+  tickMsOverride = 0,
+  unixEpochSec = 0
+) {
+  const hasClock = (flags & AckFlags.SET_CLOCK) !== 0 && unixEpochSec > 0;
+  const buf = new Uint8Array(hasClock ? 12 : 8);
   const view = new DataView(buf.buffer);
   view.setUint32(0, ackEventsCount >>> 0, true);
   buf[4] = flags & 0xFF;
   buf[5] = 0;
   view.setUint16(6, tickMsOverride & 0xFFFF, true);
+  if (hasClock) {
+    view.setUint32(8, unixEpochSec >>> 0, true);
+  }
   return buf;
+}
+
+export function parseTapeChunkPayload(bytes) {
+  const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (buf.byteLength < 8) {
+    return null;
+  }
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const chunkSeq = view.getUint32(0, true);
+  const flags = view.getUint16(4, true);
+  const expectedCount = view.getUint16(6, true);
+  const isEof = (flags & 0x01) !== 0;
+
+  const records = [];
+  let off = 8;
+  while (off + 8 <= buf.byteLength && records.length < expectedCount) {
+    const type = buf[off];
+    const plen = buf[off + 1];
+    const rxCrc = view.getUint16(off + 2, true);
+    const tick = view.getUint32(off + 4, true);
+    off += 8;
+    if (off + plen > buf.byteLength) {
+      break;
+    }
+
+    const crcBuf = new Uint8Array(6 + plen);
+    crcBuf[0] = type;
+    crcBuf[1] = plen;
+    crcBuf[2] = tick & 0xFF;
+    crcBuf[3] = (tick >>> 8) & 0xFF;
+    crcBuf[4] = (tick >>> 16) & 0xFF;
+    crcBuf[5] = (tick >>> 24) & 0xFF;
+    if (plen > 0) {
+      crcBuf.set(buf.subarray(off, off + plen), 6);
+    }
+    const calcCrc = crc16Ccitt(crcBuf, 0, crcBuf.length);
+    const payload = buf.subarray(off, off + plen);
+    const pView = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+    off += plen;
+
+    if (calcCrc !== rxCrc) {
+      continue;
+    }
+
+    if (type === TapeRecordType.EVENT && plen >= 16) {
+      const sc = payload[5];
+      records.push({
+        type,
+        tick,
+        event: {
+          tick: pView.getUint32(0, true),
+          eventType: payload[4],
+          salience: sc & 0x0F,
+          causeTag: (sc >>> 4) & 0x0F,
+          actorA: payload[6],
+          actorB: payload[7],
+          regionId: payload[8],
+          eraId: payload[9],
+          magA: pView.getInt16(10, true),
+          magB: pView.getInt16(12, true),
+          auxRef: pView.getUint16(14, true),
+        },
+      });
+    } else if (type === TapeRecordType.NOISE && plen >= 4) {
+      records.push({
+        type,
+        tick,
+        rfWord: pView.getUint32(0, true),
+      });
+    } else if (type === TapeRecordType.PACKET) {
+      records.push({
+        type,
+        tick,
+        packetBytes: new Uint8Array(payload),
+      });
+    } else if (type === TapeRecordType.SESSION && plen >= 12) {
+      records.push({
+        type,
+        tick,
+        reasonBoot: payload[0],
+        flags: payload[1],
+        unixEpochSec: pView.getUint32(4, true),
+        sessionIndex: pView.getUint32(8, true),
+      });
+    } else if (type === TapeRecordType.TEMP && plen >= 4) {
+      records.push({
+        type,
+        tick,
+        tempC: pView.getInt8(0),
+        baselineC: pView.getInt8(1),
+        deltaC: pView.getInt8(2),
+      });
+    }
+  }
+
+  return {
+    chunkSeq,
+    flags,
+    isEof,
+    expectedCount,
+    records,
+  };
 }
 
 export function parseTelemetryPayload(bytes) {

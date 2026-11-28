@@ -5,6 +5,7 @@ import {
   FACTION_NONE,
   CauseTag,
   EventType,
+  LandmarkKind,
   MacroAction,
   RegionBiomeFlags,
   FactionAliveFlags,
@@ -211,6 +212,13 @@ export function runFactionDecisionPulse(engine, factionId) {
           if (wCause === CauseTag.BORDER_FEAR) wCause = CauseTag.RECENT_WIN_BIAS;
         }
         if (pRegs <= numRegions) wScore += 20;
+        for (let l = 0; l < 4; l++) {
+          const lmReg = state.getLandmarkRegion(l);
+          if (state.getLandmarkKind(l) !== 0 && lmReg < REGION_COUNT && state.getRegionOwnerId(lmReg) === p) {
+            wScore += 25;
+            break;
+          }
+        }
         if (wScore > bestWarTargetScore) {
           bestWarTargetScore = wScore;
           bestWarTarget = p;
@@ -567,8 +575,8 @@ export function runFactionDecisionPulse(engine, factionId) {
     const alreadyWar = (tfA & DiplomacyTruceFlags.AT_WAR) !== 0;
 
     if (!alreadyWar) {
-      state.setDiplomacyTruceFlags(factionId, target, (tfA & ~DiplomacyTruceFlags.ALLIED) | DiplomacyTruceFlags.AT_WAR);
-      state.setDiplomacyTruceFlags(target, factionId, (tfB & ~DiplomacyTruceFlags.ALLIED) | DiplomacyTruceFlags.AT_WAR);
+      state.setDiplomacyTruceFlags(factionId, target, (tfA & ~(DiplomacyTruceFlags.ALLIED | DiplomacyTruceFlags.TRUCE_MASK)) | DiplomacyTruceFlags.AT_WAR);
+      state.setDiplomacyTruceFlags(target, factionId, (tfB & ~(DiplomacyTruceFlags.ALLIED | DiplomacyTruceFlags.TRUCE_MASK)) | DiplomacyTruceFlags.AT_WAR);
       state.setFactionPeaceTicks(factionId, 0);
       state.setFactionPeaceTicks(target, 0);
       state.setFactionActionCd(factionId, 7, 36);
@@ -781,6 +789,7 @@ export function runFactionDecisionPulse(engine, factionId) {
         nextRenown,
         nextEraScore
       );
+      engine.tryFoundLandmark(capRegion, LandmarkKind.SACRED_SANCTUARY, factionId);
       reward = 85;
     } else {
       reward = 55;

@@ -168,6 +168,56 @@ export class WorldStateView {
     this.view.setUint8(HEADER_OFFSETS.reserved + idx, v & 0xFF);
   }
 
+  getLandmarkRegion(slot) {
+    assertIndex(slot, 4, 'landmark.slot');
+    return this.view.getUint8(HEADER_OFFSETS.reserved + slot * 4);
+  }
+  setLandmarkRegion(slot, v) {
+    assertIndex(slot, 4, 'landmark.slot');
+    this.view.setUint8(HEADER_OFFSETS.reserved + slot * 4, v & 0xFF);
+  }
+
+  getLandmarkKind(slot) {
+    assertIndex(slot, 4, 'landmark.slot');
+    return this.view.getUint8(HEADER_OFFSETS.reserved + slot * 4 + 1);
+  }
+  setLandmarkKind(slot, v) {
+    assertIndex(slot, 4, 'landmark.slot');
+    this.view.setUint8(HEADER_OFFSETS.reserved + slot * 4 + 1, v & 0xFF);
+  }
+
+  getLandmarkFounder(slot) {
+    assertIndex(slot, 4, 'landmark.slot');
+    return this.view.getUint8(HEADER_OFFSETS.reserved + slot * 4 + 2);
+  }
+  setLandmarkFounder(slot, v) {
+    assertIndex(slot, 4, 'landmark.slot');
+    this.view.setUint8(HEADER_OFFSETS.reserved + slot * 4 + 2, v & 0xFF);
+  }
+
+  getLandmarkStreak(slot) {
+    assertIndex(slot, 4, 'landmark.slot');
+    return this.view.getUint8(HEADER_OFFSETS.reserved + slot * 4 + 3);
+  }
+  setLandmarkStreak(slot, v) {
+    assertIndex(slot, 4, 'landmark.slot');
+    this.view.setUint8(HEADER_OFFSETS.reserved + slot * 4 + 3, v & 0xFF);
+  }
+
+  getTempDeltaC() {
+    return this.view.getInt8(HEADER_OFFSETS.reserved + 16);
+  }
+  setTempDeltaC(v) {
+    this.view.setInt8(HEADER_OFFSETS.reserved + 16, v | 0);
+  }
+
+  getLongNightCount() {
+    return this.view.getUint8(HEADER_OFFSETS.reserved + 17);
+  }
+  setLongNightCount(v) {
+    this.view.setUint8(HEADER_OFFSETS.reserved + 17, v & 0xFF);
+  }
+
   computeCrc32() {
     return crc32WithZeroRange(this.bytes, HEADER_OFFSETS.crc32, 4);
   }

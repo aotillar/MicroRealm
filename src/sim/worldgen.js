@@ -328,8 +328,17 @@ export function generateWorld(stateView, prng, config, seed, boardId = 0x5443000
     }
   }
 
-  // 7. Initial 6..10 Factions via greedy farthest-point capital placement
-  const numInit = 6 + prng.nextBounded(5);
+  // 7. Initial 6..8 Factions via greedy farthest-point capital placement
+  for (let slot = 0; slot < 4; slot++) {
+    stateView.setLandmarkRegion(slot, REGION_UNOWNED);
+    stateView.setLandmarkKind(slot, 0);
+    stateView.setLandmarkFounder(slot, FACTION_NONE);
+    stateView.setLandmarkStreak(slot, 0);
+  }
+  stateView.setTempDeltaC(0);
+  stateView.setLongNightCount(0);
+
+  const numInit = 6 + prng.nextBounded(3);
   const firstCap = prng.nextBounded(REGION_COUNT);
   _capitals[0] = firstCap;
 

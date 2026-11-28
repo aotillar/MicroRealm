@@ -11,5 +11,6 @@ idf_component_register(
         esp_system
         esp_timer
         esp_hw_support
+        esp_driver_tsens
 )
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)

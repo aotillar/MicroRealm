@@ -3,14 +3,30 @@
 #include <cstdint>
 
 #include "esp_partition.h"
+#include "sim_core/archipelago.hpp"
 #include "sim_core/schemas.hpp"
 
 namespace transport {
 
 inline constexpr uint32_t FLASH_SECTOR_MAGIC = 0x54434350u; // "TCCP"
+inline constexpr uint32_t PEER_TABLE_MAGIC = 0x54435054u;   // "TCPT"
 inline constexpr uint32_t FLASH_RING_SECTORS = 64u;
 inline constexpr uint32_t FLASH_SECTOR_BYTES = 4096u;
 inline constexpr uint32_t FLASH_RING_TOTAL_BYTES = FLASH_RING_SECTORS * FLASH_SECTOR_BYTES;
+
+struct __attribute__((packed)) PersistedPeerTable {
+  uint32_t magic;
+  uint8_t count;
+  uint8_t reserved[3];
+  sim_core::ArchipelagoNode::PersistedPeer entries[sim_core::ArchipelagoNode::MAX_PEERS];
+  sim_core::ArchipelagoNode::PersistedSchedule schedule;
+  uint32_t crc32;
+};
+
+// Older 332-byte tables fail the CRC check under this layout and are ignored
+// on boot (peers re-pair via BEACON), so no explicit migration is needed.
+static_assert(sizeof(PersistedPeerTable) == 340, "PersistedPeerTable must be 340 bytes");
+static_assert(sizeof(PersistedPeerTable) <= 432, "PersistedPeerTable must fit in reserved[432]");
 
 struct __attribute__((packed)) FlashCheckpointSector {
   uint32_t magic;
@@ -27,8 +43,11 @@ static_assert(sizeof(FlashCheckpointSector) == FLASH_SECTOR_BYTES,
 class FlashRing {
  public:
   bool init();
-  bool load_latest(sim_core::WorldState& out_state, uint32_t* out_seq = nullptr);
-  bool save_checkpoint(const sim_core::WorldState& state);
+  bool load_latest(sim_core::WorldState& out_state,
+                   uint32_t* out_seq = nullptr,
+                   PersistedPeerTable* out_peers = nullptr);
+  bool save_checkpoint(const sim_core::WorldState& state,
+                       const PersistedPeerTable* peers = nullptr);
 
   uint32_t latest_seq() const { return latest_seq_; }
   uint32_t next_sector() const { return next_sector_; }
@@ -40,6 +59,8 @@ class FlashRing {
   uint32_t latest_seq_ = 0u;
   FlashCheckpointSector sector_buf_{};
   sim_core::WorldState best_state_buf_{};
+  PersistedPeerTable best_peers_buf_{};
+  bool best_peers_valid_ = false;
 };
 
 } // namespace transport

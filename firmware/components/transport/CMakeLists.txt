@@ -2,6 +2,7 @@ idf_component_register(
     SRCS
         "src/cobs.cpp"
         "src/flash_ring.cpp"
+        "src/chronicle_tape.cpp"
         "src/usb_serial_transport.cpp"
         "src/espnow_transport.cpp"
     INCLUDE_DIRS

@@ -16,8 +16,10 @@ import { VirtualEspNow } from './virtual_espnow.js';
 import {
   AckFlags,
   CobsStreamDecoder,
+  TapeRecordType,
   buildAckPayload,
   encodeWireFrame,
+  parseTapeChunkPayload,
   parseTelemetryPayload,
 } from './cobs.js';
 
@@ -66,16 +68,16 @@ function defaultBalanceFallback() {
       politics_pulse_ticks: 12,
       era_pulse_ticks: 120,
       season_duration_ticks: 400,
-      governing_cap_base: 6,
+      governing_cap_base: 8,
       excess_region_loyalty_penalty: 18,
       hegemon_region_share_pct: 38,
       hegemon_ae_threshold: 55,
       hegemon_initial_lives: 3,
-      partition_min_regions: 8,
+      partition_min_regions: 10,
       partition_max_legitimacy: 165,
       decadence_max_econ_penalty_pct: 66,
       decadence_max_combat_penalty_pct: 25,
-      war_boredom_ticks: 420,
+      war_boredom_ticks: 480,
       peace_boredom_ticks: 140,
       post_war_truce_ticks: 120,
       razed_resettlement_lockout_ticks: 25,
@@ -216,6 +218,7 @@ export class LocalSimDriver extends SimDriver {
     this._archipelagoTransport = null;
     this._archipelagoNode = null;
     this._archipelagoUnsub = null;
+    this._tapeRecords = [];
 
     if (options.autoInit !== false) {
       this.reset(this.seed);
@@ -292,6 +295,16 @@ export class LocalSimDriver extends SimDriver {
     this.engine.init(this.seed, this.boardId);
     this._ownerRing.fill(0xFF);
     this._recordOwnerSnapshot(0);
+    this._tapeRecords = [
+      {
+        type: TapeRecordType.SESSION,
+        tick: 0,
+        reasonBoot: 1,
+        flags: 0x01,
+        unixEpochSec: Math.floor(Date.now() / 1000),
+        sessionIndex: 1,
+      },
+    ];
 
     this._telemetry.ticks.length = 0;
     this._telemetry.activeFactions.length = 0;
@@ -340,6 +353,19 @@ export class LocalSimDriver extends SimDriver {
       this._notify('step');
     }
     return this.engine.state.getTick();
+  }
+
+  setExternalTempDelta(deltaC) {
+    const tick = this.engine.state.getTick();
+    this.engine.setExternalTempDelta(deltaC);
+    this._tapeRecords.push({
+      type: TapeRecordType.TEMP,
+      tick,
+      tempC: (28 + (deltaC | 0)),
+      baselineC: 28,
+      deltaC: deltaC | 0,
+    });
+    this._notify('temp');
   }
 
   fastForward24h(options = {}) {
@@ -491,6 +517,28 @@ export class LocalSimDriver extends SimDriver {
     return this._telemetry;
   }
 
+  getTapeRecords() {
+    return this._tapeRecords;
+  }
+
+  injectSimulatedNoise(rfWord) {
+    const tick = this.engine.state.getTick();
+    this.engine.mixEntropy(rfWord >>> 0);
+    this._tapeRecords.push({ type: TapeRecordType.NOISE, tick, rfWord: rfWord >>> 0 });
+  }
+
+  setExternalTempDelta(deltaC) {
+    const tick = this.engine.state.getTick();
+    this.engine.setExternalTempDelta(deltaC | 0);
+    this._tapeRecords.push({
+      type: TapeRecordType.TEMP,
+      tick,
+      tempC: 25 + (deltaC | 0),
+      baselineC: 25,
+      deltaC: deltaC | 0,
+    });
+  }
+
   enableArchipelago(options = {}) {
     if (this._archipelagoEnabled) {
       this.disableArchipelago();
@@ -605,6 +653,9 @@ export class WebSerialDriver extends SimDriver {
     this._lastSampleWritten = 0;
     this._hwTelemetry = null;
     this._lastSyncTime = 0;
+    this._tapeRecords = [];
+    this._tapeSynced = false;
+    this._tapeEventSigs = new Set();
 
     this._port = null;
     this._reader = null;
@@ -659,9 +710,18 @@ export class WebSerialDriver extends SimDriver {
 
     this._readLoopPromise = this._runReadLoop();
 
-    // Request full snapshot, annals, and telemetry immediately on connect
+    // Request full snapshot, annals, telemetry, and chronicle tape, and set wall clock
+    this._tapeRecords = [];
+    this._tapeSynced = false;
+    this._tapeEventSigs.clear();
     await this.requestSync(
-      AckFlags.REQ_SNAPSHOT | AckFlags.REQ_ANNALS | AckFlags.REQ_TELEMETRY
+      AckFlags.REQ_SNAPSHOT |
+        AckFlags.REQ_ANNALS |
+        AckFlags.REQ_TELEMETRY |
+        AckFlags.REQ_TAPE |
+        AckFlags.SET_CLOCK,
+      0,
+      Math.floor(Date.now() / 1000)
     );
     return true;
   }
@@ -744,10 +804,26 @@ export class WebSerialDriver extends SimDriver {
 
   async requestSync(
     flags = AckFlags.REQ_SNAPSHOT | AckFlags.REQ_ANNALS | AckFlags.REQ_TELEMETRY,
-    tickMsOverride = 0
+    tickMsOverride = 0,
+    unixEpochSec = 0
   ) {
-    const payload = buildAckPayload(0, flags, tickMsOverride);
+    const payload = buildAckPayload(0, flags, tickMsOverride, unixEpochSec);
     return this.sendFrame(WireFrameType.ACK, payload);
+  }
+
+  async requestTapeSync() {
+    this._tapeRecords = [];
+    this._tapeSynced = false;
+    return this.requestSync(AckFlags.REQ_TAPE);
+  }
+
+  async clearBoardTape() {
+    this._tapeRecords = [];
+    this._tapeSynced = false;
+    this._tapeEventSigs.clear();
+    const ok = await this.requestSync(AckFlags.CLEAR_TAPE);
+    this._notify('tape');
+    return ok;
   }
 
   _recordOwnerSnapshot(tick) {
@@ -894,6 +970,44 @@ export class WebSerialDriver extends SimDriver {
       this._hwTelemetry = parsed;
       this._updateStatusLine();
       this._notify('telemetry');
+      return;
+    }
+
+    if (frame.frameType === WireFrameType.TAPE_CHUNK) {
+      const parsed = parseTapeChunkPayload(frame.payload);
+      if (!parsed) {
+        this._decoder.framingErrors++;
+        return;
+      }
+      for (let i = 0; i < parsed.records.length; i++) {
+        const rec = parsed.records[i];
+        this._tapeRecords.push(rec);
+        if (rec.type === TapeRecordType.EVENT && rec.event) {
+          const ev = rec.event;
+          const sig = `${ev.tick}:${ev.eventType}:${ev.actorA}:${ev.actorB}:${ev.regionId}`;
+          if (!this._tapeEventSigs.has(sig)) {
+            this._tapeEventSigs.add(sig);
+            this._events.pushEvent(
+              ev.tick,
+              ev.eventType,
+              ev.salience,
+              ev.causeTag,
+              ev.actorA,
+              ev.actorB,
+              ev.regionId,
+              ev.eraId,
+              ev.magA,
+              ev.magB,
+              ev.auxRef
+            );
+          }
+        }
+      }
+      if (parsed.isEof) {
+        this._tapeSynced = true;
+      }
+      this._updateStatusLine();
+      this._notify('tape');
     }
   }
 
@@ -978,8 +1092,16 @@ export class WebSerialDriver extends SimDriver {
     return this._telemetry;
   }
 
+  getTapeRecords() {
+    return this._tapeRecords;
+  }
+
   getHwTelemetry() {
     return this._hwTelemetry;
+  }
+
+  isTapeSynced() {
+    return this._tapeSynced;
   }
 
   getArchipelagoStatus() {

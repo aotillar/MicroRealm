@@ -27,12 +27,15 @@ bool FlashRing::init() {
   return true;
 }
 
-bool FlashRing::load_latest(sim_core::WorldState& out_state, uint32_t* out_seq) {
+bool FlashRing::load_latest(sim_core::WorldState& out_state,
+                            uint32_t* out_seq,
+                            PersistedPeerTable* out_peers) {
   if (part_ == nullptr) return false;
 
   bool found = false;
   uint32_t best_seq = 0u;
   uint32_t best_idx = 0u;
+  best_peers_valid_ = false;
 
   for (uint32_t idx = 0u; idx < FLASH_RING_SECTORS; idx++) {
     const size_t offset = static_cast<size_t>(idx) * FLASH_SECTOR_BYTES;
@@ -62,6 +65,23 @@ bool FlashRing::load_latest(sim_core::WorldState& out_state, uint32_t* out_seq) 
       best_seq = sector_buf_.seq;
       best_idx = idx;
       std::memcpy(&best_state_buf_, &sector_buf_.state, sizeof(sim_core::WorldState));
+
+      PersistedPeerTable candidate_peers{};
+      std::memcpy(&candidate_peers, sector_buf_.reserved, sizeof(PersistedPeerTable));
+      if (candidate_peers.magic == PEER_TABLE_MAGIC &&
+          candidate_peers.count <= sim_core::ArchipelagoNode::MAX_PEERS) {
+        const uint32_t p_crc = sim_core::crc32(
+            reinterpret_cast<const uint8_t*>(&candidate_peers),
+            sizeof(PersistedPeerTable) - sizeof(uint32_t));
+        if (p_crc == candidate_peers.crc32) {
+          std::memcpy(&best_peers_buf_, &candidate_peers, sizeof(PersistedPeerTable));
+          best_peers_valid_ = true;
+        } else {
+          best_peers_valid_ = false;
+        }
+      } else {
+        best_peers_valid_ = false;
+      }
     }
   }
 
@@ -70,23 +90,33 @@ bool FlashRing::load_latest(sim_core::WorldState& out_state, uint32_t* out_seq) 
     next_seq_ = 1u;
     latest_seq_ = 0u;
     if (out_seq) *out_seq = 0u;
+    if (out_peers) std::memset(out_peers, 0, sizeof(PersistedPeerTable));
     return false;
   }
 
   std::memcpy(&out_state, &best_state_buf_, sizeof(sim_core::WorldState));
+  if (out_peers) {
+    if (best_peers_valid_) {
+      std::memcpy(out_peers, &best_peers_buf_, sizeof(PersistedPeerTable));
+    } else {
+      std::memset(out_peers, 0, sizeof(PersistedPeerTable));
+    }
+  }
   latest_seq_ = best_seq;
   next_seq_ = best_seq + 1u;
   next_sector_ = (best_idx + 1u) % FLASH_RING_SECTORS;
   if (out_seq) *out_seq = best_seq;
   ESP_LOGI(TAG,
-           "Recovered WorldState from sector %lu seq=%lu tick=%lu",
+           "Recovered WorldState from sector %lu seq=%lu tick=%lu peers=%u",
            static_cast<unsigned long>(best_idx),
            static_cast<unsigned long>(best_seq),
-           static_cast<unsigned long>(out_state.header.tick));
+           static_cast<unsigned long>(out_state.header.tick),
+           best_peers_valid_ ? static_cast<unsigned>(best_peers_buf_.count) : 0u);
   return true;
 }
 
-bool FlashRing::save_checkpoint(const sim_core::WorldState& state) {
+bool FlashRing::save_checkpoint(const sim_core::WorldState& state,
+                                const PersistedPeerTable* peers) {
   if (part_ == nullptr) return false;
 
   std::memset(&sector_buf_, 0, sizeof(sector_buf_));
@@ -95,6 +125,17 @@ bool FlashRing::save_checkpoint(const sim_core::WorldState& state) {
   std::memcpy(&sector_buf_.state, &state, sizeof(sim_core::WorldState));
   sector_buf_.state.header.crc32 = sim_core::crc32_with_zero_range(
       reinterpret_cast<const uint8_t*>(&sector_buf_.state), sizeof(sim_core::WorldState), 40u, 4u);
+  if (peers != nullptr) {
+    PersistedPeerTable p_copy{};
+    std::memcpy(&p_copy, peers, sizeof(PersistedPeerTable));
+    p_copy.magic = PEER_TABLE_MAGIC;
+    if (p_copy.count > sim_core::ArchipelagoNode::MAX_PEERS) {
+      p_copy.count = sim_core::ArchipelagoNode::MAX_PEERS;
+    }
+    p_copy.crc32 = sim_core::crc32(reinterpret_cast<const uint8_t*>(&p_copy),
+                                   sizeof(PersistedPeerTable) - sizeof(uint32_t));
+    std::memcpy(sector_buf_.reserved, &p_copy, sizeof(PersistedPeerTable));
+  }
   sector_buf_.payload_crc32 = sim_core::crc32(
       reinterpret_cast<const uint8_t*>(&sector_buf_.state), sizeof(sim_core::WorldState));
   sector_buf_.header_crc32 = sim_core::crc32(reinterpret_cast<const uint8_t*>(&sector_buf_), 12u);

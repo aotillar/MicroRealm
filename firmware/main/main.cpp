@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "driver/temperature_sensor.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -18,6 +19,9 @@
 #include "sim_core/archipelago.hpp"
 #include "sim_core/constants.hpp"
 #include "sim_core/engine.hpp"
+#include "sim_core/events.hpp"
+#include "sim_core/math.hpp"
+#include "transport/chronicle_tape.hpp"
 #include "transport/espnow_transport.hpp"
 #include "transport/flash_ring.hpp"
 #include "transport/usb_serial_transport.hpp"
@@ -29,27 +33,123 @@ const char* TAG = "tinyciv";
 sim_core::SimEngine g_engine;
 sim_core::ArchipelagoNode* g_archipelago = nullptr;
 transport::FlashRing g_flash_ring;
+transport::ChronicleTape g_chronicle_tape;
 transport::EspNowTransport g_espnow;
 transport::UsbSerialTransport g_usb;
 
 SemaphoreHandle_t g_state_mutex = nullptr;
+SemaphoreHandle_t g_tape_mutex = nullptr;
 TaskHandle_t g_sim_task_handle = nullptr;
 TaskHandle_t g_io_task_handle = nullptr;
+temperature_sensor_handle_t g_temp_sensor = nullptr;
 
 volatile uint32_t g_tick_ms = CONFIG_TINYCIV_TICK_MS;
 volatile bool g_req_snapshot = false;
 volatile bool g_req_annals = false;
 volatile bool g_req_telemetry = false;
 volatile bool g_req_checkpoint = false;
+volatile bool g_req_tape = false;
+volatile bool g_req_clear_tape = false;
+volatile uint32_t g_wall_epoch_sec = 0u;
+volatile uint32_t g_wall_epoch_tick = 0u;
+
 bool g_flash_recovered = false;
 bool g_wifi_rf_ready = false;
 uint8_t g_reset_reason = 0u;
 
+int32_t g_temp_baseline_c = 0;
+bool g_temp_baseline_init = false;
+
 sim_core::WorldState g_checkpoint_copy{};
 sim_core::WorldState g_tx_snapshot_copy{};
 sim_core::HistEvent g_event_batch[64]{};
+transport::PersistedPeerTable g_peer_table{};
+
+uint32_t g_tape_cursor_sec = 0u;
+uint32_t g_tape_cursor_off = transport::TAPE_SECTOR_HEADER_BYTES;
+uint32_t g_tape_remaining_sec = 0u;
+uint32_t g_tape_chunk_seq = 0u;
+bool g_tape_streaming = false;
+uint8_t g_tape_chunk_buf[2064]{};
+
+// True while the boot-time tape replay rebuilds the lost hour. Radio TX is
+// muted so neighbors don't receive a second copy of fleets already sent live.
+volatile bool g_boot_replaying = false;
+
+// Advances the replay by one live sim_task iteration: a pending Genesis
+// catch-up chunk runs before the next regular step, exactly as in sim_task.
+void replay_advance(sim_core::ArchipelagoNode* node) {
+  esp_task_wdt_reset();
+  if (node != nullptr && node->pending_catch_up_ticks() > 0u) {
+    node->step_catch_up_chunk(50u);
+    return;
+  }
+  g_engine.step();
+}
+
+// Streams recorded inputs straight from the tape (no RAM staging buffer).
+// The tape is chronological, and inputs for one tick were appended in live
+// order (PACKET -> NOISE -> TEMP, then step), so applying each record after
+// advancing the engine to its tick reproduces the live run exactly.
+void apply_replay_input(uint8_t type,
+                        uint32_t tick,
+                        const uint8_t* payload,
+                        uint8_t len,
+                        void* ctx) {
+  auto* node = static_cast<sim_core::ArchipelagoNode*>(ctx);
+  if (type != transport::TapeRecordType::NOISE &&
+      type != transport::TapeRecordType::PACKET &&
+      type != transport::TapeRecordType::TEMP) {
+    return;
+  }
+  while (g_engine.state.header.tick < tick) {
+    replay_advance(node);
+  }
+  if (g_engine.state.header.tick != tick) {
+    return;  // input predates the recovered snapshot
+  }
+  if (type == transport::TapeRecordType::NOISE && len >= 4u) {
+    const uint32_t rf_word =
+        static_cast<uint32_t>(payload[0]) |
+        (static_cast<uint32_t>(payload[1]) << 8) |
+        (static_cast<uint32_t>(payload[2]) << 16) |
+        (static_cast<uint32_t>(payload[3]) << 24);
+    g_engine.mix_entropy(rf_word);
+  } else if (type == transport::TapeRecordType::PACKET) {
+    // Queue only: live packets are drained inside on_tick() at the end of the
+    // next step, so draining here would apply them one step too early.
+    if (node != nullptr) node->receive_packet(payload, len);
+  } else if (type == transport::TapeRecordType::TEMP && len >= 3u) {
+    g_engine.set_external_temp_delta(static_cast<int8_t>(payload[2]));
+  }
+}
+
+void log_new_events_to_tape(uint32_t total_before) {
+  const uint32_t total_after = g_engine.events.total_written;
+  if (total_after <= total_before) return;
+
+  uint32_t count = total_after - total_before;
+  if (count > sim_core::ROLLING_RING_CAPACITY) {
+    count = sim_core::ROLLING_RING_CAPACITY;
+  }
+  const sim_core::HistEvent* ring = g_engine.events.rolling_ptr();
+  const uint32_t head = g_engine.events.rolling_head;
+
+  if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+    for (uint32_t k = 0u; k < count; k++) {
+      const uint32_t slot =
+          (head + sim_core::ROLLING_RING_CAPACITY - count + k) % sim_core::ROLLING_RING_CAPACITY;
+      const sim_core::HistEvent& ev = ring[slot];
+      g_chronicle_tape.append_event(ev.tick, &ev);
+    }
+    xSemaphoreGive(g_tape_mutex);
+  }
+}
 
 bool espnow_tx_callback(const uint8_t* data, size_t len, void* ctx) {
+  if (g_boot_replaying) {
+    return true;  // already sent during the original live run
+  }
   auto* espnow = static_cast<transport::EspNowTransport*>(ctx);
   return espnow->enqueue_tx(data, len);
 }
@@ -114,6 +214,82 @@ void send_telemetry_to_host() {
                    sizeof(tel));
 }
 
+void pump_tape_chunk_to_host() {
+  if (!g_tape_streaming) {
+    if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+      g_chronicle_tape.reset_read_cursor(&g_tape_cursor_sec, &g_tape_cursor_off, &g_tape_remaining_sec);
+      xSemaphoreGive(g_tape_mutex);
+      g_tape_chunk_seq = 0u;
+      g_tape_streaming = true;
+    } else {
+      return;
+    }
+  }
+
+  bool eof = false;
+  uint16_t rec_count = 0u;
+  size_t payload_bytes = 0u;
+
+  if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+    payload_bytes = g_chronicle_tape.read_chunk(
+        g_tape_cursor_sec,
+        g_tape_cursor_off,
+        g_tape_remaining_sec,
+        g_tape_chunk_buf + 8u,
+        sizeof(g_tape_chunk_buf) - 8u,
+        eof,
+        rec_count);
+    xSemaphoreGive(g_tape_mutex);
+  } else {
+    return;
+  }
+
+  const uint16_t flags = eof ? 0x0001u : 0x0000u;
+  g_tape_chunk_buf[0] = static_cast<uint8_t>(g_tape_chunk_seq & 0xFFu);
+  g_tape_chunk_buf[1] = static_cast<uint8_t>((g_tape_chunk_seq >> 8) & 0xFFu);
+  g_tape_chunk_buf[2] = static_cast<uint8_t>((g_tape_chunk_seq >> 16) & 0xFFu);
+  g_tape_chunk_buf[3] = static_cast<uint8_t>((g_tape_chunk_seq >> 24) & 0xFFu);
+  g_tape_chunk_buf[4] = static_cast<uint8_t>(flags & 0xFFu);
+  g_tape_chunk_buf[5] = static_cast<uint8_t>((flags >> 8) & 0xFFu);
+  g_tape_chunk_buf[6] = static_cast<uint8_t>(rec_count & 0xFFu);
+  g_tape_chunk_buf[7] = static_cast<uint8_t>((rec_count >> 8) & 0xFFu);
+
+  if (g_usb.send_frame(sim_core::WireFrameType::TAPE_CHUNK,
+                       g_tape_chunk_buf,
+                       8u + payload_bytes)) {
+    g_tape_chunk_seq++;
+    if (eof) {
+      g_tape_streaming = false;
+      g_req_tape = false;
+    }
+  }
+}
+
+void update_temp_sensor_if_due(uint32_t tick) {
+  if (g_temp_sensor == nullptr || (tick % 120u) != 0u) return;
+  float raw_c = 0.0f;
+  if (temperature_sensor_get_celsius(g_temp_sensor, &raw_c) != ESP_OK) {
+    return;
+  }
+  const int32_t temp_c = sim_core::clamp_int(static_cast<int32_t>(raw_c + 0.5f), -40, 100);
+  if (!g_temp_baseline_init) {
+    g_temp_baseline_c = temp_c;
+    g_temp_baseline_init = true;
+  } else {
+    g_temp_baseline_c = (g_temp_baseline_c * 7 + temp_c) / 8;
+  }
+  const int32_t delta_c = sim_core::clamp_int(temp_c - g_temp_baseline_c, -15, 15);
+  g_engine.set_external_temp_delta(delta_c);
+
+  if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
+    g_chronicle_tape.append_temp(tick,
+                                 static_cast<int8_t>(temp_c),
+                                 static_cast<int8_t>(g_temp_baseline_c),
+                                 static_cast<int8_t>(delta_c));
+    xSemaphoreGive(g_tape_mutex);
+  }
+}
+
 void sim_task(void* arg) {
   (void)arg;
   esp_task_wdt_add(nullptr);
@@ -123,6 +299,19 @@ void sim_task(void* arg) {
   for (;;) {
     esp_task_wdt_reset();
 
+    // Chunked Genesis Catch-Up pump (prevents holding mutex across 10s WDT)
+    if (g_archipelago != nullptr && g_archipelago->pending_catch_up_ticks() > 0u) {
+      if (xSemaphoreTake(g_state_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+        const uint32_t ev_before = g_engine.events.total_written;
+        g_archipelago->step_catch_up_chunk(50u);
+        g_engine.update_crc32();
+        log_new_events_to_tape(ev_before);
+        xSemaphoreGive(g_state_mutex);
+      }
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
+
     const int64_t now_us = esp_timer_get_time();
     const int64_t interval_us = static_cast<int64_t>(g_tick_ms) * 1000LL;
     bool did_step = false;
@@ -131,24 +320,41 @@ void sim_task(void* arg) {
     if (now_us - last_step_us >= interval_us) {
       last_step_us = now_us;
       if (xSemaphoreTake(g_state_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+        const uint32_t cur_tick = g_engine.state.header.tick;
+
         transport::EspNowPacketItem rx_item{};
         while (g_espnow.pop_rx(rx_item)) {
           if (g_archipelago != nullptr) {
+            if (!g_archipelago->is_catching_up &&
+                xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
+              g_chronicle_tape.append_packet(cur_tick, rx_item.data, rx_item.len);
+              xSemaphoreGive(g_tape_mutex);
+            }
             g_archipelago->receive_packet(rx_item.data, rx_item.len);
           }
         }
 
 #if CONFIG_TINYCIV_LIVE_RF_ENTROPY
         if (g_wifi_rf_ready &&
-            (g_engine.state.header.tick % static_cast<uint32_t>(CONFIG_TINYCIV_RF_ENTROPY_INTERVAL_TICKS)) == 0u) {
+            (cur_tick % static_cast<uint32_t>(CONFIG_TINYCIV_RF_ENTROPY_INTERVAL_TICKS)) == 0u) {
           uint32_t rf_word = 0u;
           esp_fill_random(&rf_word, sizeof(rf_word));
+          if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
+            g_chronicle_tape.append_noise(cur_tick, rf_word);
+            xSemaphoreGive(g_tape_mutex);
+          }
           g_engine.mix_entropy(rf_word);
         }
 #endif
+
+        update_temp_sensor_if_due(cur_tick);
+
+        const uint32_t ev_before = g_engine.events.total_written;
         g_engine.step();
         g_engine.update_crc32();
         did_step = true;
+
+        log_new_events_to_tape(ev_before);
 
         if ((g_engine.state.header.tick % 120u) == 0u) {
           do_checkpoint = true;
@@ -161,8 +367,14 @@ void sim_task(void* arg) {
       g_req_checkpoint = false;
       if (xSemaphoreTake(g_state_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
         std::memcpy(&g_checkpoint_copy, &g_engine.state, sizeof(sim_core::WorldState));
+        std::memset(&g_peer_table, 0, sizeof(g_peer_table));
+        if (g_archipelago != nullptr) {
+          g_peer_table.count = g_archipelago->export_peers(
+              g_peer_table.entries, sim_core::ArchipelagoNode::MAX_PEERS);
+          g_peer_table.schedule = g_archipelago->export_schedule();
+        }
         xSemaphoreGive(g_state_mutex);
-        g_flash_ring.save_checkpoint(g_checkpoint_copy);
+        g_flash_ring.save_checkpoint(g_checkpoint_copy, &g_peer_table);
         g_req_telemetry = true;
       }
     }
@@ -201,9 +413,39 @@ void io_radio_task(void* arg) {
         if ((cmd.flags & transport::ACK_FLAG_REQ_ANNALS) != 0u) g_req_annals = true;
         if ((cmd.flags & transport::ACK_FLAG_REQ_TELEMETRY) != 0u) g_req_telemetry = true;
         if ((cmd.flags & transport::ACK_FLAG_REQ_CHECKPOINT) != 0u) g_req_checkpoint = true;
+        if ((cmd.flags & transport::ACK_FLAG_REQ_TAPE) != 0u) {
+          g_tape_streaming = false;
+          g_req_tape = true;
+        }
+        if ((cmd.flags & transport::ACK_FLAG_CLEAR_TAPE) != 0u) {
+          g_req_clear_tape = true;
+        }
+        if ((cmd.flags & transport::ACK_FLAG_SET_CLOCK) != 0u && cmd.unix_epoch_sec > 0u) {
+          uint32_t cur_tick = 0u;
+          if (xSemaphoreTake(g_state_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+            cur_tick = g_engine.state.header.tick;
+            xSemaphoreGive(g_state_mutex);
+          }
+          g_wall_epoch_sec = cmd.unix_epoch_sec;
+          g_wall_epoch_tick = cur_tick;
+          if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+            g_chronicle_tape.append_session(cur_tick, g_reset_reason, 0x01u, cmd.unix_epoch_sec);
+            xSemaphoreGive(g_tape_mutex);
+          }
+        }
         if ((cmd.flags & transport::ACK_FLAG_SET_TICK_MS) != 0u) {
           g_tick_ms = cmd.tick_ms_override >= 50u ? cmd.tick_ms_override : CONFIG_TINYCIV_TICK_MS;
         }
+      }
+    }
+
+    if (g_req_clear_tape) {
+      g_req_clear_tape = false;
+      g_req_tape = false;
+      g_tape_streaming = false;
+      if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(200)) == pdTRUE) {
+        g_chronicle_tape.clear_all();
+        xSemaphoreGive(g_tape_mutex);
       }
     }
 
@@ -212,6 +454,8 @@ void io_radio_task(void* arg) {
       g_req_snapshot = true;
       g_req_annals = true;
       g_req_telemetry = true;
+      g_tape_streaming = false;
+      g_req_tape = true;
     }
     was_connected = connected;
 
@@ -234,6 +478,9 @@ void io_radio_task(void* arg) {
       if (g_req_telemetry) {
         g_req_telemetry = false;
         send_telemetry_to_host();
+      }
+      if (g_req_tape) {
+        pump_tape_chunk_to_host();
       }
     }
 
@@ -260,6 +507,13 @@ extern "C" void app_main(void) {
     ESP_LOGE(TAG, "ESP-NOW init failed");
   }
 
+  temperature_sensor_config_t ts_cfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(10, 80);
+  if (temperature_sensor_install(&ts_cfg, &g_temp_sensor) == ESP_OK) {
+    temperature_sensor_enable(g_temp_sensor);
+  } else {
+    g_temp_sensor = nullptr;
+  }
+
   uint8_t mac[6]{};
   esp_read_mac(mac, ESP_MAC_EFUSE_FACTORY);
   const uint32_t board_id =
@@ -267,25 +521,78 @@ extern "C" void app_main(void) {
       (static_cast<uint32_t>(mac[4]) << 8) | static_cast<uint32_t>(mac[5]);
 
   g_flash_ring.init();
+  g_chronicle_tape.init();
+
+  static sim_core::ArchipelagoNode archipelago_node(
+      g_engine, espnow_tx_callback, &g_espnow, 24u, 36u, true, 20000u);
+  archipelago_node.deferred_catch_up = true;
+  g_archipelago = &archipelago_node;
+  g_engine.attach_archipelago(g_archipelago);
+
   uint32_t recovered_seq = 0u;
-  if (g_flash_ring.load_latest(g_checkpoint_copy, &recovered_seq)) {
+  if (g_flash_ring.load_latest(g_checkpoint_copy, &recovered_seq, &g_peer_table)) {
     g_engine.load_state(g_checkpoint_copy);
+    if (g_peer_table.magic == transport::PEER_TABLE_MAGIC) {
+      if (g_peer_table.count > 0u) {
+        archipelago_node.import_peers(g_peer_table.entries, g_peer_table.count);
+      }
+      archipelago_node.import_schedule(g_peer_table.schedule);
+    }
     g_flash_recovered = true;
+
+    // Replay recorded tape inputs (NOISE / PACKET / TEMP) since the snapshot,
+    // streaming from flash in live order, with radio TX muted. Events
+    // re-emitted during replay are already on the tape, so none are appended.
+    g_boot_replaying = true;
+    uint32_t max_tape_tick = g_engine.state.header.tick;
+    g_chronicle_tape.replay_since(
+        g_engine.state.header.tick, apply_replay_input, &archipelago_node, &max_tape_tick);
+    while (g_engine.state.header.tick < max_tape_tick) {
+      replay_advance(&archipelago_node);
+    }
+    g_boot_replaying = false;
+
+    // Record "The Long Night" wake marker & milestone event
+    const uint8_t ln_count = sim_core::sat_add_u8(g_engine.state.header.reserved[17], 1);
+    g_engine.state.header.reserved[17] = ln_count;
+    const uint32_t ev_before = g_engine.events.total_written;
+    sim_core::emit_milestone_event(g_engine.state,
+                                   g_engine.events,
+                                   g_engine.last_faction_event_,
+                                   sim_core::EventType::LONG_NIGHT,
+                                   11,
+                                   sim_core::CauseTag::NONE,
+                                   sim_core::FACTION_NONE,
+                                   sim_core::FACTION_NONE,
+                                   sim_core::REGION_WORLDWIDE,
+                                   static_cast<int16_t>(ln_count),
+                                   static_cast<int16_t>(g_reset_reason));
+    g_engine.update_crc32();
+
+    g_chronicle_tape.append_session(g_engine.state.header.tick, g_reset_reason, 0x02u, 0u);
+    if (g_engine.events.total_written > ev_before) {
+      const uint32_t slot =
+          (g_engine.events.rolling_head + sim_core::ROLLING_RING_CAPACITY - 1u) %
+          sim_core::ROLLING_RING_CAPACITY;
+      g_chronicle_tape.append_event(g_engine.state.header.tick,
+                                    &g_engine.events.rolling_ptr()[slot]);
+    }
+    ESP_LOGI(TAG,
+             "Pocket boot recovered tick=%lu longNights=%u",
+             static_cast<unsigned long>(g_engine.state.header.tick),
+             static_cast<unsigned>(ln_count));
   } else {
     uint32_t seed = 0u;
     esp_fill_random(&seed, sizeof(seed));
     if (seed == 0u) seed = 0x54431337u;
     g_engine.init(seed, board_id);
     g_flash_recovered = false;
+    g_chronicle_tape.append_session(0u, g_reset_reason, 0x00u, 0u);
   }
-
-  static sim_core::ArchipelagoNode archipelago_node(
-      g_engine, espnow_tx_callback, &g_espnow, 24u, 36u, true, 20000u);
-  g_archipelago = &archipelago_node;
-  g_engine.attach_archipelago(g_archipelago);
 
   g_usb.init();
   g_state_mutex = xSemaphoreCreateMutex();
+  g_tape_mutex = xSemaphoreCreateMutex();
 
 #if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
   xTaskCreatePinnedToCore(sim_task, "sim_task", 8192, nullptr, 5, &g_sim_task_handle, 0);

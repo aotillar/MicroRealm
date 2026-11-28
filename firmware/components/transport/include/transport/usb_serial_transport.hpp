@@ -10,6 +10,9 @@ inline constexpr uint8_t ACK_FLAG_REQ_ANNALS = 0x02;
 inline constexpr uint8_t ACK_FLAG_REQ_TELEMETRY = 0x04;
 inline constexpr uint8_t ACK_FLAG_REQ_CHECKPOINT = 0x08;
 inline constexpr uint8_t ACK_FLAG_SET_TICK_MS = 0x10;
+inline constexpr uint8_t ACK_FLAG_REQ_TAPE = 0x20;
+inline constexpr uint8_t ACK_FLAG_CLEAR_TAPE = 0x40;
+inline constexpr uint8_t ACK_FLAG_SET_CLOCK = 0x80;
 
 struct __attribute__((packed)) TelemetryPayload {
   uint32_t tick;
@@ -33,6 +36,7 @@ struct HostAckCommand {
   uint32_t ack_events_count = 0u;
   uint8_t flags = 0u;
   uint16_t tick_ms_override = 0u;
+  uint32_t unix_epoch_sec = 0u;
 };
 
 class UsbSerialTransport {

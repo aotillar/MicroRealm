@@ -27,6 +27,9 @@ export const StoryArchetype = Object.freeze({
   RESOURCE_SHIFT: 'Resource Fortune',
   WAR_OUTBREAK: 'War Outbreak',
   PEACE_TREATY: 'Peace Accord',
+  LONG_NIGHT: 'The Long Night',
+  REUNION: 'Sea-Lane Reunion',
+  LANDMARK: 'Historic Landmark',
 });
 
 const LANDMARK_ARCHETYPES = Object.freeze({
@@ -47,6 +50,10 @@ const LANDMARK_ARCHETYPES = Object.freeze({
   [EventType.RESOURCE_BUST]: StoryArchetype.RESOURCE_SHIFT,
   [EventType.WAR_DECLARED]: StoryArchetype.WAR_OUTBREAK,
   [EventType.PEACE_SIGNED]: StoryArchetype.PEACE_TREATY,
+  [EventType.LONG_NIGHT]: StoryArchetype.LONG_NIGHT,
+  [EventType.REUNION]: StoryArchetype.REUNION,
+  [EventType.LANDMARK_FOUNDED]: StoryArchetype.LANDMARK,
+  [EventType.LANDMARK_CHANGED_HANDS]: StoryArchetype.LANDMARK,
 });
 
 function pairKey(a, b) {

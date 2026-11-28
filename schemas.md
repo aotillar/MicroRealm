@@ -29,8 +29,18 @@ typedef struct __attribute__((packed)) {
     uint16_t world_age_hr;      // 36..37 Elapsed real-equivalent hours (for ESP-NOW beacons)
     uint16_t total_annals;      // 38..39 Count of landmark events recorded
     uint32_t crc32;             // 40..43 CRC32 over WorldState (with this field zeroed)
-    uint8_t  reserved[20];      // 44..63 Zero-filled for future expansion
+    WorldLandmark landmarks[4]; // 44..59 4 lasting landmarks (4×4 B: region_id, kind, founder_id, holder_streak_hr)
+    int8_t   temp_delta_c;      // 60     Signed relative die temperature delta °C (0 = neutral)
+    uint8_t  long_night_count;  // 61     Saturating power-cut wake count
+    uint8_t  reserved_tail[2];  // 62..63 Zero-filled alignment padding
 } WorldHeader;                  // 64 bytes exact
+
+typedef struct __attribute__((packed)) {
+    uint8_t  region_id;         // 0..47, 0xFF = empty landmark slot
+    uint8_t  kind;              // 0=NONE, 1=GRAND_CITADEL, 2=SACRED_SANCTUARY, 3=RUINED_CAPITAL, 4=TRADE_EMPORIUM
+    uint8_t  founder_id;        // Faction slot 0..15
+    uint8_t  holder_streak;     // Consecutive hours (120-tick pulses) held by current owner
+} WorldLandmark;                // 4 bytes exact
 ```
 
 ### 1.2 `Region` (32 Bytes × 48 = 1,536 Bytes)
@@ -63,7 +73,7 @@ typedef struct __attribute__((packed)) {
     int8_t   opinion;           // 0      -128..+127 bilateral relation
     uint8_t  grudge;            // 1      0..255 decaying grievance memory
     uint8_t  ae_threat;         // 2      0..255 perceived aggressive expansion
-    uint8_t  truce_flags;       // 3      Bits 0..5: truce ticks/4; Bit6:AtWar; Bit7:Allied
+    uint8_t  truce_flags;       // 3      Bits 0..5: truce ticks/4 when AT_WAR=0, OR bilateral war age in hours (120-tick steps, 0..63) when AT_WAR=1; Bit6:AtWar; Bit7:Allied
 } DiplomacySlot;                // 4 bytes exact
 
 typedef struct __attribute__((packed)) {
@@ -119,7 +129,8 @@ typedef struct __attribute__((packed)) {
 
 ### Canonical Enums
 - **CauseTag (4-bit, 0–15):** `0:NONE`, `1:GRUDGE`, `2:BORDER_FEAR`, `3:GOLD_GREED`, `4:ZEAL_HERESY`, `5:HEGEMON_THREAT`, `6:DECADENCE_ROT`, `7:FAMINE_DESPERATION`, `8:RECENT_WIN_BIAS`, `9:PEACE_BOREDOM`, `10:WAR_EXHAUSTION`, `11:SUCCESSION_CRISIS`, `12:FOREIGN_CONTACT`.
-- **EventType (Key Milestones):** `1:WAR_DECLARED`, `2:PEACE_SIGNED`, `3:DECISIVE_BATTLE`, `4:PROVINCE_CAPTURED`, `5:CAPITAL_SACKED`, `6:REBELLION_ERUPTED`, `7:CONFEDERATE_PARTITION`, `8:RELIGIOUS_SCHISM`, `9:MONARCH_CORONATION`, `10:MONARCH_DEATH`, `11:DYNASTY_EXTINCT`, `12:PLAGUE_OUTBREAK`, `13:RESOURCE_BOOM`, `14:RESOURCE_BUST`, `15:ERA_SHIFT`, `16:SEASON_SHIFT`, `17:HEGEMON_COALITION`, `18:PHOENIX_TRIBE_BORN`, `19:RELIC_FORGED`, `20:FOREIGN_FIRST_CONTACT`, `21:FOREIGN_EXPEDITION`, `22:TECH_REVERSE_ENGINEERED`, `23:SEA_LANE_STORM`.
+- **EventType (Key Milestones):** `1:WAR_DECLARED`, `2:PEACE_SIGNED`, `3:DECISIVE_BATTLE`, `4:PROVINCE_CAPTURED`, `5:CAPITAL_SACKED`, `6:REBELLION_ERUPTED`, `7:CONFEDERATE_PARTITION`, `8:RELIGIOUS_SCHISM`, `9:MONARCH_CORONATION`, `10:MONARCH_DEATH`, `11:DYNASTY_EXTINCT`, `12:PLAGUE_OUTBREAK`, `13:RESOURCE_BOOM`, `14:RESOURCE_BUST`, `15:ERA_SHIFT`, `16:SEASON_SHIFT`, `17:HEGEMON_COALITION`, `18:PHOENIX_TRIBE_BORN`, `19:RELIC_FORGED`, `20:FOREIGN_FIRST_CONTACT`, `21:FOREIGN_EXPEDITION`, `22:TECH_REVERSE_ENGINEERED`, `23:SEA_LANE_STORM`, `24:LONG_NIGHT`, `25:REUNION`, `26:LANDMARK_FOUNDED`, `27:LANDMARK_CHANGED_HANDS`.
+- **LandmarkKind (8-bit, 0–4):** `0:NONE`, `1:GRAND_CITADEL`, `2:SACRED_SANCTUARY`, `3:RUINED_CAPITAL`, `4:TRADE_EMPORIUM`.
 - **Macro Actions (6 Arms):** `0:WAR_RAID`, `1:FORTIFY_ISOLATE`, `2:TRADE_DIPLO`, `3:EXPAND_SETTLE`, `4:SUBVERT_SPY`, `5:FESTIVAL_REFORM`.
 
 ---
@@ -149,5 +160,49 @@ Every binary frame sent between ESP32 and PC Chronicler is encoded with **Consis
 - `0x01`: Full `WorldState` snapshot (3,648 B)
 - `0x02`: `HistEvent` batch (1..64 × 16 B)
 - `0x03`: `Annals` dump (1..128 × 16 B)
-- `0x04`: `ACK` (advances MCU ring-buffer read pointer)
+- `0x04`: `ACK` (`[ack_events_count:u32][flags:u8][pad:u8][tick_ms_override:u16]` + optional `[unix_epoch_sec:u32]` when `SET_CLOCK=0x80`). Flags: `0x01=REQ_SNAPSHOT`, `0x02=REQ_ANNALS`, `0x04=REQ_TELEMETRY`, `0x08=REQ_CHECKPOINT`, `0x10=SET_TICK_MS`, `0x20=REQ_TAPE`, `0x40=CLEAR_TAPE`, `0x80=SET_CLOCK`
 - `0x05`: Telemetry/Health (`min_free_heap`, `stack_hwm`, `espnow_tx_drops`)
+- `0x06`: `TAPE_CHUNK` (`[chunk_seq:u32][flags:u16 (bit0=EOF)][count:u16][packed TapeRecords...]`)
+
+---
+
+## 5. Flash Partitions & Pocket Persistence Layouts
+
+### 5.1 Partition Table (`firmware/partitions.csv`)
+- `sim_ring` (`0x40`): `0x40000` (256 KB = 64 × 4 KB sectors) at `0x1F0000`
+- `chronicle` (`0x41`): `0x180000` (1.5 MB = 384 × 4 KB sectors) at `0x230000` (ends at `0x3B0000`, fits both 4 MB & 8 MB boards)
+
+### 5.2 `FlashCheckpointSector.reserved[432]` — `PersistedPeerTable` (332 B)
+```c
+typedef struct __attribute__((packed)) {
+    uint32_t board_id;                 // 0..3
+    uint16_t world_age_hr;             // 4..5
+    uint8_t  portal_region;            // 6
+    uint8_t  remote_portal_slot;       // 7
+    uint8_t  flags;                    // 8  Bit0:Active, Bit1:CatchUpDone, Bit2:Shrouded
+    uint8_t  last_known_tech;          // 9
+    uint8_t  last_known_factions;      // 10
+    uint8_t  culture[4];               // 11..14
+    uint8_t  reserved;                 // 15
+} PersistedPeerEntry;                  // 16 bytes exact
+
+typedef struct __attribute__((packed)) {
+    uint32_t magic;                    // 0..3   0x54435054 ("TCPT")
+    uint8_t  count;                    // 4      0..20
+    uint8_t  reserved[3];              // 5..7
+    PersistedPeerEntry entries[20];    // 8..327
+    uint32_t crc32;                    // 328..331 CRC32 over bytes 0..327
+} PersistedPeerTable;                  // 332 bytes <= 432 bytes reserved
+```
+
+### 5.3 `ChronicleTape` Append-Only Circular Sector & Record Format
+- **`TapeSectorHeader` (16 Bytes):** `magic=0x54435450 ("TCTP")`, `sector_seq: u32`, `start_tick: u32`, `header_crc32: u32` (CRC32 over bytes `0..11`).
+- **`TapeRecord` (8 B header + payload, padded to 4-byte alignment):**
+  `[type: u8][payload_len: u8][crc16: u16][tick: u32][payload: payload_len B][pad: 0..3 B]`
+  - `crc16` is CRC-16-CCITT over `[type, payload_len]` + `tick (4 B LE)` + `payload`.
+  - Record types:
+    - `1 = EVENT`: `16 B` (`HistEvent`)
+    - `2 = NOISE`: `4 B` (`uint32_t rf_word` stirred by T5.1)
+    - `3 = PACKET`: `20..250 B` (received `ArchipelagoPacket`)
+    - `4 = SESSION`: `12 B` (`[reason_boot: u8][flags: u8][reserved: u16][unix_epoch_sec: u32][session_index: u32]`)
+    - `5 = TEMP`: `4 B` (`[temp_c: int8][baseline_c: int8][delta_c: int8][reserved: u8]`)

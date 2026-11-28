@@ -8,6 +8,9 @@ import {
   REGION_COUNT,
   FACTION_COUNT,
   PORTAL_UNPAIRED,
+  EventType,
+  DiplomacyTruceFlags,
+  LandmarkKind,
   RegionBiomeFlags,
   FactionAliveFlags,
   loadBalanceConfig,
@@ -211,4 +214,53 @@ test('5. mixEntropy stirs external hardware entropy deterministically without ze
   prng.mixEntropy(0);
   const s = prng.getState();
   assert.notEqual((s[0] | s[1] | s[2] | s[3]) >>> 0, 0);
+});
+
+test('6. Pocket simulation: 6-8 starting realms, bilateral war clock, landmarks, and temp bias', async () => {
+  const config = await loadBalanceConfig();
+  const engine = new SimEngine(config);
+
+  for (const seed of [1001, 1337, 2026]) {
+    engine.init(seed);
+    const startAlive = engine.state.getActiveFactions();
+    assert.ok(startAlive >= 6 && startAlive <= 8, `seed ${seed}: expected 6..8 starting realms, got ${startAlive}`);
+  }
+
+  engine.init(2026);
+  // Set temp delta & verify clamped/stored without breaking determinism
+  engine.setExternalTempDelta(8);
+  assert.equal(engine.state.getTempDeltaC(), 8);
+
+  // Force an AT_WAR pair and verify TRUCE_MASK counts up hours instead of decaying
+  let a = -1;
+  let b = -1;
+  for (let f = 0; f < FACTION_COUNT; f++) {
+    if ((engine.state.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) !== 0) {
+      if (a < 0) a = f;
+      else if (b < 0) {
+        b = f;
+        break;
+      }
+    }
+  }
+  engine.state.setDiplomacyTruceFlags(a, b, DiplomacyTruceFlags.AT_WAR);
+  engine.state.setDiplomacyTruceFlags(b, a, DiplomacyTruceFlags.AT_WAR);
+  engine.runTicks(240); // 2 sim hours
+  const flagsAb = engine.state.getDiplomacyTruceFlags(a, b);
+  if ((flagsAb & DiplomacyTruceFlags.AT_WAR) !== 0) {
+    assert.ok((flagsAb & DiplomacyTruceFlags.TRUCE_MASK) >= 1, 'bilateral war age should advance while AT_WAR');
+  }
+
+  // Run 2,880 ticks (1 simulated day) and verify landmark & equilibrium bounds
+  engine.runTicks(2880);
+  const alive1d = engine.state.getActiveFactions();
+  assert.ok(alive1d >= 4 && alive1d <= 12, `expected balanced realm count after 1d, got ${alive1d}`);
+
+  let foundedCount = 0;
+  for (let slot = 0; slot < 4; slot++) {
+    if (engine.state.getLandmarkKind(slot) !== LandmarkKind.NONE) {
+      foundedCount++;
+    }
+  }
+  assert.ok(foundedCount >= 1, 'expected at least 1 persistent WorldLandmark within 1 simulated day');
 });

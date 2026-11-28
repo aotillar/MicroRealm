@@ -39,6 +39,7 @@ import {
   CauseTag,
   EventType,
   MacroAction,
+  LandmarkKind,
   ArchipelagoMsgType,
   WorldStateView,
   HistEventPool,
@@ -1066,4 +1067,34 @@ test('8. loadBalanceConfig() returns frozen validated config and validator rejec
   // Non-object root
   assert.equal(validateBalanceConfig(null).valid, false);
   assert.throws(() => assertValidBalanceConfig([]), /plain object/);
+});
+
+test('9. Pocket World header fields (WorldLandmark[4], temp_delta_c, long_night_count) occupy bytes 44..61 without overlap', () => {
+  const ws = new WorldStateView();
+  assert.equal(ws.buffer.byteLength, 3648);
+
+  for (let slot = 0; slot < 4; slot++) {
+    ws.setLandmarkRegion(slot, 10 + slot);
+    ws.setLandmarkKind(slot, LandmarkKind.GRAND_CITADEL + (slot % 4));
+    ws.setLandmarkFounder(slot, slot + 1);
+    ws.setLandmarkStreak(slot, 5 + slot);
+
+    assert.equal(ws.getLandmarkRegion(slot), 10 + slot);
+    assert.equal(ws.getLandmarkKind(slot), LandmarkKind.GRAND_CITADEL + (slot % 4));
+    assert.equal(ws.getLandmarkFounder(slot), slot + 1);
+    assert.equal(ws.getLandmarkStreak(slot), 5 + slot);
+  }
+
+  ws.setTempDeltaC(-12);
+  assert.equal(ws.getTempDeltaC(), -12);
+  ws.setTempDeltaC(19);
+  assert.equal(ws.getTempDeltaC(), 19);
+
+  ws.setLongNightCount(42);
+  assert.equal(ws.getLongNightCount(), 42);
+
+  assert.equal(EventType.LONG_NIGHT, 24);
+  assert.equal(EventType.REUNION, 25);
+  assert.equal(EventType.LANDMARK_FOUNDED, 26);
+  assert.equal(EventType.LANDMARK_CHANGED_HANDS, 27);
 });

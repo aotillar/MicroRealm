@@ -425,8 +425,8 @@ void ArchipelagoNode::process_rx_packet(size_t raw_len) {
 
   const uint32_t uslot = static_cast<uint32_t>(slot);
   record_seq(uslot, seq_num);
+  clear_peer_shroud(uslot);
   peer_ticks_since_rx_[uslot] = 0u;
-  peer_shrouded_[uslot] = 0u;
 
   if (is_catching_up) {
     return;
@@ -445,6 +445,26 @@ void ArchipelagoNode::process_rx_packet(size_t raw_len) {
     }
     handle_culture_plague(uslot);
   }
+}
+
+void ArchipelagoNode::clear_peer_shroud(uint32_t slot) {
+  if (peer_shrouded_[slot] == 0u) return;
+  peer_shrouded_[slot] = 0u;
+  const uint8_t portal_reg = peer_portal_region_[slot] < REGION_COUNT
+                                 ? peer_portal_region_[slot]
+                                 : find_or_pair_portal_region(slot);
+  const uint8_t portal_owner = find_local_portal_owner(portal_reg);
+  emit_milestone_event(engine_.state,
+                       engine_.events,
+                       engine_.last_faction_event_,
+                       EventType::REUNION,
+                       10,
+                       CauseTag::FOREIGN_CONTACT,
+                       portal_owner,
+                       static_cast<uint8_t>(0xF0u | (slot & 0x0Fu)),
+                       portal_reg,
+                       static_cast<int16_t>(peer_world_age_hr_[slot]),
+                       static_cast<int16_t>(peer_ticks_since_rx_[slot] & 0x7FFFu));
 }
 
 void ArchipelagoNode::handle_beacon(uint32_t src_board_id, uint16_t seq_num, int32_t existing_slot) {
@@ -475,8 +495,8 @@ void ArchipelagoNode::handle_beacon(uint32_t src_board_id, uint16_t seq_num, int
 
   const uint32_t uslot = static_cast<uint32_t>(slot);
   record_seq(uslot, seq_num);
+  clear_peer_shroud(uslot);
   peer_ticks_since_rx_[uslot] = 0u;
-  peer_shrouded_[uslot] = 0u;
 
   const uint16_t remote_age_hr = rx_pkt_.src_world_age_hr;
   peer_world_age_hr_[uslot] = remote_age_hr;
@@ -516,15 +536,117 @@ void ArchipelagoNode::handle_beacon(uint32_t src_board_id, uint16_t seq_num, int
     peer_catch_up_done_[uslot] = 1u;
 
     if (catch_up_ticks > 0u) {
-      is_catching_up = true;
-      for (uint32_t t = 0; t < catch_up_ticks; t++) {
-        engine_.step();
+      if (deferred_catch_up) {
+        pending_catch_up_ticks_ = catch_up_ticks;
+        pending_catch_up_slot_ = uslot;
+        is_catching_up = true;
+      } else {
+        is_catching_up = true;
+        for (uint32_t t = 0; t < catch_up_ticks; t++) {
+          engine_.step();
+        }
+        is_catching_up = false;
+        stats.catch_up_count++;
+        stats.catch_up_ticks_applied += catch_up_ticks;
+        peer_ticks_since_rx_[uslot] = 0u;
+        ports_open = true;
       }
-      is_catching_up = false;
-      stats.catch_up_count++;
-      stats.catch_up_ticks_applied += catch_up_ticks;
-      peer_ticks_since_rx_[uslot] = 0u;
-      ports_open = true;
+    }
+  }
+}
+
+uint32_t ArchipelagoNode::step_catch_up_chunk(uint32_t max_ticks) {
+  if (pending_catch_up_ticks_ == 0u) {
+    return 0u;
+  }
+  const uint32_t chunk =
+      pending_catch_up_ticks_ > max_ticks ? max_ticks : pending_catch_up_ticks_;
+  is_catching_up = true;
+  for (uint32_t t = 0; t < chunk; t++) {
+    engine_.step();
+  }
+  pending_catch_up_ticks_ -= chunk;
+  stats.catch_up_ticks_applied += chunk;
+  if (pending_catch_up_ticks_ == 0u) {
+    is_catching_up = false;
+    stats.catch_up_count++;
+    if (pending_catch_up_slot_ < MAX_PEERS) {
+      peer_ticks_since_rx_[pending_catch_up_slot_] = 0u;
+    }
+    ports_open = true;
+  }
+  return chunk;
+}
+
+uint8_t ArchipelagoNode::export_peers(PersistedPeer* out, uint8_t max_entries) const {
+  if (out == nullptr || max_entries == 0u) return 0u;
+  uint8_t written = 0u;
+  for (uint32_t i = 0; i < MAX_PEERS && written < max_entries; i++) {
+    if (peer_active_[i] == 0u || peer_board_id_[i] == 0u) continue;
+    PersistedPeer& dst = out[written++];
+    std::memset(&dst, 0, sizeof(dst));
+    dst.board_id = peer_board_id_[i];
+    dst.world_age_hr = peer_world_age_hr_[i];
+    dst.portal_region = peer_portal_region_[i];
+    dst.remote_portal_slot = peer_remote_portal_slot_[i];
+    dst.flags = 0x01u |
+                (peer_catch_up_done_[i] != 0u ? 0x02u : 0x00u) |
+                (peer_shrouded_[i] != 0u ? 0x04u : 0x00u);
+    dst.last_known_tech = peer_last_known_tech_[i];
+    dst.last_known_factions = peer_last_known_active_factions_[i];
+    for (int axis = 0; axis < 4; axis++) {
+      dst.culture[axis] = peer_culture_[i][axis];
+    }
+  }
+  return written;
+}
+
+ArchipelagoNode::PersistedSchedule ArchipelagoNode::export_schedule() const {
+  PersistedSchedule s{};
+  s.tick_counter = tick_counter_;
+  s.tx_seq = tx_seq_;
+  s.mission_peer_cursor = static_cast<uint8_t>(mission_peer_cursor_ % MAX_PEERS);
+  s.mission_toggle = static_cast<uint8_t>(mission_toggle_ & 0xFFu);
+  return s;
+}
+
+void ArchipelagoNode::import_schedule(const PersistedSchedule& sched) {
+  tick_counter_ = sched.tick_counter;
+  tx_seq_ = sched.tx_seq != 0u ? sched.tx_seq : 1u;
+  mission_peer_cursor_ = static_cast<uint32_t>(sched.mission_peer_cursor) % MAX_PEERS;
+  mission_toggle_ = sched.mission_toggle;
+}
+
+void ArchipelagoNode::import_peers(const PersistedPeer* entries, uint8_t count) {
+  if (entries == nullptr || count == 0u) return;
+  for (uint8_t i = 0; i < count; i++) {
+    const PersistedPeer& src = entries[i];
+    if ((src.flags & 0x01u) == 0u || src.board_id == 0u) continue;
+    int32_t slot = find_peer_slot(src.board_id);
+    if (slot < 0) {
+      for (uint32_t j = 0; j < MAX_PEERS; j++) {
+        if (peer_active_[j] == 0u) {
+          slot = static_cast<int32_t>(j);
+          break;
+        }
+      }
+    }
+    if (slot < 0) break;
+    const uint32_t uslot = static_cast<uint32_t>(slot);
+    peer_active_[uslot] = 1u;
+    peer_board_id_[uslot] = src.board_id;
+    peer_world_age_hr_[uslot] = src.world_age_hr;
+    peer_portal_region_[uslot] = src.portal_region;
+    peer_remote_portal_slot_[uslot] = src.remote_portal_slot;
+    peer_catch_up_done_[uslot] = (src.flags & 0x02u) != 0u ? 1u : 0u;
+    peer_shrouded_[uslot] = (src.flags & 0x04u) != 0u ? 1u : 0u;
+    peer_last_known_tech_[uslot] = src.last_known_tech;
+    peer_last_known_active_factions_[uslot] = src.last_known_factions;
+    for (int axis = 0; axis < 4; axis++) {
+      peer_culture_[uslot][axis] = src.culture[axis];
+    }
+    if (src.portal_region < REGION_COUNT) {
+      engine_.state.regions[src.portal_region].portal_peer_idx = static_cast<uint8_t>(uslot);
     }
   }
 }
