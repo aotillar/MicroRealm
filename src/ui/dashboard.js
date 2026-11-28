@@ -1,0 +1,753 @@
+import {
+  FACTION_COUNT,
+  REGION_COUNT,
+  REGION_UNOWNED,
+  RegionBiomeFlags,
+  FactionAliveFlags,
+} from '../sim/constants.js';
+import {
+  buildIslandMesh,
+  pickRegionAt,
+  renderIslandMap,
+} from '../map/voronoi.js';
+import {
+  getFactionName,
+  getMonarchTitleAndName,
+  getRegionName,
+  getEraName,
+  getSeasonName,
+  getBiomeName,
+  getResourceName,
+  getTraitName,
+  getMacroActionName,
+  getEventTypeName,
+  getCauseTagName,
+} from '../chronicler/names.js';
+import { extractEventsFromPool } from '../chronicler/sifter.js';
+import {
+  createGazetteState,
+  compileMorningGazette,
+} from '../chronicler/gazette.js';
+import { LocalSimDriver, WebSerialDriver } from './driver.js';
+import { renderDashboardSparklines } from './sparklines.js';
+
+const TWEAKPANE_CDN =
+  'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
+
+const TUNING_PARAMS = [
+  { folder: 'Fuzzy AI', section: 'ai', key: 'softmax_temp_base', label: 'Softmax Temp', min: 15, max: 30, step: 1 },
+  { folder: 'Fuzzy AI', section: 'ai', key: 'bandit_ewma_alpha_q8', label: 'Bandit Alpha (Q8)', min: 10, max: 180, step: 1 },
+  { folder: 'Fuzzy AI', section: 'ai', key: 'action_cooldown_base', label: 'Action Cooldown', min: 1, max: 12, step: 1 },
+  { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'governing_cap_base', label: 'Governing Cap', min: 2, max: 12, step: 1 },
+  { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'hegemon_region_share_pct', label: 'Hegemon Share %', min: 20, max: 70, step: 1 },
+  { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'partition_min_regions', label: 'Partition Min Reg', min: 4, max: 20, step: 1 },
+  { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'partition_max_legitimacy', label: 'Partition Max Legit', min: 40, max: 200, step: 5 },
+  { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'war_boredom_ticks', label: 'War Boredom Ticks', min: 16, max: 160, step: 4 },
+  { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'peace_boredom_ticks', label: 'Peace Boredom Ticks', min: 20, max: 200, step: 4 },
+  { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'phoenix_min_factions', label: 'Phoenix Min Factions', min: 2, max: 8, step: 1 },
+  { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'axelrod_mutation_permille', label: 'Cultural Mutation ‰', min: 0, max: 100, step: 2 },
+];
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function getEl(id) {
+  return typeof document !== 'undefined' ? document.getElementById(id) : null;
+}
+
+async function mountTuningPanel(container, driver) {
+  if (!container) return;
+  container.innerHTML = '';
+  const cfg = driver.getBalanceConfig();
+  if (!cfg) {
+    container.innerHTML = '<div class="mono-meta">Driver does not expose runtime balance parameters.</div>';
+    return;
+  }
+
+  // Attempt dynamic CDN import of Tweakpane v4, with automatic native slider fallback
+  try {
+    const mod = await import(TWEAKPANE_CDN);
+    const Pane = mod.Pane ?? mod.default?.Pane;
+    if (!Pane) throw new Error('Tweakpane Pane export unavailable');
+
+    const pane = new Pane({ container, title: 'Runtime Balance (Cloned from balance.json)' });
+    const folders = new Map();
+
+    for (const spec of TUNING_PARAMS) {
+      let folder = folders.get(spec.folder);
+      if (!folder) {
+        folder = pane.addFolder({ title: spec.folder, expanded: true });
+        folders.set(spec.folder, folder);
+      }
+      const targetObj = cfg[spec.section];
+      const binding = folder.addBinding(targetObj, spec.key, {
+        label: spec.label,
+        min: spec.min,
+        max: spec.max,
+        step: spec.step,
+      });
+      binding.on('change', (ev) => {
+        try {
+          driver.updateBalanceParam(`${spec.section}.${spec.key}`, ev.value);
+        } catch (err) {
+          // Keep UI resilient if validation rejects an intermediate value
+          console.warn(err);
+        }
+      });
+    }
+    return { mode: 'tweakpane', pane };
+  } catch {
+    const grid = document.createElement('div');
+    grid.className = 'fallback-tuning-grid';
+
+    for (const spec of TUNING_PARAMS) {
+      const row = document.createElement('label');
+      row.className = 'slider-row';
+
+      const head = document.createElement('div');
+      head.className = 'slider-row-head';
+      const titleSpan = document.createElement('span');
+      titleSpan.textContent = spec.label;
+      const valSpan = document.createElement('span');
+      valSpan.textContent = String(cfg[spec.section][spec.key]);
+      head.append(titleSpan, valSpan);
+
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = String(spec.min);
+      input.max = String(spec.max);
+      input.step = String(spec.step);
+      input.value = String(cfg[spec.section][spec.key]);
+
+      input.addEventListener('input', () => {
+        const nextVal = Number(input.value);
+        try {
+          const applied = driver.updateBalanceParam(`${spec.section}.${spec.key}`, nextVal);
+          valSpan.textContent = String(applied);
+        } catch {
+          input.value = String(cfg[spec.section][spec.key]);
+          valSpan.textContent = String(cfg[spec.section][spec.key]);
+        }
+      });
+
+      row.append(head, input);
+      grid.appendChild(row);
+    }
+
+    const note = document.createElement('div');
+    note.className = 'mono-meta';
+    note.style.marginBottom = '8px';
+    note.textContent = 'Built-in Range Tuning Fallback active (Tweakpane CDN unavailable offline).';
+    container.append(note, grid);
+    return { mode: 'fallback' };
+  }
+}
+
+/**
+ * Initialize the browser Chronicler & Cartographer Dashboard.
+ */
+export async function initDashboard() {
+  if (typeof document === 'undefined') return null;
+
+  let localDriver;
+  try {
+    localDriver = await LocalSimDriver.create({
+      balanceUrl: new URL('../../balance.json', import.meta.url),
+      seed: 1337,
+    });
+  } catch {
+    localDriver = new LocalSimDriver({ seed: 1337 });
+  }
+
+  const serialDriver = new WebSerialDriver();
+  let activeDriver = localDriver;
+
+  let mesh = buildIslandMesh(localDriver.getStateView());
+  let gazetteState = createGazetteState();
+  let currentGazette = null;
+
+  const uiState = {
+    selectedRegionId: 0,
+    selectedFactionId: 0,
+    show24hDiff: true,
+    showLabels: false,
+    speedMultiplier: 1,
+    fastForwardBusy: false,
+  };
+
+  // Pick initial owned region/faction
+  {
+    const st = localDriver.getStateView();
+    for (let f = 0; f < FACTION_COUNT; f++) {
+      if ((st.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) !== 0) {
+        uiState.selectedFactionId = f;
+        uiState.selectedRegionId = st.getFactionCapitalRegion(f);
+        break;
+      }
+    }
+  }
+
+  // DOM References
+  const mapCanvas = getEl('island-map-canvas');
+  const mapCtx = mapCanvas ? mapCanvas.getContext('2d') : null;
+  const sparkCanvases = {
+    activeFactions: getEl('spark-factions'),
+    hegemonSharePct: getEl('spark-hegemon'),
+    eventsPerTick: getEl('spark-events'),
+  };
+
+  const btnPlayPause = getEl('btn-play-pause');
+  const speedBtns = Array.from(document.querySelectorAll('[data-speed]'));
+  const btnFastForward = getEl('btn-ff-24h');
+  const seedInput = getEl('seed-input');
+  const btnReset = getEl('btn-reset');
+  const chkDiff = getEl('chk-diff');
+  const chkLabels = getEl('chk-labels');
+  const driverSelect = getEl('driver-select');
+  const driverBanner = getEl('driver-banner');
+  const btnCompileGazette = getEl('btn-compile-gazette');
+  const factionSelect = getEl('faction-select');
+  const btnArchipelagoToggle = getEl('btn-archipelago-toggle');
+
+  function ensureValidSelectedFaction(stateView) {
+    if (!stateView) return;
+    if (
+      uiState.selectedFactionId >= 0 &&
+      uiState.selectedFactionId < FACTION_COUNT &&
+      (stateView.getFactionAliveFlags(uiState.selectedFactionId) & FactionAliveFlags.ALIVE) !== 0
+    ) {
+      return;
+    }
+    for (let f = 0; f < FACTION_COUNT; f++) {
+      if ((stateView.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) !== 0) {
+        uiState.selectedFactionId = f;
+        return;
+      }
+    }
+  }
+
+  function renderTopBar() {
+    const stateView = activeDriver.getStateView();
+    if (btnPlayPause) {
+      btnPlayPause.textContent = activeDriver.isRunning ? 'Pause' : 'Play';
+      btnPlayPause.classList.toggle('active', activeDriver.isRunning);
+    }
+    if (driverBanner) {
+      const isSerial = activeDriver === serialDriver;
+      driverBanner.textContent = activeDriver.status;
+      driverBanner.classList.toggle('visible', isSerial);
+    }
+    if (!stateView) return;
+
+    const tick = stateView.getTick();
+    const day = Math.floor(tick / 2880) + 1;
+    const eraEl = getEl('readout-era');
+    const seasonEl = getEl('readout-season');
+    const dayEl = getEl('readout-day');
+    const tickEl = getEl('readout-tick');
+
+    if (eraEl) eraEl.textContent = getEraName(stateView.getEraId());
+    if (seasonEl) seasonEl.textContent = getSeasonName(stateView.getGlobalSeason());
+    if (dayEl) dayEl.textContent = `Day ${day}`;
+    if (tickEl) tickEl.textContent = `Tick ${tick}`;
+  }
+
+  function renderMap() {
+    const stateView = activeDriver.getStateView();
+    if (!mapCtx || !mapCanvas || !stateView) return;
+
+    const mapDiff = uiState.show24hDiff ? activeDriver.get24hMapDiff() : null;
+    renderIslandMap(mapCtx, mesh, stateView, {
+      width: mapCanvas.width,
+      height: mapCanvas.height,
+      selectedRegionId: uiState.selectedRegionId,
+      selectedFactionId: uiState.selectedFactionId,
+      mapDiff,
+      showLabels: uiState.showLabels,
+    });
+
+    const diffMeta = getEl('map-diff-counter');
+    if (diffMeta) {
+      const d = mapDiff ?? activeDriver.get24hMapDiff();
+      diffMeta.textContent = `24h Flips: ${d.flippedCount}`;
+    }
+  }
+
+  function renderProvinceInspector() {
+    const stateView = activeDriver.getStateView();
+    const el = getEl('province-inspector-body');
+    const titleEl = getEl('province-title');
+    if (!el || !stateView) return;
+
+    const r = uiState.selectedRegionId;
+    if (r < 0 || r >= REGION_COUNT) {
+      if (titleEl) titleEl.textContent = 'Open Sea';
+      el.innerHTML = '<div class="mono-meta">Click any land province on the island map to inspect terrain and demography.</div>';
+      return;
+    }
+
+    const seed = stateView.getWorldSeed();
+    const rName = getRegionName(seed, r);
+    const owner = stateView.getRegionOwnerId(r);
+    const ownerName = owner < FACTION_COUNT ? getFactionName(stateView, owner) : 'Unclaimed Wilds';
+    const bf = stateView.getRegionBiomeFlags(r);
+    const biome = getBiomeName(bf & RegionBiomeFlags.BIOME_MASK);
+    const res = getResourceName(stateView.getRegionResourceType(r));
+
+    const tags = [];
+    if (bf & RegionBiomeFlags.COAST) tags.push('Coast');
+    if (bf & RegionBiomeFlags.MTN) tags.push('Mountain');
+    if (bf & RegionBiomeFlags.RIVER) tags.push('River');
+    if (bf & RegionBiomeFlags.PORTAL) tags.push('Portal');
+    if (tags.length === 0) tags.push('Interior');
+
+    if (titleEl) {
+      titleEl.textContent = `${rName} (#${r}) — ${ownerName}`;
+    }
+
+    el.innerHTML = `
+      <div class="kv-grid">
+        <div class="kv-item"><span class="kv-label">Biome / Tags</span><span class="kv-val">${escapeHtml(biome)} · ${escapeHtml(tags.join('/'))}</span></div>
+        <div class="kv-item"><span class="kv-label">Resource</span><span class="kv-val">${escapeHtml(res)}</span></div>
+        <div class="kv-item"><span class="kv-label">Population</span><span class="kv-val">${stateView.getRegionPopulation(r)}</span></div>
+        <div class="kv-item"><span class="kv-label">Prosperity</span><span class="kv-val">${stateView.getRegionProsperity(r)}</span></div>
+        <div class="kv-item"><span class="kv-label">Garrison / Fort</span><span class="kv-val">${stateView.getRegionGarrison(r)} / ${stateView.getRegionFortification(r)}</span></div>
+        <div class="kv-item"><span class="kv-label">Unrest / Sep.</span><span class="kv-val">${stateView.getRegionUnrest(r)} / ${stateView.getRegionSeparatism(r)}</span></div>
+        <div class="kv-item"><span class="kv-label">Plague Load</span><span class="kv-val">${stateView.getRegionPlagueLoad(r)}</span></div>
+        <div class="kv-item"><span class="kv-label">Depletion</span><span class="kv-val">${stateView.getRegionDepletion(r)}</span></div>
+      </div>
+    `;
+  }
+
+  function renderGazette(forceCompile = false) {
+    const stateView = activeDriver.getStateView();
+    const eventPool = activeDriver.getEventPool();
+    const container = getEl('gazette-body');
+    if (!container || !stateView || !eventPool) return;
+
+    if (!currentGazette || forceCompile) {
+      currentGazette = compileMorningGazette(stateView, eventPool, {
+        gazetteState,
+        mapDiff: activeDriver.get24hMapDiff(),
+        windowTicks: 2880,
+      });
+    }
+
+    const g = currentGazette;
+    const briefsHtml = g.regionalBriefs
+      .map(
+        (b) =>
+          `<li><strong>${escapeHtml(b.regionName)}:</strong> ${escapeHtml(b.text)}</li>`
+      )
+      .join('');
+
+    const rankingsHtml = g.powerRankings
+      .slice(0, 6)
+      .map(
+        (p) =>
+          `<li><strong>${escapeHtml(p.name)}</strong> — ${p.regions} prov, ${p.renown} renown, ${p.treasury}g${p.isHegemon ? ' <span class="era-pill hegemon">HEGEMON</span>' : ''}</li>`
+      )
+      .join('');
+
+    const relicsHtml =
+      g.relicsAndLandmarks.length > 0
+        ? g.relicsAndLandmarks
+            .slice(0, 5)
+            .map(
+              (r) =>
+                `<li><strong>${escapeHtml(r.name)}</strong> <span class="mono-meta">(${escapeHtml(r.kind)} · ${escapeHtml(r.regionName)}, Day ${r.day})</span></li>`
+            )
+            .join('')
+        : '<li class="mono-meta">No relics forged or grand monuments recorded yet.</li>';
+
+    container.innerHTML = `
+      <div class="gazette-masthead">
+        <h2>The Morning Gazette</h2>
+        <div class="gazette-dateline">Edition #${g.editionNumber} · Day ${g.dayNumber} (Tick ${g.tick}) · ${escapeHtml(g.eraName)} · ${escapeHtml(g.seasonName)}</div>
+      </div>
+      <h3 class="gazette-headline">${escapeHtml(g.headline)}</h3>
+      <div class="gazette-subhead">${escapeHtml(g.subhead)}</div>
+      <p class="gazette-lead">${escapeHtml(g.leadStory)}</p>
+      <div class="gazette-columns">
+        <div>
+          <h4 class="gazette-section-title">Regional Briefs</h4>
+          <ul class="brief-list">${briefsHtml}</ul>
+          <h4 class="gazette-section-title">24-Hour Cartographic Diff</h4>
+          <div class="diff-box">${escapeHtml(g.mapDiffSummary.summaryLine)}</div>
+        </div>
+        <div>
+          <h4 class="gazette-section-title">Continental Power Rankings</h4>
+          <ol class="ranking-list">${rankingsHtml}</ol>
+          <h4 class="gazette-section-title">Relics &amp; Landmarks</h4>
+          <ul class="relic-list">${relicsHtml}</ul>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSignedBar(label, val, maxAbs) {
+    const pct = Math.min(50, Math.round((Math.abs(val) / maxAbs) * 50));
+    const isNeg = val < 0;
+    const leftPct = isNeg ? 50 - pct : 50;
+    return `
+      <div class="bar-row">
+        <span>${escapeHtml(label)}</span>
+        <div class="bar-track">
+          <div class="bar-midline"></div>
+          <div class="bar-fill ${isNeg ? 'negative' : ''}" style="left:${leftPct}%;width:${pct}%"></div>
+        </div>
+        <span style="text-align:right">${val > 0 ? `+${val}` : val}</span>
+      </div>
+    `;
+  }
+
+  function renderFactionBrain() {
+    const stateView = activeDriver.getStateView();
+    const eventPool = activeDriver.getEventPool();
+    const container = getEl('brain-inspector-body');
+    if (!container || !stateView || !eventPool) return;
+
+    ensureValidSelectedFaction(stateView);
+
+    if (factionSelect) {
+      const aliveOpts = [];
+      for (let f = 0; f < FACTION_COUNT; f++) {
+        if ((stateView.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) !== 0) {
+          aliveOpts.push(
+            `<option value="${f}" ${f === uiState.selectedFactionId ? 'selected' : ''}>#${f} ${escapeHtml(getFactionName(stateView, f))} (${stateView.getFactionNumRegions(f)}p)</option>`
+          );
+        }
+      }
+      factionSelect.innerHTML = aliveOpts.join('');
+    }
+
+    const f = uiState.selectedFactionId;
+    if ((stateView.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) === 0) {
+      container.innerHTML = '<div class="mono-meta">No active factions selected.</div>';
+      return;
+    }
+
+    const flags = stateView.getFactionAliveFlags(f);
+    const pills = [];
+    if (flags & FactionAliveFlags.HEGEMON) pills.push('<span class="era-pill hegemon">HEGEMON</span>');
+    if (flags & FactionAliveFlags.GOLDEN_AGE) pills.push('<span class="era-pill golden">GOLDEN AGE</span>');
+    if (flags & FactionAliveFlags.HEROIC_AGE) pills.push('<span class="era-pill heroic">HEROIC AGE</span>');
+    if (flags & FactionAliveFlags.DARK_AGE) pills.push('<span class="era-pill dark">DARK AGE</span>');
+
+    const monarch = getMonarchTitleAndName(stateView, f);
+    const age = stateView.getFactionRulerAge(f);
+    const maxAge = stateView.getFactionRulerMaxAge(f);
+
+    let traitsHtml = '';
+    for (let t = 0; t < 8; t++) {
+      traitsHtml += renderSignedBar(getTraitName(t), stateView.getFactionTrait(f, t), 100);
+    }
+
+    let banditHtml = '';
+    for (let a = 0; a < 6; a++) {
+      const bias = stateView.getFactionBanditBias(f, a);
+      const cd = stateView.getFactionActionCd(f, a);
+      banditHtml += renderSignedBar(`${getMacroActionName(a).slice(0, 9)} (${cd})`, bias, 1500);
+    }
+
+    const worldSeed = stateView.getWorldSeed();
+    const recentEvents = extractEventsFromPool(eventPool, 0)
+      .filter((ev) => ev.actorA === f || ev.actorB === f)
+      .slice(-8)
+      .reverse();
+
+    const eventsHtml =
+      recentEvents.length > 0
+        ? recentEvents
+            .map(
+              (ev) => `
+              <div class="event-row">
+                <span class="mono-meta">t=${ev.tick}</span>
+                <strong>${escapeHtml(getEventTypeName(ev.eventType))}</strong>
+                <span class="cause-pill">${escapeHtml(getCauseTagName(ev.causeTag))}</span>
+                <span>${escapeHtml(getRegionName(worldSeed, ev.regionId))}</span>
+              </div>
+            `
+            )
+            .join('')
+        : '<div class="mono-meta">No recorded milestones for this realm yet.</div>';
+
+    container.innerHTML = `
+      <div class="brain-header-row">
+        <div>
+          <strong>${escapeHtml(monarch)}</strong>
+          <span class="mono-meta">(Age ${age}/${maxAge}, Gen ${stateView.getFactionDynastyGen(f)})</span>
+        </div>
+        <div>${pills.join(' ')}</div>
+      </div>
+      <div class="kv-grid">
+        <div class="kv-item"><span class="kv-label">Provinces</span><span class="kv-val">${stateView.getFactionNumRegions(f)}</span></div>
+        <div class="kv-item"><span class="kv-label">Treasury</span><span class="kv-val">${stateView.getFactionTreasury(f)}g</span></div>
+        <div class="kv-item"><span class="kv-label">Manpower</span><span class="kv-val">${stateView.getFactionManpower(f)}</span></div>
+        <div class="kv-item"><span class="kv-label">Tech / Renown</span><span class="kv-val">T${stateView.getFactionTechLevel(f)} / ${stateView.getFactionRenown(f)}</span></div>
+        <div class="kv-item"><span class="kv-label">Legitimacy</span><span class="kv-val">${stateView.getFactionLegitimacy(f)}</span></div>
+        <div class="kv-item"><span class="kv-label">Decadence</span><span class="kv-val">${stateView.getFactionDecadence(f)}</span></div>
+        <div class="kv-item"><span class="kv-label">War Exhaustion</span><span class="kv-val">${stateView.getFactionWarExhaustion(f)}</span></div>
+        <div class="kv-item"><span class="kv-label">Era Score</span><span class="kv-val">${stateView.getFactionEraScore(f)}</span></div>
+      </div>
+      <div class="bars-split">
+        <div>
+          <h4 class="gazette-section-title">Personality Traits (-100..+100)</h4>
+          ${traitsHtml}
+        </div>
+        <div>
+          <h4 class="gazette-section-title">Bandit EWMA Bias (Action CD)</h4>
+          ${banditHtml}
+        </div>
+      </div>
+      <h4 class="gazette-section-title" style="margin-top:10px">Recent Milestones &amp; CauseTags</h4>
+      <div class="events-feed">${eventsHtml}</div>
+    `;
+  }
+
+  function formatHexBoardId(id) {
+    return `0x${((id >>> 0).toString(16).toUpperCase()).padStart(8, '0')}`;
+  }
+
+  function renderArchipelagoPanel() {
+    const boardLabel = getEl('archipelago-board-id');
+    const body = getEl('archipelago-body');
+    const status = activeDriver.getArchipelagoStatus();
+
+    if (boardLabel) {
+      boardLabel.textContent = `Board ${formatHexBoardId(status.boardId)}`;
+    }
+    if (btnArchipelagoToggle) {
+      btnArchipelagoToggle.disabled = activeDriver !== localDriver;
+      btnArchipelagoToggle.textContent = status.enabled
+        ? 'Disconnect Archipelago'
+        : 'Connect BroadcastChannel';
+      btnArchipelagoToggle.classList.toggle('active', status.enabled);
+    }
+    if (!body) return;
+
+    if (!status.enabled) {
+      body.innerHTML =
+        '<div class="mono-meta">Disconnected. Click "Connect BroadcastChannel" and open a second tab to link island boards via VirtualEspNow (250 B cap, 3% loss, 50–300 ms jitter).</div>';
+      return;
+    }
+
+    const link = status.linkStats ?? { txSent: 0, rxDelivered: 0, txDropped: 0, crcErrors: 0 };
+    const sim = status.simStats ?? { catchUpTicksApplied: 0 };
+
+    const peersHtml =
+      status.peers.length > 0
+        ? `
+          <table class="peer-table">
+            <thead>
+              <tr>
+                <th>Peer Board</th>
+                <th>World Age</th>
+                <th>Status</th>
+                <th>Missed Beacons</th>
+                <th>Catch-Up</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${status.peers
+                .map(
+                  (p) => `
+                <tr>
+                  <td>${formatHexBoardId(p.boardId)}</td>
+                  <td>${p.worldAgeHr} hr</td>
+                  <td><span class="peer-pill ${p.shrouded ? 'storm' : 'paired'}">${p.shrouded ? 'Shrouded in Storm' : 'Paired'}</span></td>
+                  <td>${p.missedBeacons}</td>
+                  <td>${p.catchUpDone ? `${sim.catchUpTicksApplied}t` : 'Synced'}</td>
+                </tr>
+              `
+                )
+                .join('')}
+            </tbody>
+          </table>
+        `
+        : '<div class="mono-meta">Listening for peer BEACON frames on espciv-archipelago-v1…</div>';
+
+    body.innerHTML = `
+      <div class="link-telemetry-row">
+        <div class="kv-item"><span class="kv-label">TX</span><span class="kv-val">${link.txSent}</span></div>
+        <div class="kv-item"><span class="kv-label">RX</span><span class="kv-val">${link.rxDelivered}</span></div>
+        <div class="kv-item"><span class="kv-label">Drops</span><span class="kv-val">${link.txDropped}</span></div>
+        <div class="kv-item"><span class="kv-label">CRC Err</span><span class="kv-val">${link.crcErrors}</span></div>
+      </div>
+      ${peersHtml}
+    `;
+  }
+
+  function renderAll(forceGazette = false) {
+    renderTopBar();
+    renderMap();
+    renderDashboardSparklines(sparkCanvases, activeDriver.getTelemetryHistory());
+    renderProvinceInspector();
+    renderFactionBrain();
+    renderArchipelagoPanel();
+    renderGazette(forceGazette);
+  }
+
+  localDriver.subscribe((_, reason) => {
+    if (reason === 'reset') {
+      mesh = buildIslandMesh(localDriver.getStateView());
+      gazetteState = createGazetteState();
+      currentGazette = null;
+      renderAll(true);
+    } else if (reason === 'fastForward') {
+      renderAll(true);
+    } else if (reason === 'archipelago' || reason === 'archipelago_rx') {
+      renderArchipelagoPanel();
+    } else {
+      renderTopBar();
+      renderMap();
+      renderDashboardSparklines(sparkCanvases, activeDriver.getTelemetryHistory());
+      renderProvinceInspector();
+      renderFactionBrain();
+      renderArchipelagoPanel();
+      if (!currentGazette) renderGazette(true);
+    }
+  });
+
+  // Wire Interactive Controls
+  if (btnPlayPause) {
+    btnPlayPause.addEventListener('click', () => {
+      if (activeDriver !== localDriver) return;
+      if (localDriver.isRunning) localDriver.pause();
+      else localDriver.start();
+    });
+  }
+
+  for (const btn of speedBtns) {
+    btn.addEventListener('click', () => {
+      const mult = Number(btn.dataset.speed) || 1;
+      uiState.speedMultiplier = mult;
+      for (const b of speedBtns) {
+        b.classList.toggle('active', b === btn);
+      }
+      localDriver.setTicksPerSec(mult * 4);
+    });
+  }
+
+  if (btnFastForward) {
+    btnFastForward.addEventListener('click', async () => {
+      if (activeDriver !== localDriver || uiState.fastForwardBusy) return;
+      uiState.fastForwardBusy = true;
+      btnFastForward.disabled = true;
+      btnFastForward.textContent = 'Advancing...';
+      try {
+        await localDriver.fastForward24h({ chunked: true, chunkSize: 180 });
+      } finally {
+        uiState.fastForwardBusy = false;
+        btnFastForward.disabled = false;
+        btnFastForward.textContent = '+24h';
+      }
+    });
+  }
+
+  if (btnReset && seedInput) {
+    btnReset.addEventListener('click', () => {
+      const nextSeed = (parseInt(seedInput.value, 10) >>> 0) || 1337;
+      seedInput.value = String(nextSeed);
+      localDriver.reset(nextSeed);
+    });
+  }
+
+  if (chkDiff) {
+    chkDiff.addEventListener('change', () => {
+      uiState.show24hDiff = chkDiff.checked;
+      renderMap();
+    });
+  }
+
+  if (chkLabels) {
+    chkLabels.addEventListener('change', () => {
+      uiState.showLabels = chkLabels.checked;
+      renderMap();
+    });
+  }
+
+  if (driverSelect) {
+    driverSelect.addEventListener('change', () => {
+      if (driverSelect.value === 'serial') {
+        localDriver.pause();
+        activeDriver = serialDriver;
+      } else {
+        activeDriver = localDriver;
+      }
+      renderTopBar();
+      renderArchipelagoPanel();
+    });
+  }
+
+  if (btnArchipelagoToggle) {
+    btnArchipelagoToggle.addEventListener('click', () => {
+      if (activeDriver !== localDriver) return;
+      const st = localDriver.getArchipelagoStatus();
+      if (st.enabled) {
+        localDriver.disableArchipelago();
+      } else {
+        localDriver.enableArchipelago();
+      }
+      renderArchipelagoPanel();
+    });
+  }
+
+  if (btnCompileGazette) {
+    btnCompileGazette.addEventListener('click', () => {
+      renderGazette(true);
+    });
+  }
+
+  if (factionSelect) {
+    factionSelect.addEventListener('change', () => {
+      uiState.selectedFactionId = parseInt(factionSelect.value, 10) || 0;
+      renderMap();
+      renderFactionBrain();
+    });
+  }
+
+  if (mapCanvas) {
+    mapCanvas.addEventListener('click', (ev) => {
+      const rect = mapCanvas.getBoundingClientRect();
+      const mapX = ((ev.clientX - rect.left) / rect.width) * 1000;
+      const mapY = ((ev.clientY - rect.top) / rect.height) * 1000;
+      const r = pickRegionAt(mesh, mapX, mapY);
+      uiState.selectedRegionId = r;
+      if (r >= 0) {
+        const owner = activeDriver.getStateView().getRegionOwnerId(r);
+        if (owner < FACTION_COUNT && owner !== REGION_UNOWNED) {
+          uiState.selectedFactionId = owner;
+        }
+      }
+      renderMap();
+      renderProvinceInspector();
+      renderFactionBrain();
+    });
+  }
+
+  await mountTuningPanel(getEl('tuning-container'), localDriver);
+  renderAll(true);
+
+  return {
+    localDriver,
+    serialDriver,
+    getMesh: () => mesh,
+    getGazette: () => currentGazette,
+  };
+}
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      initDashboard();
+    });
+  } else {
+    initDashboard();
+  }
+}

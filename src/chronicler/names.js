@@ -1,0 +1,455 @@
+import {
+  FACTION_COUNT,
+  FACTION_NONE,
+  REGION_COUNT,
+  REGION_WORLDWIDE,
+  WorldEra,
+  GlobalSeason,
+  CauseTag,
+  EventType,
+  BiomeType,
+  ResourceType,
+  TraitIndex,
+  MacroAction,
+  FactionAliveFlags,
+} from '../sim/constants.js';
+
+const FNV_OFFSET = 2166136261 >>> 0;
+const FNV_PRIME = 16777619 >>> 0;
+
+/**
+ * Deterministic 32-bit SplitMix/Murmur-style integer hash.
+ * Zero floating-point or Math.random() calls.
+ * @param {number} x
+ * @returns {number} Unsigned 32-bit integer
+ */
+export function hashU32(x) {
+  let h = (x >>> 0) ^ 0x9E3779B9;
+  h = Math.imul(h ^ (h >>> 16), 0x85EBCA6B) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xC2B2AE35) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/**
+ * Combine two 32-bit integer values using FNV-1a mixing.
+ * @param {number} h
+ * @param {number} x
+ * @returns {number} Unsigned 32-bit integer
+ */
+export function hashCombine(h, x) {
+  let acc = (h >>> 0) || FNV_OFFSET;
+  const v = x >>> 0;
+  acc = Math.imul(acc ^ (v & 0xFF), FNV_PRIME) >>> 0;
+  acc = Math.imul(acc ^ ((v >>> 8) & 0xFF), FNV_PRIME) >>> 0;
+  acc = Math.imul(acc ^ ((v >>> 16) & 0xFF), FNV_PRIME) >>> 0;
+  acc = Math.imul(acc ^ ((v >>> 24) & 0xFF), FNV_PRIME) >>> 0;
+  return hashU32(acc);
+}
+
+/**
+ * Deterministic 32-bit FNV-1a hash of a string.
+ * @param {string} str
+ * @returns {number}
+ */
+export function hashString(str) {
+  let h = FNV_OFFSET;
+  for (let i = 0; i < str.length; i++) {
+    h = Math.imul(h ^ (str.charCodeAt(i) & 0xFF), FNV_PRIME) >>> 0;
+  }
+  return hashU32(h);
+}
+
+/**
+ * Deterministic pure-integer PRNG factory (Mulberry32).
+ * @param {number} seed
+ */
+export function createDeterministicRng(seed) {
+  let a = hashU32(seed) || 1;
+  return {
+    nextU32() {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a) >>> 0;
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return (t ^ (t >>> 14)) >>> 0;
+    },
+    nextBounded(bound) {
+      if (bound <= 1) return 0;
+      return (this.nextU32() % bound) >>> 0;
+    },
+    pick(arr) {
+      if (!arr || arr.length === 0) return '';
+      return arr[this.nextBounded(arr.length)];
+    },
+  };
+}
+
+// --- Canonical Label Maps ---
+export const WORLD_ERA_NAMES = Object.freeze({
+  [WorldEra.AGE_OF_LEGENDS]: 'Age of Legends',
+  [WorldEra.GOLDEN_AGE]: 'Golden Age',
+  [WorldEra.AGE_OF_ASH]: 'Age of Ash',
+  [WorldEra.TWILIGHT]: 'Age of Twilight',
+});
+
+export const GLOBAL_SEASON_NAMES = Object.freeze({
+  [GlobalSeason.PLENTY]: 'Season of Plenty',
+  [GlobalSeason.SUN_DROUGHT]: 'Sun & Drought',
+  [GlobalSeason.ASH_PLAGUE]: 'Ash & Plague',
+  [GlobalSeason.ICE]: 'Deep Ice',
+  [GlobalSeason.ZEAL]: 'Season of Zeal',
+});
+
+export const CAUSE_TAG_NAMES = Object.freeze({
+  [CauseTag.NONE]: 'Fate',
+  [CauseTag.GRUDGE]: 'Blood Grudge',
+  [CauseTag.BORDER_FEAR]: 'Border Fear',
+  [CauseTag.GOLD_GREED]: 'Gold Greed',
+  [CauseTag.ZEAL_HERESY]: 'Zeal & Heresy',
+  [CauseTag.HEGEMON_THREAT]: 'Hegemon Threat',
+  [CauseTag.DECADENCE_ROT]: 'Decadence Rot',
+  [CauseTag.FAMINE_DESPERATION]: 'Famine Desperation',
+  [CauseTag.RECENT_WIN_BIAS]: 'Hubris of Victory',
+  [CauseTag.PEACE_BOREDOM]: 'Restless Peace',
+  [CauseTag.WAR_EXHAUSTION]: 'War Exhaustion',
+  [CauseTag.SUCCESSION_CRISIS]: 'Succession Crisis',
+  [CauseTag.FOREIGN_CONTACT]: 'Foreign Contact',
+});
+
+export const CAUSE_TAG_PROSE = Object.freeze({
+  [CauseTag.NONE]: 'the shifting tides of fortune',
+  [CauseTag.GRUDGE]: 'a long-nurtured blood grudge',
+  [CauseTag.BORDER_FEAR]: 'encroaching frontier garrisons and border fear',
+  [CauseTag.GOLD_GREED]: 'coveted bullion, tolls, and mercantile greed',
+  [CauseTag.ZEAL_HERESY]: 'militant piety and doctrinal heresy',
+  [CauseTag.HEGEMON_THREAT]: 'alarm over an overmighty continental hegemon',
+  [CauseTag.DECADENCE_ROT]: 'courtly decadence and administrative rot',
+  [CauseTag.FAMINE_DESPERATION]: 'empty granaries and desperate scarcity',
+  [CauseTag.RECENT_WIN_BIAS]: 'emboldened marshals riding recent victories',
+  [CauseTag.PEACE_BOREDOM]: 'restless commanders chafing under prolonged peace',
+  [CauseTag.WAR_EXHAUSTION]: 'depleted levies and war-weary coffers',
+  [CauseTag.SUCCESSION_CRISIS]: 'a fractured claim upon the throne',
+  [CauseTag.FOREIGN_CONTACT]: 'foreign sails and distant coastal rumors',
+});
+
+export const EVENT_TYPE_NAMES = Object.freeze({
+  [EventType.WAR_DECLARED]: 'War Declared',
+  [EventType.PEACE_SIGNED]: 'Peace Signed',
+  [EventType.DECISIVE_BATTLE]: 'Decisive Battle',
+  [EventType.PROVINCE_CAPTURED]: 'Province Captured',
+  [EventType.CAPITAL_SACKED]: 'Capital Sacked',
+  [EventType.REBELLION_ERUPTED]: 'Rebellion Erupted',
+  [EventType.CONFEDERATE_PARTITION]: 'Confederate Partition',
+  [EventType.RELIGIOUS_SCHISM]: 'Religious Schism',
+  [EventType.MONARCH_CORONATION]: 'Monarch Coronation',
+  [EventType.MONARCH_DEATH]: 'Monarch Death',
+  [EventType.DYNASTY_EXTINCT]: 'Dynasty Extinct',
+  [EventType.PLAGUE_OUTBREAK]: 'Plague Outbreak',
+  [EventType.RESOURCE_BOOM]: 'Resource Boom',
+  [EventType.RESOURCE_BUST]: 'Resource Bust',
+  [EventType.ERA_SHIFT]: 'Era Shift',
+  [EventType.SEASON_SHIFT]: 'Season Shift',
+  [EventType.HEGEMON_COALITION]: 'Hegemon Coalition',
+  [EventType.PHOENIX_TRIBE_BORN]: 'Phoenix Tribe Born',
+  [EventType.RELIC_FORGED]: 'Relic Forged',
+  [EventType.FOREIGN_FIRST_CONTACT]: 'First Contact',
+  [EventType.FOREIGN_EXPEDITION]: 'Foreign Expedition',
+  [EventType.TECH_REVERSE_ENGINEERED]: 'Tech Reverse-Engineered',
+  [EventType.SEA_LANE_STORM]: 'Sea-Lane Storm',
+});
+
+export const BIOME_TYPE_NAMES = Object.freeze({
+  [BiomeType.PLAINS]: 'Plains',
+  [BiomeType.FOREST]: 'Forest',
+  [BiomeType.HILLS]: 'Hills',
+  [BiomeType.DESERT]: 'Desert',
+  [BiomeType.TUNDRA]: 'Tundra',
+  [BiomeType.SWAMP]: 'Swamp',
+  [BiomeType.HIGHLANDS]: 'Highlands',
+});
+
+export const RESOURCE_TYPE_NAMES = Object.freeze({
+  [ResourceType.GRAIN]: 'Grain',
+  [ResourceType.IRON]: 'Iron',
+  [ResourceType.GOLD]: 'Gold',
+  [ResourceType.TIMBER]: 'Timber',
+  [ResourceType.SPICE]: 'Spice',
+  [ResourceType.FISH]: 'Fish',
+  [ResourceType.STONE]: 'Stone',
+});
+
+export const TRAIT_NAMES = Object.freeze({
+  [TraitIndex.BOLDNESS]: 'Boldness',
+  [TraitIndex.GREED]: 'Greed',
+  [TraitIndex.HONOR]: 'Honor',
+  [TraitIndex.ZEAL]: 'Zeal',
+  [TraitIndex.PARANOIA]: 'Paranoia',
+  [TraitIndex.CURIOSITY]: 'Curiosity',
+  [TraitIndex.RATIONALITY]: 'Rationality',
+  [TraitIndex.MERCY]: 'Mercy',
+});
+
+export const MACRO_ACTION_NAMES = Object.freeze({
+  [MacroAction.WAR_RAID]: 'War & Raid',
+  [MacroAction.FORTIFY_ISOLATE]: 'Fortify',
+  [MacroAction.TRADE_DIPLO]: 'Trade & Diplo',
+  [MacroAction.EXPAND_SETTLE]: 'Expand & Settle',
+  [MacroAction.SUBVERT_SPY]: 'Subvert & Spy',
+  [MacroAction.FESTIVAL_REFORM]: 'Festival & Reform',
+});
+
+export function getEraName(eraId) {
+  return WORLD_ERA_NAMES[eraId] ?? `Era ${eraId | 0}`;
+}
+
+export function getSeasonName(seasonId) {
+  return GLOBAL_SEASON_NAMES[seasonId] ?? `Season ${seasonId | 0}`;
+}
+
+export function getCauseTagName(causeTag) {
+  return CAUSE_TAG_NAMES[causeTag] ?? 'Fate';
+}
+
+export function getCauseTagProse(causeTag) {
+  return CAUSE_TAG_PROSE[causeTag] ?? 'the shifting tides of fortune';
+}
+
+export function getEventTypeName(eventType) {
+  return EVENT_TYPE_NAMES[eventType] ?? `Milestone #${eventType | 0}`;
+}
+
+export function getBiomeName(biomeId) {
+  return BIOME_TYPE_NAMES[biomeId] ?? 'Wilds';
+}
+
+export function getResourceName(resId) {
+  return RESOURCE_TYPE_NAMES[resId] ?? 'Timber';
+}
+
+export function getTraitName(traitIdx) {
+  return TRAIT_NAMES[traitIdx] ?? `Trait ${traitIdx | 0}`;
+}
+
+export function getMacroActionName(actionIdx) {
+  return MACRO_ACTION_NAMES[actionIdx] ?? `Action ${actionIdx | 0}`;
+}
+
+// --- Lexicons for Deterministic Procedural Naming ---
+const FACTION_PREFIXES = [
+  'Val', 'Kael', 'Aure', 'Vorn', 'Sol', 'Thal', 'Mor', 'Ost',
+  'Drav', 'Cael', 'Bryn', 'Zan', 'Eld', 'Khor', 'Myr', 'Syr',
+  'Hal', 'Nor', 'Riven', 'Oakh', 'Ash', 'Gild', 'Iron', 'Storm',
+];
+
+const FACTION_CORES = [
+  'en', 'or', 'ar', 'ia', 'un', 'is', 'ak', 'el',
+  'os', 'an', 'ul', 'eth', 'ir', 'on', 'as', 'em',
+];
+
+const FACTION_SUFFIXES = [
+  'mere', 'gard', 'ia', 'reach', 'mark', 'heim', 'crest', 'vale',
+  'hold', 'land', 'mont', 'ford', 'shore', 'spire', 'fall', 'wick',
+];
+
+const POLITY_TITLES_BY_IDEOLOGY = [
+  ['Crown of', 'Kingdom of', 'Throne of'],
+  ['League of', 'Free Ports of', 'Guild of'],
+  ['Order of', 'Sanctum of', 'Covenant of'],
+  ['Wardenate of', 'March of', 'Bastion of'],
+  ['Principality of', 'Grand Duchy of', 'Dominion of'],
+  ['Republic of', 'Concord of', 'Assembly of'],
+  ['Khanate of', 'Clans of', 'Host of'],
+  ['Empire of', 'Sovereignty of', 'Imperium of'],
+];
+
+const DYNASTY_ROOTS = [
+  'Vaelor', 'Korvath', 'Ashmere', 'Solari', 'Draken', 'Theron', 'Mirell', 'Oster',
+  'Caelum', 'Vorne', 'Brynjar', 'Kaldor', 'Sylvar', 'Haldane', 'Alden', 'Riven',
+  'Zander', 'Tormund', 'Vesper', 'Orlov', 'Morvain', 'Lothar', 'Kestrel', 'Dorn',
+];
+
+const DYNASTY_TAILS = ['ian', 'id', 'os', 'en', 'ar', 'wyn', 'hardt', 'mont'];
+
+const MONARCH_GIVEN_NAMES = [
+  'Alaric', 'Mirella', 'Theron', 'Cassia', 'Voren', 'Seraphina', 'Kaelen', 'Isolde',
+  'Dorian', 'Aurelia', 'Malakor', 'Freya', 'Beric', 'Valeria', 'Oswin', 'Lyra',
+  'Cyrus', 'Astrid', 'Tiber', 'Elara', 'Garrick', 'Helena', 'Soren', 'Nadia',
+  'Leander', 'Rowena', 'Torin', 'Sabine', 'Ulric', 'Beatrix', 'Caelum', 'Yara',
+];
+
+const MONARCH_TITLES_BY_IDEOLOGY = [
+  ['King', 'Queen'],
+  ['Syndic', 'Grand Factor'],
+  ['Hierophant', 'Arch-Prelate'],
+  ['Lord Warden', 'Lady Marshal'],
+  ['Archduke', 'Archduchess'],
+  ['Consul', 'Praetor'],
+  ['Khagan', 'Warlord'],
+  ['Imperator', 'Empress'],
+];
+
+const ROMAN_NUMERALS = [
+  '', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X',
+  'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI',
+];
+
+const REGION_ONSETS = [
+  'Red', 'Oak', 'Mist', 'Grey', 'Gold', 'Black', 'White', 'Salt',
+  'Sun', 'Frost', 'Crow', 'Wolf', 'Moss', 'Stone', 'Wind', 'Amber',
+  'Silt', 'High', 'Deep', 'Fern', 'Gale', 'Dawn', 'Dusk', 'Silver',
+];
+
+const REGION_TOPO = [
+  'ford', 'reach', 'hold', 'hollow', 'watch', 'haven', 'barrow', 'mere',
+  'wood', 'crag', 'vale', 'moor', 'cliff', 'bend', 'crossing', 'stead',
+  'gate', 'fen', 'ridge', 'mouth', 'crest', 'field', 'cairn', 'port',
+];
+
+const RELIC_ADJECTIVES = [
+  'Ashen', 'Gilded', 'Obsidian', 'Sunken', 'Star-Forged', 'Weeping',
+  'Verdant', 'Ironbound', 'Radiant', 'Crimson', 'Ivory', 'Tempest',
+];
+
+const RELIC_NOUNS = [
+  'Astrolabe', 'Crown', 'Ledger', 'Scepter', 'Chalice', 'Compass',
+  'Banner', 'Lantern', 'Signet', 'Chronicle', 'Aegis', 'Bell',
+];
+
+const RELIC_EPITHETS = [
+  'of Dawn', 'of the First Tide', 'of Concord', 'of Reckoning',
+  'of the Seven Coasts', 'of Winter\'s End', 'of Sovereignty', 'of Ash',
+];
+
+const LANDMARK_TYPES = [
+  'Citadel', 'Causeway', 'Lighthouse', 'Monolith', 'Observatory',
+  'Viaduct', 'Sanctuary', 'Granary', 'Watchtower', 'Amphitheater',
+];
+
+const LANDMARK_MODIFIERS = [
+  'Broken', 'Silver', 'High', 'Old', 'Eastern', 'Sunken',
+  'Iron', 'Red', 'Starlit', 'Sovereign',
+];
+
+function romanNumeral(n) {
+  const idx = Math.max(1, Math.min(ROMAN_NUMERALS.length - 1, n | 0));
+  return ROMAN_NUMERALS[idx] || String(idx);
+}
+
+/**
+ * Deterministically generate a dynasty name from name_seed.
+ * @param {number} nameSeed
+ * @returns {string}
+ */
+export function getDynastyName(nameSeed) {
+  const h = hashU32(nameSeed);
+  const root = DYNASTY_ROOTS[h % DYNASTY_ROOTS.length];
+  const tail = DYNASTY_TAILS[(h >>> 8) % DYNASTY_TAILS.length];
+  const useTail = (h >>> 16) % 3 === 0;
+  return `House ${useTail ? root.slice(0, 4) + tail : root}`;
+}
+
+/**
+ * Deterministically generate a faction's full realm name.
+ * @param {import('../sim/state.js').WorldStateView} stateView
+ * @param {number} factionId
+ * @returns {string}
+ */
+export function getFactionName(stateView, factionId) {
+  if (factionId === FACTION_NONE || factionId === 0xFF) {
+    return 'the Unclaimed Wilds';
+  }
+  if (factionId >= 0xF0 && factionId <= 0xFE) {
+    return `Overseas Armada #${(factionId - 0xF0 + 1) | 0}`;
+  }
+  if (!stateView || factionId < 0 || factionId >= FACTION_COUNT) {
+    return `Realm ${factionId | 0}`;
+  }
+
+  const seed = stateView.getFactionNameSeed(factionId);
+  const ideology = stateView.getFactionIdeology(factionId) % POLITY_TITLES_BY_IDEOLOGY.length;
+  const h = hashCombine(seed, factionId + 17);
+
+  const pre = FACTION_PREFIXES[h % FACTION_PREFIXES.length];
+  const core = FACTION_CORES[(h >>> 6) % FACTION_CORES.length];
+  const suf = FACTION_SUFFIXES[(h >>> 12) % FACTION_SUFFIXES.length];
+  const root = `${pre}${core}${suf}`;
+  const titled = root.charAt(0).toUpperCase() + root.slice(1).toLowerCase();
+
+  const titles = POLITY_TITLES_BY_IDEOLOGY[ideology];
+  const title = titles[(h >>> 18) % titles.length];
+
+  const aliveFlags = stateView.getFactionAliveFlags(factionId);
+  if ((aliveFlags & FactionAliveFlags.HEGEMON) !== 0 && ideology !== 7) {
+    return `Hegemony of ${titled}`;
+  }
+  return `${title} ${titled}`;
+}
+
+/**
+ * Deterministically generate the current monarch's title and name.
+ * @param {import('../sim/state.js').WorldStateView} stateView
+ * @param {number} factionId
+ * @returns {string}
+ */
+export function getMonarchTitleAndName(stateView, factionId) {
+  if (!stateView || factionId < 0 || factionId >= FACTION_COUNT) {
+    return 'Unknown Sovereign';
+  }
+  const rulerSeed = stateView.getFactionRulerNameSeed(factionId);
+  const nameSeed = stateView.getFactionNameSeed(factionId);
+  const ideology = stateView.getFactionIdeology(factionId) % MONARCH_TITLES_BY_IDEOLOGY.length;
+  const gen = Math.max(1, stateView.getFactionDynastyGen(factionId));
+
+  const h = hashCombine(rulerSeed, factionId * 31 + gen);
+  const titles = MONARCH_TITLES_BY_IDEOLOGY[ideology];
+  const title = titles[h & 1];
+  const given = MONARCH_GIVEN_NAMES[(h >>> 4) % MONARCH_GIVEN_NAMES.length];
+  const dynasty = getDynastyName(nameSeed);
+  return `${title} ${given} ${romanNumeral(gen)} of ${dynasty}`;
+}
+
+/**
+ * Deterministically generate a unique province name from worldSeed + regionId.
+ * @param {number} worldSeed
+ * @param {number} regionId
+ * @returns {string}
+ */
+export function getRegionName(worldSeed, regionId) {
+  if (regionId === REGION_WORLDWIDE || regionId === 0xFF) {
+    return 'the Known World';
+  }
+  if (regionId < 0 || regionId >= REGION_COUNT) {
+    return `Frontier ${regionId | 0}`;
+  }
+  const h = hashCombine(worldSeed, regionId * 131 + 7);
+  const onset = REGION_ONSETS[(h + regionId) % REGION_ONSETS.length];
+  const topo = REGION_TOPO[((h >>> 7) + regionId * 3) % REGION_TOPO.length];
+  return `${onset}${topo}`;
+}
+
+/**
+ * Deterministically generate a relic name from a seed.
+ * @param {number} seed
+ * @returns {string}
+ */
+export function getRelicName(seed) {
+  const h = hashU32(seed);
+  const adj = RELIC_ADJECTIVES[h % RELIC_ADJECTIVES.length];
+  const noun = RELIC_NOUNS[(h >>> 8) % RELIC_NOUNS.length];
+  const epi = RELIC_EPITHETS[(h >>> 16) % RELIC_EPITHETS.length];
+  return `The ${adj} ${noun} ${epi}`;
+}
+
+/**
+ * Deterministically generate a named landmark anchored to a province.
+ * @param {number} worldSeed
+ * @param {number} regionId
+ * @param {number} seed
+ * @returns {string}
+ */
+export function getLandmarkName(worldSeed, regionId, seed) {
+  const h = hashCombine(hashCombine(worldSeed, regionId), seed);
+  const mod = LANDMARK_MODIFIERS[h % LANDMARK_MODIFIERS.length];
+  const type = LANDMARK_TYPES[(h >>> 8) % LANDMARK_TYPES.length];
+  const regionName = getRegionName(worldSeed, regionId);
+  return `The ${mod} ${type} of ${regionName}`;
+}

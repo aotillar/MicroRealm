@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tiny Civilizations — Chronicler &amp; Cartographer</title>
+  <link rel="stylesheet" href="./src/ui/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Tiny Civilizations</h1>
+      <span class="subtitle">Cartographer &amp; Morning Gazette</span>
+    </div>
+
+    <div class="controls-group">
+      <button id="btn-play-pause" class="btn" type="button">Play</button>
+      <button class="btn active" data-speed="1" type="button">1x</button>
+      <button class="btn" data-speed="10" type="button">10x</button>
+      <button class="btn" data-speed="60" type="button">60x</button>
+      <button id="btn-ff-24h" class="btn" type="button" title="Fast-forward 2,880 ticks (+24h)">+24h</button>
+
+      <label class="mono-meta" style="color:#d6c5a3" for="seed-input">Seed</label>
+      <input id="seed-input" class="seed-input" type="number" value="1337" min="1" />
+      <button id="btn-reset" class="btn" type="button">Reset</button>
+
+      <label class="toggle-pill">
+        <input id="chk-diff" type="checkbox" checked />
+        <span>24h Diff</span>
+      </label>
+      <label class="toggle-pill">
+        <input id="chk-labels" type="checkbox" />
+        <span>Labels</span>
+      </label>
+
+      <select id="driver-select" class="driver-select" aria-label="Simulation Driver">
+        <option value="local">LocalSimDriver</option>
+        <option value="serial">WebSerialDriver (Phase 4)</option>
+      </select>
+    </div>
+
+    <div class="world-readout">
+      <span id="readout-era" class="badge">Age of Legends</span>
+      <span id="readout-season" class="badge">Season of Plenty</span>
+      <span id="readout-day" class="badge">Day 1</span>
+      <span id="readout-tick" class="badge">Tick 0</span>
+    </div>
+  </header>
+
+  <div id="driver-banner" class="driver-banner" role="status"></div>
+
+  <main class="workspace">
+    <!-- Left / Center Column: Centroid-Dual Map + Sparklines + Province Inspector -->
+    <section class="col-left">
+      <div class="map-frame">
+        <div class="map-canvas-wrap">
+          <canvas id="island-map-canvas" width="800" height="800"></canvas>
+        </div>
+        <div class="map-legend">
+          <div class="legend-items">
+            <span>★ Capital</span>
+            <span>▲ Mountain</span>
+            <span>◎ Sea Portal</span>
+            <span>≈ River</span>
+            <span>Δ 24h Territory Flip</span>
+          </div>
+          <span id="map-diff-counter">24h Flips: 0</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Soak &amp; Homeostasis Telemetry</h2>
+          <span class="mono-meta">Shaded = Target Health Band</span>
+        </div>
+        <div class="sparklines-grid">
+          <canvas id="spark-factions" class="sparkline-canvas" width="240" height="76"></canvas>
+          <canvas id="spark-hegemon" class="sparkline-canvas" width="240" height="76"></canvas>
+          <canvas id="spark-events" class="sparkline-canvas" width="240" height="76"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 id="province-title">Province Inspector</h2>
+          <span class="mono-meta">Click any province on map</span>
+        </div>
+        <div id="province-inspector-body"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Archipelago Sea Lanes</h2>
+            <span id="archipelago-board-id" class="mono-meta">Board 0x00000000</span>
+          </div>
+          <button id="btn-archipelago-toggle" class="btn btn-parchment" type="button">Connect BroadcastChannel</button>
+        </div>
+        <div id="archipelago-body"></div>
+      </div>
+    </section>
+
+    <!-- Right Column: Morning Gazette + Faction Brain + Live Tuning -->
+    <section class="col-right">
+      <article class="card gazette-card">
+        <div class="card-header" style="border-bottom:none;margin-bottom:4px;padding-bottom:0">
+          <span class="mono-meta">Statistical Sifter &amp; Tracery Broadsheet</span>
+          <button id="btn-compile-gazette" class="btn btn-parchment" type="button">Compile Edition</button>
+        </div>
+        <div id="gazette-body"></div>
+      </article>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>Faction Brain Inspector</h2>
+          <select id="faction-select" class="faction-select" aria-label="Inspect Faction"></select>
+        </div>
+        <div id="brain-inspector-body"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>Live Balance Tuning</h2>
+          <span class="mono-meta">Runtime Clone (balance.json immutable)</span>
+        </div>
+        <div id="tuning-container"></div>
+      </section>
+    </section>
+  </main>
+
+  <script type="module" src="./src/ui/dashboard.js"></script>
+</body>
+</html>

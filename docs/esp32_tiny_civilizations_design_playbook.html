@@ -1,0 +1,1566 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tiny Civilizations on ESP32 — Interactive Builder's Playbook</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            parchment: '#FAF7F2',
+            sand: '#F2ECE1',
+            sandDark: '#E4DAC6',
+            ink: '#1E242B',
+            inkMuted: '#4B5563',
+            copper: '#B45309',
+            copperLight: '#FEF3C7',
+            tealPatina: '#0F766E',
+            tealLight: '#CCFBF1',
+            crimson: '#991B1B',
+            sage: '#3F6212'
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #FAF7F2;
+      color: #1E242B;
+      overflow-x: hidden;
+    }
+    .chart-container {
+      position: relative;
+      width: 100%;
+      max-width: 640px;
+      margin-left: auto;
+      margin-right: auto;
+      height: 290px;
+      max-height: 360px;
+    }
+    @media (min-width: 768px) {
+      .chart-container {
+        height: 320px;
+      }
+    }
+    .sim-canvas-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 680px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    .nav-pill.active {
+      background-color: #B45309;
+      color: #FFFFFF;
+      border-color: #B45309;
+    }
+    .tab-btn.active {
+      background-color: #1E242B;
+      color: #FAF7F2;
+    }
+    .byte-cell {
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+    .byte-cell:hover {
+      transform: translateY(-2px);
+    }
+    .byte-cell.selected {
+      outline: 2px solid #B45309;
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-amber-200 selection:text-ink">
+<!-- Chosen Palette: Warm Cartographer's Parchment & Copper (#FAF7F2 warm alabaster base, #F2ECE1 sand cards, #1E242B slate ink, #B45309 copper accent, #0F766E oxidized teal secondary accent) -->
+<!-- Application Structure Plan: Designed as a 7-module interactive Builder's Workbench rather than a linear wall of text. Module 1 frames the Engine-vs-Chronicler architectural split, hardware constraints, and field-tested microcontroller/game case studies. Module 2 visualizes the Homeostatic Anti-Stagnation Loop alongside a searchable/filterable matrix of 10 game-design tropes. Module 3 combines an AI RAM footprint chart with a live Boltzmann Softmax & Faction Personality Simulator. Module 4 pairs spatial trade-offs with an interactive 48-Node Dual-Mesh Archipelago Canvas simulator where users inspect 32-byte Region structs and step simulation ticks. Module 5 explores the 3-stage Chronicle pipeline, an interactive 16-byte HistEvent struct byte-map decoder, DRAM headroom charts, and a Flash/Log Endurance calculator. Module 6 covers 250-byte ESP-NOW archipelago networking and asymmetric new-board scaling. Module 7 synthesizes the Minimum Awesome v1 chip guide, staggered core loop, porting workflow, and interactive Top 7 Pitfalls checklist. This task-oriented architecture lets embedded builders test math, inspect binary structs, and validate memory budgets directly while reading. -->
+<!-- Visualization & Content Choices: 1. AI RAM Comparison -> Compare -> Horizontal Bar Chart (Chart.js Canvas) -> Shows why Tabular Q-Learning (136.7 KB) fails while Utility AI (2.0 KB) + Bandit (0.38 KB) excels. 2. Boltzmann Softmax Distribution -> Inform & Simulate -> Dynamic Bar Chart (Chart.js Canvas) + Temperament/Temperature sliders -> Demonstrates how temperature T and faction traits turn utility scores into legible non-deterministic choices with 4-bit causal bookkeeping. 3. 48-Node Archipelago & Centroid Dual-Mesh -> Organize & Simulate -> Interactive HTML5 Canvas -> Visualizes Voronoi polygons, uint64_t adjacency bitmasks, terrain flags, and ESP-NOW sea-lane portals with clickable node inspection. 4. ESP32 Wi-Fi DRAM Budget -> Compare -> Stacked Bar Chart (Chart.js Canvas) -> Compares S3, C6 (MemSave vs Default), and C5 SRAM budgets. 5. 16-Byte HistEvent & 250-Byte ESP-NOW Frames -> Organize -> Interactive HTML/CSS/Tailwind byte grids -> Clicking fields reveals C++ types, bit-packing, and generated Morning Gazette prose. CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+<!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+
+  <header class="sticky top-0 z-40 bg-parchment/95 backdrop-blur border-b border-sandDark shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-copper text-white font-mono font-bold text-base shadow-sm">TC</span>
+            <div>
+              <h1 class="text-base sm:text-lg font-bold tracking-tight text-ink leading-tight">Tiny Civilizations on ESP32</h1>
+              <p class="text-xs text-inkMuted">Artistic Zero-Player Simulation &amp; Multi-Board Architecture Playbook</p>
+            </div>
+          </div>
+          <span class="lg:hidden inline-flex items-center px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-sand text-copper border border-sandDark">3,648 B State</span>
+        </div>
+
+        <nav aria-label="Playbook Sections" class="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+          <a href="#sec-overview" class="nav-pill active whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border border-sandDark bg-white text-ink hover:border-copper transition">1. Architecture &amp; Precedents</a>
+          <a href="#sec-stagnation" class="nav-pill whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border border-sandDark bg-white text-ink hover:border-copper transition">2. Anti-Stagnation</a>
+          <a href="#sec-ai" class="nav-pill whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border border-sandDark bg-white text-ink hover:border-copper transition">3. Fuzzy AI Lab</a>
+          <a href="#sec-spatial" class="nav-pill whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border border-sandDark bg-white text-ink hover:border-copper transition">4. 48-Node Map</a>
+          <a href="#sec-chronicle" class="nav-pill whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border border-sandDark bg-white text-ink hover:border-copper transition">5. Chronicle &amp; RAM</a>
+          <a href="#sec-espnow" class="nav-pill whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border border-sandDark bg-white text-ink hover:border-copper transition">6. ESP-NOW Archipelago</a>
+          <a href="#sec-blueprint" class="nav-pill whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border border-sandDark bg-white text-ink hover:border-copper transition">7. v1 Blueprint</a>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-14">
+
+    <section id="sec-overview" class="space-y-8">
+      <div class="bg-white rounded-2xl border border-sandDark p-6 sm:p-8 shadow-sm">
+        <div class="flex flex-wrap items-center gap-2 mb-3">
+          <span class="px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold bg-copperLight text-copper border border-amber-300">BUILDER'S PLAYBOOK</span>
+          <span class="px-2.5 py-0.5 rounded-md text-xs font-mono bg-tealLight text-tealPatina border border-teal-300">SINGLE-BOARD FIRST • ESP-NOW READY</span>
+        </div>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight mb-3">Treat the ESP32 as a Drama Engine, and Your PC as the Chronicler</h2>
+        <p class="text-sm sm:text-base text-inkMuted leading-relaxed max-w-4xl">
+          To keep an unattended desktop civilization running for weeks without collapsing into boring stasis or blowing past microcontroller memory limits, separate lightweight state simulation from rich visual rendering. The microcontroller runs a pure integer, 48-province world in under a millisecond per tick, snapshots its entire <strong>3,648-byte state</strong> into a single 4 KB SPI flash sector, and emits <strong>16-byte binary milestones</strong>. Your desktop PC ingests those telemetry frames to draw organic Voronoi coastlines, sift surprising historical arcs, and print a daily Morning Gazette.
+        </p>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mt-6">
+          <div class="bg-parchment rounded-xl border border-sandDark p-4">
+            <div class="text-xs font-mono uppercase tracking-wider text-inkMuted">Full WorldState</div>
+            <div class="text-2xl sm:text-3xl font-extrabold font-mono text-copper mt-1">3,648 B</div>
+            <div class="text-xs text-inkMuted mt-1">Fits inside 1× 4 KB flash sector (448 B spare)</div>
+          </div>
+          <div class="bg-parchment rounded-xl border border-sandDark p-4">
+            <div class="text-xs font-mono uppercase tracking-wider text-inkMuted">Tick Execution</div>
+            <div class="text-2xl sm:text-3xl font-extrabold font-mono text-tealPatina mt-1">&lt; 0.5 ms</div>
+            <div class="text-xs text-inkMuted mt-1">100% integer &amp; fixed-point (zero FPU needed)</div>
+          </div>
+          <div class="bg-parchment rounded-xl border border-sandDark p-4">
+            <div class="text-xs font-mono uppercase tracking-wider text-inkMuted">Milestone Record</div>
+            <div class="text-2xl sm:text-3xl font-extrabold font-mono text-ink mt-1">16 B</div>
+            <div class="text-xs text-inkMuted mt-1">32 KB SRAM ring holds ~3.3–4.4 days at 30s/tick</div>
+          </div>
+          <div class="bg-parchment rounded-xl border border-sandDark p-4">
+            <div class="text-xs font-mono uppercase tracking-wider text-inkMuted">ESP-NOW Frame</div>
+            <div class="text-2xl sm:text-3xl font-extrabold font-mono text-copper mt-1">250 B</div>
+            <div class="text-xs text-inkMuted mt-1">Packs 7 expeditions or 14 HistEvents per frame</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6 pt-6 border-t border-sandDark">
+          <div class="bg-sand/60 rounded-xl p-4 border border-sandDark">
+            <div class="flex items-center gap-2 font-bold text-sm text-ink mb-1.5">
+              <span class="text-copper font-mono">[01]</span> Wi-Fi DRAM Reality (~150 KB Cost)
+            </div>
+            <p class="text-xs text-inkMuted leading-relaxed">
+              Calling <code class="font-mono bg-white px-1 rounded">esp_wifi_init()</code> claims ~150 KB of internal DRAM, leaving ~144.5–170.2 KB free on 512 KB chips (S3/C6) without PSRAM, while non-PSRAM ESP32-C5 modules start with 384 KB SRAM. Every kilobyte saved keeps radio buffers healthy.
+            </p>
+          </div>
+          <div class="bg-sand/60 rounded-xl p-4 border border-sandDark">
+            <div class="flex items-center gap-2 font-bold text-sm text-ink mb-1.5">
+              <span class="text-copper font-mono">[02]</span> No FPU on ESP32-C5 &amp; C6
+            </div>
+            <p class="text-xs text-inkMuted leading-relaxed">
+              Espressif benchmarks show FPU-less RISC-V cores spend 1.5×–4× more cycles on software <code class="font-mono bg-white px-1 rounded">fp32</code> add/div and 12×–20× more on mixed math and <code class="font-mono bg-white px-1 rounded">cosf()</code>. Integer curves and a 256-byte <code class="font-mono bg-white px-1 rounded">exp</code> LUT give bit-exact PC-to-MCU determinism.
+            </p>
+          </div>
+          <div class="bg-sand/60 rounded-xl p-4 border border-sandDark">
+            <div class="flex items-center gap-2 font-bold text-sm text-ink mb-1.5">
+              <span class="text-copper font-mono">[03]</span> 250-Byte ESP-NOW v1 Envelope
+            </div>
+            <p class="text-xs text-inkMuted leading-relaxed">
+              Although ESP-IDF v5.4+ supports 1,470-byte v2.0 packets, capping archipelago sea-lane frames at 250 bytes ensures interoperability across mixed chip fleets and simplifies one-in-flight TX callback pacing.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-sandDark p-6 sm:p-8 shadow-sm space-y-6">
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <h3 class="text-xl font-bold text-ink">Field-Tested Precedents &amp; Daily Check-In Craft</h3>
+            <p class="text-sm text-inkMuted mt-1">
+              Explore the real microcontroller installations, fantasy consoles, and zero-player strategy games that prove how tiny state budgets generate memorable stories. Filter by category below.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-1.5" id="precedent-filters">
+            <button data-filter="all" class="tab-btn active px-3 py-1.5 rounded-lg text-xs font-semibold border border-sandDark transition">All Precedents (9)</button>
+            <button data-filter="mcu" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold border border-sandDark bg-parchment text-ink transition">MCU &amp; Fantasy Consoles (4)</button>
+            <button data-filter="story" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold border border-sandDark bg-parchment text-ink transition">Storytelling Giants (5)</button>
+          </div>
+        </div>
+
+        <div id="precedent-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+        <div class="bg-parchment rounded-xl border border-sandDark p-5">
+          <h4 class="text-sm font-bold uppercase tracking-wider text-copper mb-3">The "Daily Check-In" Playbook: 5 Rules for Zero-Player Desk Art</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div class="bg-white rounded-lg p-3.5 border border-sandDark">
+              <div class="font-mono text-xs font-bold text-tealPatina mb-1">RULE 01 • PACING</div>
+              <div class="font-bold text-xs text-ink mb-1">Human-Speed Clocks</div>
+              <p class="text-xs text-inkMuted">Run 1 tick per 15s–5m (or 1/hr) so dynasties unfold across 12–48 real hours—never frozen overnight or blurred past in seconds.</p>
+            </div>
+            <div class="bg-white rounded-lg p-3.5 border border-sandDark">
+              <div class="font-mono text-xs font-bold text-tealPatina mb-1">RULE 02 • ARTIFACT</div>
+              <div class="font-bold text-xs text-ink mb-1">Morning Gazette</div>
+              <p class="text-xs text-inkMuted">Compile one crisp daily front page on PC: 1 sifted headline, 3 regional briefs, a 24-hour map-diff, and a power ticker.</p>
+            </div>
+            <div class="bg-white rounded-lg p-3.5 border border-sandDark">
+              <div class="font-mono text-xs font-bold text-tealPatina mb-1">RULE 03 • MEMORY</div>
+              <div class="font-bold text-xs text-ink mb-1">Persistent Map Scars</div>
+              <p class="text-xs text-inkMuted">Anchor named ruins and heirlooms to fallen capitals so successor realms fight over the same legendary citadel centuries later.</p>
+            </div>
+            <div class="bg-white rounded-lg p-3.5 border border-sandDark">
+              <div class="font-mono text-xs font-bold text-tealPatina mb-1">RULE 04 • WONDER</div>
+              <div class="font-bold text-xs text-ink mb-1">Hidden Conditionals</div>
+              <p class="text-xs text-inkMuted">Gate 3–5 rare events behind specific states—a rebel press under censorship or a corsair league on a severed sea lane.</p>
+            </div>
+            <div class="bg-white rounded-lg p-3.5 border border-sandDark">
+              <div class="font-mono text-xs font-bold text-tealPatina mb-1">RULE 05 • DRAMA</div>
+              <div class="font-bold text-xs text-ink mb-1">Legible Decline</div>
+              <p class="text-xs text-inkMuted">Replace instant RNG kingdom deletion with multi-act collapse: decadence, coalition war, partition, and a proud rump state.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-stagnation" class="bg-white rounded-2xl border border-sandDark p-6 sm:p-8 shadow-sm space-y-6">
+      <div>
+        <span class="px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold bg-amber-100 text-copper border border-amber-300">HOMEOSTATIC DYNAMICS</span>
+        <h2 class="text-2xl font-bold text-ink mt-2">Defeating Simulation Heat Death</h2>
+        <p class="text-sm text-inkMuted mt-1 max-w-4xl">
+          Long-running civilization sims inevitably freeze into one of three fatal equilibria: a <strong>Monolithic Snowball</strong> (one empire paints the map), an <strong>Alliance Hugbox</strong> (permanent peace blocs stalemate), or an <strong>Extinction Spiral</strong>. Instead of a single fragile "rebellion chance," layer coupled game tropes where expansion breeds internal friction and collapse seeds rebirth.
+        </p>
+      </div>
+
+      <div class="bg-parchment rounded-xl border border-sandDark p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <h3 class="text-sm font-bold uppercase tracking-wider text-ink">Interactive Homeostatic Story Cycle (Click Any Stage to Inspect)</h3>
+          <span class="text-xs font-mono text-tealPatina">Coupled Feedback Loop</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-5 gap-2.5" id="cycle-stages">
+          <button data-stage="0" class="cycle-btn text-left p-3.5 rounded-xl border-2 border-copper bg-white shadow-sm transition">
+            <div class="text-xs font-mono font-bold text-copper">1. EXPANSION</div>
+            <div class="font-bold text-sm text-ink mt-0.5">Golden Age Surge</div>
+            <div class="text-xs text-inkMuted mt-1">Conquest &amp; trade push realm past governing cap.</div>
+          </button>
+          <button data-stage="1" class="cycle-btn text-left p-3.5 rounded-xl border border-sandDark bg-white hover:border-copper transition">
+            <div class="text-xs font-mono font-bold text-tealPatina">2. CONTAINMENT</div>
+            <div class="font-bold text-sm text-ink mt-0.5">Hegemon Coalition</div>
+            <div class="text-xs text-inkMuted mt-1">&ge;35% map share triggers 3-Lives neighbor alliance.</div>
+          </button>
+          <button data-stage="2" class="cycle-btn text-left p-3.5 rounded-xl border border-sandDark bg-white hover:border-copper transition">
+            <div class="text-xs font-mono font-bold text-crimson">3. FRACTURE</div>
+            <div class="font-bold text-sm text-ink mt-0.5">Decadence &amp; Partition</div>
+            <div class="text-xs text-inkMuted mt-1">Monarch death splits non-core clusters into rivals.</div>
+          </button>
+          <button data-stage="3" class="cycle-btn text-left p-3.5 rounded-xl border border-sandDark bg-white hover:border-copper transition">
+            <div class="text-xs font-mono font-bold text-inkMuted">4. DARK AGE</div>
+            <div class="font-bold text-sm text-ink mt-0.5">Crisis &amp; Cultural Drift</div>
+            <div class="text-xs text-inkMuted mt-1">Global seasons &amp; Axelrod drift birth new sects.</div>
+          </button>
+          <button data-stage="4" class="cycle-btn text-left p-3.5 rounded-xl border border-sandDark bg-white hover:border-copper transition">
+            <div class="text-xs font-mono font-bold text-sage">5. REBIRTH</div>
+            <div class="font-bold text-sm text-ink mt-0.5">Heroic Age &amp; Phoenix</div>
+            <div class="text-xs text-inkMuted mt-1">Humbled states rebound; frontier tribes seed ruins.</div>
+          </button>
+        </div>
+        <div id="cycle-detail" class="mt-4 bg-white rounded-lg border border-sandDark p-4 text-xs sm:text-sm text-ink leading-relaxed">
+          <strong>Stage 1 — Golden Age Surge:</strong> Inspired by <em>WorldBox</em> stewardship caps (+1 city per 6 stewardship) and <em>EU4</em> overextension, each ruler supports a soft cap of <code class="font-mono bg-parchment px-1 rounded">4 + stewardship/2</code> provinces. Exceeding the cap drains empire-wide loyalty and adds +15 non-core separatism, naturally slowing snowballing before a single blob can paint the entire continent.
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <h3 class="text-lg font-bold text-ink">10 Anti-Stagnation Mechanics &amp; MCU State Cost</h3>
+          <input id="trope-search" type="text" placeholder="Filter tropes (e.g., coalition, culture, peace)..." class="w-full sm:w-72 px-3 py-1.5 text-xs rounded-lg border border-sandDark bg-parchment focus:outline-none focus:border-copper" />
+        </div>
+        <div class="overflow-x-auto border border-sandDark rounded-xl">
+          <table class="min-w-full divide-y divide-sandDark text-left text-xs">
+            <thead class="bg-sand text-ink font-bold uppercase tracking-wider">
+              <tr>
+                <th class="px-4 py-3">Anti-Stagnation Trope</th>
+                <th class="px-4 py-3">Proven Source</th>
+                <th class="px-4 py-3">ESP32 Lightweight Adaptation</th>
+                <th class="px-4 py-3">Story Archetype</th>
+                <th class="px-4 py-3 text-right">MCU RAM</th>
+              </tr>
+            </thead>
+            <tbody id="trope-tbody" class="divide-y divide-sandDark bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-ai" class="bg-white rounded-2xl border border-sandDark p-6 sm:p-8 shadow-sm space-y-8">
+      <div>
+        <span class="px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold bg-tealLight text-tealPatina border border-teal-300">NON-DETERMINISTIC BEHAVIOR</span>
+        <h2 class="text-2xl font-bold text-ink mt-2">Ultra-Lightweight "Fuzzy" AI &amp; Boltzmann Softmax Lab</h2>
+        <p class="text-sm text-inkMuted mt-1 max-w-4xl">
+          Pure <code class="font-mono bg-parchment px-1 rounded">argmax</code> utility AI behaves like a predictable spreadsheet, while tiny neural networks obscure <em>why</em> a faction attacked. Combining <strong>CK3-style personality traits</strong> with <strong>Boltzmann Softmax sampling</strong>, a <strong>12-byte EWMA bandit memory</strong>, and <strong>4-bit Causal Bookkeeping</strong> creates legible, quirky leaders in just 128 bytes per faction.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div class="lg:col-span-5 bg-parchment rounded-xl border border-sandDark p-5 space-y-4">
+          <div>
+            <h3 class="text-base font-bold text-ink">RAM Budget Across 16 Factions</h3>
+            <p class="text-xs text-inkMuted mt-0.5">Tabular Q-learning (136.7 KB) exhausts ESP32 DRAM; Utility + Bandit + Culture fits in ~2.4 KB total.</p>
+          </div>
+          <div class="chart-container">
+            <canvas id="aiRamChart"></canvas>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-sandDark">
+            <div class="bg-white p-2.5 rounded-lg border border-sandDark">
+              <div class="font-mono font-bold text-copper">128 B / Faction</div>
+              <div class="text-inkMuted">8 traits + 16 diplo slots + 6 bandit arms + cooldowns</div>
+            </div>
+            <div class="bg-white p-2.5 rounded-lg border border-sandDark">
+              <div class="font-mono font-bold text-tealPatina">256 B ROM LUT</div>
+              <div class="text-inkMuted">Integer <code class="font-mono">exp(-d/T)</code> table eliminates FPU cost</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 bg-parchment rounded-xl border border-sandDark p-5 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-bold text-ink">Interactive Boltzmann Softmax Decision Lab</h3>
+              <p class="text-xs text-inkMuted">Select a faction archetype and tune Temperature <code class="font-mono">T</code> to see probability shaping and causal tags.</p>
+            </div>
+            <button id="roll-ai-btn" class="px-3.5 py-2 rounded-lg bg-copper hover:bg-amber-800 text-white font-semibold text-xs shadow-sm transition cursor-pointer">
+              Roll Decision (Xoshiro128++)
+            </button>
+          </div>
+
+          <div class="flex flex-wrap gap-1.5" id="archetype-btns">
+            <button data-arch="raider" class="arch-btn active px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-ink text-white border border-ink transition">Reckless Raiders</button>
+            <button data-arch="isolationist" class="arch-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-ink border border-sandDark hover:border-copper transition">Paranoid Isolationists</button>
+            <button data-arch="trader" class="arch-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-ink border border-sandDark hover:border-copper transition">Opportunistic Traders</button>
+            <button data-arch="zealot" class="arch-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-ink border border-sandDark hover:border-copper transition">Zealous Crusaders</button>
+            <button data-arch="hegemon" class="arch-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-ink border border-sandDark hover:border-copper transition">Decadent Hegemon</button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-white p-3.5 rounded-xl border border-sandDark">
+            <div>
+              <div class="flex justify-between text-xs font-semibold mb-1">
+                <span>Softmax Temperature (<code class="font-mono">T</code>)</span>
+                <span id="temp-val" class="font-mono text-copper font-bold">T = 18 (Balanced)</span>
+              </div>
+              <input id="temp-slider" type="range" min="4" max="45" value="18" class="w-full accent-amber-700 cursor-pointer" />
+              <div class="flex justify-between text-[11px] text-inkMuted mt-0.5">
+                <span>4 (Robotic)</span>
+                <span>18 (Archetype)</span>
+                <span>45 (Chaotic)</span>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between text-xs font-semibold mb-1">
+                <span>External Crisis / Famine Pressure</span>
+                <span id="crisis-val" class="font-mono text-tealPatina font-bold">35 / 100</span>
+              </div>
+              <input id="crisis-slider" type="range" min="0" max="100" value="35" class="w-full accent-teal-700 cursor-pointer" />
+              <div class="flex justify-between text-[11px] text-inkMuted mt-0.5">
+                <span>0 (Golden Peace)</span>
+                <span>50 (Border Tension)</span>
+                <span>100 (Dark Age)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="chart-container" style="height: 235px;">
+            <canvas id="softmaxChart"></canvas>
+          </div>
+
+          <div id="ai-decision-output" class="bg-white rounded-xl border border-sandDark p-3.5 text-xs space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-bold text-ink">Traits: <span id="arch-traits" class="font-mono font-normal text-inkMuted">boldness +85, greed +60, honor -40, rationality -20</span></span>
+              <span id="last-roll-badge" class="px-2 py-0.5 rounded bg-copperLight text-copper font-mono font-bold">Click "Roll Decision" to sample</span>
+            </div>
+            <p id="ai-narrative-explain" class="text-inkMuted leading-relaxed">
+              At <code class="font-mono">T = 18</code>, Reckless Raiders strongly favor <strong>War / Raid</strong> and <strong>Expand / Settle</strong>, yet retain a realistic ~12–18% chance to opportunistic-trade or subvert neighbors. When an action fires, 4-bit Causal Bookkeeping records the single highest scoring input (<code class="font-mono">cause_tag</code>) so the PC Chronicler never guesses why a war started.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-spatial" class="bg-white rounded-2xl border border-sandDark p-6 sm:p-8 shadow-sm space-y-6">
+      <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div>
+          <span class="px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold bg-amber-100 text-copper border border-amber-300">SPATIAL ARCHITECTURE</span>
+          <h2 class="text-2xl font-bold text-ink mt-2">48-Node MCU Graph + PC Centroid Dual-Mesh</h2>
+          <p class="text-sm text-inkMuted mt-1 max-w-3xl">
+            A 64×64 cellular grid burns 32–48 KB of SRAM and produces jagged "border gore." Storing <strong>48 province nodes</strong> (32 bytes each = <strong>1,536 B</strong>) with a 64-bit <code class="font-mono bg-parchment px-1 rounded">uint64_t adj_mask</code> keeps the entire <code class="font-mono bg-parchment px-1 rounded">WorldState</code> under 4 KB, while the PC reconstructs organic Voronoi territories from shared <code class="font-mono bg-parchment px-1 rounded">(coord_x, coord_y)</code> seeds.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="sim-step-btn" class="px-3.5 py-2 rounded-lg bg-tealPatina hover:bg-teal-800 text-white text-xs font-semibold shadow-sm transition cursor-pointer">Step Simulation (+4 Ticks)</button>
+          <button id="sim-reseed-btn" class="px-3 py-2 rounded-lg bg-parchment hover:bg-sand text-ink border border-sandDark text-xs font-semibold transition cursor-pointer">New Island Seed</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div class="lg:col-span-7 bg-parchment rounded-xl border border-sandDark p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-3">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer font-medium">
+                <input id="toggle-voronoi" type="checkbox" checked class="accent-amber-700" />
+                <span>Voronoi Kingdoms</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer font-medium">
+                <input id="toggle-graph" type="checkbox" checked class="accent-amber-700" />
+                <span><code class="font-mono">adj_mask</code> Graph</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer font-medium">
+                <input id="toggle-portal" type="checkbox" checked class="accent-teal-700" />
+                <span>ESP-NOW Sea Lane</span>
+              </label>
+            </div>
+            <span id="map-tick-badge" class="font-mono font-bold text-copper">Tick: 120 • Era: Age of Foundations</span>
+          </div>
+
+          <div class="sim-canvas-wrap">
+            <canvas id="archipelagoCanvas" width="640" height="420" class="w-full h-auto rounded-lg border border-sandDark bg-[#DCE8E6] cursor-pointer shadow-inner"></canvas>
+          </div>
+          <p class="text-[11px] text-inkMuted">
+            <strong>Interactive Canvas:</strong> Click any province node on the island to inspect its live 32-byte C++ <code class="font-mono">Region</code> struct. Dashed teal lines show coastal nodes paired via <code class="font-mono">portal_peer_idx</code> to an adjacent ESP32 board over ESP-NOW.
+          </p>
+        </div>
+
+        <div class="lg:col-span-5 space-y-4">
+          <div id="node-inspector" class="bg-parchment rounded-xl border border-sandDark p-5 space-y-3">
+            <div class="flex items-center justify-between border-b border-sandDark pb-2.5">
+              <div>
+                <div class="text-xs font-mono uppercase text-copper font-bold">32-Byte C++ Region Inspector</div>
+                <h3 id="insp-title" class="text-base font-bold text-ink">Province #0 — Crownport</h3>
+              </div>
+              <span id="insp-owner-pill" class="px-2.5 py-1 rounded-full text-xs font-bold text-white bg-amber-700">Aurelia</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-xs font-mono">
+              <div class="bg-white p-2 rounded border border-sandDark"><span class="text-inkMuted">biome_flags:</span> <strong id="insp-biome">COAST | PORT</strong></div>
+              <div class="bg-white p-2 rounded border border-sandDark"><span class="text-inkMuted">population:</span> <strong id="insp-pop">14,200</strong></div>
+              <div class="bg-white p-2 rounded border border-sandDark"><span class="text-inkMuted">unrest:</span> <strong id="insp-unrest">18 / 255</strong></div>
+              <div class="bg-white p-2 rounded border border-sandDark"><span class="text-inkMuted">depletion:</span> <strong id="insp-depl">12 / 255</strong></div>
+              <div class="bg-white p-2 rounded border border-sandDark col-span-2"><span class="text-inkMuted">adj_mask (uint64_t):</span> <strong id="insp-mask" class="text-tealPatina">0x000000000000001E</strong></div>
+              <div class="bg-white p-2 rounded border border-sandDark col-span-2"><span class="text-inkMuted">culture[4]:</span> <strong id="insp-cult">[0x4A, 0x91, 0x12, 0xC0]</strong></div>
+            </div>
+            <div id="sim-live-log" class="bg-white rounded-lg border border-sandDark p-3 text-xs text-inkMuted space-y-1">
+              <div class="font-bold text-ink">Recent Island Chronicle:</div>
+              <div>• [T+120] Aurelia fortifies coastal bastion at Crownport.</div>
+            </div>
+          </div>
+
+          <div class="bg-parchment rounded-xl border border-sandDark p-4 overflow-x-auto">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-ink mb-2">Spatial Trade-Off Summary</h4>
+            <table class="min-w-full text-[11px] text-left">
+              <thead>
+                <tr class="border-b border-sandDark text-inkMuted">
+                  <th class="py-1.5 pr-2">Model</th>
+                  <th class="py-1.5 px-2">RAM</th>
+                  <th class="py-1.5 px-2">1-Sector Save?</th>
+                  <th class="py-1.5 pl-2">ESP-NOW Portals</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-sandDark">
+                <tr>
+                  <td class="py-1.5 pr-2 font-medium">32×32 Grid</td>
+                  <td class="py-1.5 px-2 font-mono">8–12 KB</td>
+                  <td class="py-1.5 px-2 text-crimson">No (3–4 sec)</td>
+                  <td class="py-1.5 pl-2">Edge-row hacks</td>
+                </tr>
+                <tr>
+                  <td class="py-1.5 pr-2 font-medium">64×64 Grid</td>
+                  <td class="py-1.5 px-2 font-mono">32–48 KB</td>
+                  <td class="py-1.5 px-2 text-crimson">No (9–13 sec)</td>
+                  <td class="py-1.5 pl-2">Heavy sync</td>
+                </tr>
+                <tr class="bg-amber-50/80 font-semibold">
+                  <td class="py-1.5 pr-2 text-copper">48-Node + Dual-Mesh</td>
+                  <td class="py-1.5 px-2 font-mono text-copper">1.50 KB</td>
+                  <td class="py-1.5 px-2 text-sage">Yes (3,648 B)</td>
+                  <td class="py-1.5 pl-2 text-tealPatina">Native coastal slots</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-chronicle" class="bg-white rounded-2xl border border-sandDark p-6 sm:p-8 shadow-sm space-y-8">
+      <div>
+        <span class="px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold bg-tealLight text-tealPatina border border-teal-300">TELEMETRY &amp; PERSISTENCE</span>
+        <h2 class="text-2xl font-bold text-ink mt-2">Turning 16-Byte Binary Logs Into Stories &amp; Hardware Budgets</h2>
+        <p class="text-sm text-inkMuted mt-1 max-w-4xl">
+          Rather than flooding logs with repetitive tax ticks, the MCU gates emissions on <strong>dramatic state transitions</strong> stamped with a 4-bit Salience score and 4-bit AI <code class="font-mono bg-parchment px-1 rounded">cause_tag</code>, storing them in a partitioned <strong>32 KB SRAM ring buffer</strong> (1,920 rolling + 128 permanent Annals) while wear-leveling hourly state snapshots across a 256 KB SPI flash ring.
+        </p>
+      </div>
+
+      <div class="bg-parchment rounded-xl border border-sandDark p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 class="text-base font-bold text-ink">Interactive 16-Byte <code class="font-mono text-copper">HistEvent</code> Struct Decoder</h3>
+            <p class="text-xs text-inkMuted">Click any byte field below to inspect its C++ packing and see how the PC Chronicler expands it into Morning Gazette prose.</p>
+          </div>
+          <span class="text-xs font-mono bg-white px-2.5 py-1 rounded border border-sandDark">14 Events = 224 B (Fits in 1× 250 B ESP-NOW Frame)</span>
+        </div>
+
+        <div class="grid grid-cols-4 sm:grid-cols-8 lg:grid-cols-16 gap-1.5" id="byte-grid"></div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+          <div id="byte-detail-card" class="bg-white rounded-xl border border-sandDark p-4 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span id="byte-field-name" class="font-mono font-bold text-sm text-copper">Bytes 0..3: uint32_t tick (4 B)</span>
+              <span id="byte-field-val" class="font-mono text-xs bg-parchment px-2 py-0.5 rounded">0x000010E0 (Tick 4,320)</span>
+            </div>
+            <p id="byte-field-desc" class="text-xs text-inkMuted leading-relaxed">
+              Monotonic simulation tick counter. Covers &gt;2,000 simulated years at 1 tick/15s or &gt;4,000 years at 1 tick/30s without overflow.
+            </p>
+          </div>
+          <div class="bg-white rounded-xl border border-sandDark p-4 space-y-1.5">
+            <div class="text-xs font-mono font-bold uppercase text-tealPatina">PC Story Sifter &amp; Tracery Expansion Preview</div>
+            <p class="text-xs text-ink italic leading-relaxed">
+              "<strong>THE MORNING GAZETTE — DAY 3:</strong> Driven by an ancient blood grudge (<code class="font-mono not-italic text-copper">cause=GRUDGE</code>), the Ironclads of Vael shattered a 40-tick truce to sack Crownport, slaying 2,400 defenders and triggering the <em>Age of Ash</em>."
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div class="lg:col-span-6 bg-parchment rounded-xl border border-sandDark p-5 space-y-4">
+          <div>
+            <h3 class="text-base font-bold text-ink">Internal DRAM Headroom (Wi-Fi Active, No PSRAM)</h3>
+            <p class="text-xs text-inkMuted">Espressif's Memory-Saving Wi-Fi rank reclaims <strong>+25.7 KB</strong> over default settings, leaving huge headroom for our 35.6 KB simulation footprint.</p>
+          </div>
+          <div class="chart-container">
+            <canvas id="dramChart"></canvas>
+          </div>
+        </div>
+
+        <div class="lg:col-span-6 bg-parchment rounded-xl border border-sandDark p-5 space-y-4">
+          <div>
+            <h3 class="text-base font-bold text-ink">Interactive 24-Hour Log &amp; Flash Endurance Calculator</h3>
+            <p class="text-xs text-inkMuted">Tune tick cadence, event density, and flash rating to verify 24-hour sync margins and circular partition wear-leveling.</p>
+          </div>
+
+          <div class="space-y-3 bg-white p-4 rounded-xl border border-sandDark text-xs">
+            <div>
+              <div class="flex justify-between font-semibold mb-1">
+                <span>Simulation Tick Interval</span>
+                <span id="cadence-label" class="font-mono text-copper font-bold">30 sec / tick (2,880 ticks/day)</span>
+              </div>
+              <input id="cadence-slider" type="range" min="0" max="4" value="1" class="w-full accent-amber-700 cursor-pointer" />
+              <div class="flex justify-between text-[11px] text-inkMuted">
+                <span>15s</span>
+                <span>30s (v1)</span>
+                <span>60s</span>
+                <span>5m</span>
+                <span>1h</span>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex justify-between font-semibold mb-1">
+                <span>Salient Event Emission Rate</span>
+                <span id="evrate-label" class="font-mono text-tealPatina font-bold">0.18 events / tick</span>
+              </div>
+              <input id="evrate-slider" type="range" min="5" max="50" value="18" class="w-full accent-teal-700 cursor-pointer" />
+            </div>
+
+            <div class="flex items-center justify-between pt-1">
+              <span class="font-semibold">SPI Flash Endurance Spec:</span>
+              <div class="flex gap-1.5">
+                <button id="flash-10k" class="flash-btn px-2.5 py-1 rounded bg-parchment border border-sandDark font-mono font-semibold cursor-pointer">10k Cycles</button>
+                <button id="flash-100k" class="flash-btn active px-2.5 py-1 rounded bg-ink text-white border border-ink font-mono font-semibold cursor-pointer">100k Cycles</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 text-xs">
+            <div class="bg-white p-3.5 rounded-xl border border-sandDark">
+              <div class="text-inkMuted">24-Hr Raw / Heatshrink (~45%)</div>
+              <div id="calc-daily-kb" class="text-lg font-extrabold font-mono text-ink mt-0.5">8.1 KB / 4.5 KB</div>
+              <div id="calc-retention" class="text-[11px] text-sage font-semibold mt-0.5">3.7 days in 30 KB ring</div>
+            </div>
+            <div class="bg-white p-3.5 rounded-xl border border-sandDark">
+              <div class="text-inkMuted">64-Sector Flash Ring Lifespan</div>
+              <div id="calc-flash-life" class="text-lg font-extrabold font-mono text-copper mt-0.5">730.1 Years</div>
+              <div class="text-[11px] text-inkMuted mt-0.5">0.375 erases/sector/day (hourly save)</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-espnow" class="bg-white rounded-2xl border border-sandDark p-6 sm:p-8 shadow-sm space-y-6">
+      <div>
+        <span class="px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold bg-amber-100 text-copper border border-amber-300">MULTI-BOARD EXPANSION</span>
+        <h2 class="text-2xl font-bold text-ink mt-2">ESP-NOW Archipelago &amp; Asymmetric New-Board Scaling</h2>
+        <p class="text-sm text-inkMuted mt-1 max-w-4xl">
+          Each physical ESP32 runs as an autonomous island continent with its own clock, communicating over <strong>250-byte ESP-NOW v1 frames</strong> via coastal sea-lane portals. When you plug a brand-new board beside a 3-day-old superpower, five layered game mechanics prevent instant steamrolling and spark dramatic cross-ocean collisions.
+        </p>
+      </div>
+
+      <div class="bg-parchment rounded-xl border border-sandDark p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h3 class="text-sm font-bold uppercase tracking-wider text-ink">250-Byte ESP-NOW Archipelago Packet Layout</h3>
+          <span class="text-xs font-mono text-tealPatina">20 B Header + &le;230 B Payload</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs font-mono">
+          <div class="bg-white p-3 rounded-lg border border-sandDark">
+            <div class="text-inkMuted text-[10px]">0..1 (2 B)</div>
+            <div class="font-bold text-copper">magic 0x5443</div>
+            <div class="text-[11px] font-sans text-inkMuted mt-0.5">"TC" frame sync</div>
+          </div>
+          <div class="bg-white p-3 rounded-lg border border-sandDark">
+            <div class="text-inkMuted text-[10px]">2..3 (2 B)</div>
+            <div class="font-bold text-ink">ver, msg_type</div>
+            <div class="text-[11px] font-sans text-inkMuted mt-0.5">BEACON, FLEET, RAID</div>
+          </div>
+          <div class="bg-white p-3 rounded-lg border border-sandDark">
+            <div class="text-inkMuted text-[10px]">4..11 (8 B)</div>
+            <div class="font-bold text-ink">src_id, dst_id</div>
+            <div class="text-[11px] font-sans text-inkMuted mt-0.5">eFuse MAC lower 32b</div>
+          </div>
+          <div class="bg-white p-3 rounded-lg border border-sandDark">
+            <div class="text-inkMuted text-[10px]">12..15 (4 B)</div>
+            <div class="font-bold text-tealPatina">seq, age_hr</div>
+            <div class="text-[11px] font-sans text-inkMuted mt-0.5">Triggers catch-up</div>
+          </div>
+          <div class="bg-white p-3 rounded-lg border border-sandDark">
+            <div class="text-inkMuted text-[10px]">16..19 (4 B)</div>
+            <div class="font-bold text-ink">slot, len, crc</div>
+            <div class="text-[11px] font-sans text-inkMuted mt-0.5">Portal + CRC-16</div>
+          </div>
+          <div class="bg-copperLight/60 p-3 rounded-lg border border-amber-300">
+            <div class="text-copper text-[10px]">20..249 (&le;230 B)</div>
+            <div class="font-bold text-copper">payload[]</div>
+            <div class="text-[11px] font-sans text-ink mt-0.5">7× Fleets or 14× Events</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+          <div class="bg-white p-3 rounded-lg border border-sandDark text-xs">
+            <div class="font-bold text-ink mb-1">1. One-in-Flight TX FIFO</div>
+            <p class="text-inkMuted">Wait for <code class="font-mono">esp_now_send_cb_t</code> before sending the next packet, guarded by a 2s dead-man timer against lost callbacks.</p>
+          </div>
+          <div class="bg-white p-3 rounded-lg border border-sandDark text-xs">
+            <div class="font-bold text-ink mb-1">2. ISR Queue Decoupling</div>
+            <p class="text-inkMuted">Copy frames out of <code class="font-mono">esp_now_recv_cb_t</code> into a FreeRTOS queue immediately; never run sim logic in Wi-Fi callbacks.</p>
+          </div>
+          <div class="bg-white p-3 rounded-lg border border-sandDark text-xs">
+            <div class="font-bold text-ink mb-1">3. 2.4 GHz Channel Sweep</div>
+            <p class="text-inkMuted">New boards sweep channels 1–13 broadcasting <code class="font-mono">BEACON</code>; C5 boards lock <code class="font-mono">WIFI_BAND_MODE_2G_ONLY</code> to match S3/C6.</p>
+          </div>
+          <div class="bg-white p-3 rounded-lg border border-sandDark text-xs">
+            <div class="font-bold text-ink mb-1">4. Full Wi-Fi Teardown Guard</div>
+            <p class="text-inkMuted">If <code class="font-mono">ESP_ERR_ESPNOW_NO_MEM</code> persists, run full <code class="font-mono">esp_wifi_stop/deinit</code> recovery rather than <code class="font-mono">esp_now_deinit()</code> alone.</p>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <h3 class="text-lg font-bold text-ink mb-3">5 Layered Mechanics: When a Fresh Board Meets a 3-Day Empire</h3>
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
+          <div class="bg-parchment rounded-xl p-4 border border-sandDark">
+            <div class="font-mono text-xs font-bold text-copper mb-1">LAYER 01</div>
+            <div class="font-bold text-sm text-ink mb-1.5">Genesis Catch-Up</div>
+            <p class="text-xs text-inkMuted leading-relaxed">Hearing <code class="font-mono">src_world_age_hr = 72</code>, Board B runs 4,320 headless ticks in ~1.3–2.2s before opening ports—birthing rival states and ruins first.</p>
+          </div>
+          <div class="bg-parchment rounded-xl p-4 border border-sandDark">
+            <div class="font-mono text-xs font-bold text-copper mb-1">LAYER 02</div>
+            <div class="font-bold text-sm text-ink mb-1.5">Oceanic Attrition</div>
+            <p class="text-xs text-inkMuted leading-relaxed">Sea-lane expeditions lose supplies in transit, arrive capped at small beachhead regiments, and suffer steep overseas autonomy drain.</p>
+          </div>
+          <div class="bg-parchment rounded-xl p-4 border border-sandDark">
+            <div class="font-mono text-xs font-bold text-copper mb-1">LAYER 03</div>
+            <div class="font-bold text-sm text-ink mb-1.5">Debris Salvaging</div>
+            <p class="text-xs text-inkMuted leading-relaxed">Trading with—or even losing a skirmish to—a higher-tech fleet grants a quadratic <code class="font-mono">&Delta;tech&sup2;</code> reverse-engineering surge.</p>
+          </div>
+          <div class="bg-parchment rounded-xl p-4 border border-sandDark">
+            <div class="font-mono text-xs font-bold text-copper mb-1">LAYER 04</div>
+            <div class="font-bold text-sm text-ink mb-1.5">Guerrilla Home Turf</div>
+            <p class="text-xs text-inkMuted leading-relaxed">Native defenders gain +10% damage and +25% speed while non-core occupiers cannot levy local troops and bleed mountain attrition.</p>
+          </div>
+          <div class="bg-parchment rounded-xl p-4 border border-sandDark">
+            <div class="font-mono text-xs font-bold text-crimson mb-1">LAYER 05</div>
+            <div class="font-bold text-sm text-ink mb-1.5">The "Elder Shock"</div>
+            <p class="text-xs text-inkMuted leading-relaxed">Returning ships carry novel pathogens and exotic cults back to Board A's dense, decadent megacities—triggering an imperial plague.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-blueprint" class="bg-white rounded-2xl border border-sandDark p-6 sm:p-8 shadow-sm space-y-8">
+      <div>
+        <span class="px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold bg-tealLight text-tealPatina border border-teal-300">IMPLEMENTATION ROADMAP</span>
+        <h2 class="text-2xl font-bold text-ink mt-2">Minimum Awesome v1 Architecture &amp; Builder's Pre-Flight</h2>
+        <p class="text-sm text-inkMuted mt-1 max-w-4xl">
+          Prototype the entire simulation inside a flat C-mirrored <code class="font-mono bg-parchment px-1 rounded">ArrayBuffer</code> in HTML5/JS (emulating multi-board ESP-NOW via browser <code class="font-mono bg-parchment px-1 rounded">BroadcastChannel</code> and verifying 100 seeds × 20,000 ticks in a Monte Carlo soak harness) before porting directly to ESP-IDF C++.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 space-y-5">
+          <div class="overflow-x-auto border border-sandDark rounded-xl">
+            <table class="min-w-full divide-y divide-sandDark text-left text-xs">
+              <thead class="bg-sand text-ink font-bold uppercase tracking-wider">
+                <tr>
+                  <th class="px-4 py-3">Target Chip</th>
+                  <th class="px-4 py-3">Core &amp; FPU</th>
+                  <th class="px-4 py-3">SRAM / PSRAM</th>
+                  <th class="px-4 py-3">Builder Verdict</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-sandDark bg-white">
+                <tr class="bg-amber-50/70">
+                  <td class="px-4 py-3 font-bold text-copper">ESP32-S3</td>
+                  <td class="px-4 py-3">Dual LX7 240 MHz • <strong>FPU Yes</strong></td>
+                  <td class="px-4 py-3 font-mono">512 KB + opt. PSRAM</td>
+                  <td class="px-4 py-3"><strong>#1 Primary / Gateway Board.</strong> Dual cores isolate sim from Wi-Fi/USB; PSRAM ready for screens.</td>
+                </tr>
+                <tr>
+                  <td class="px-4 py-3 font-bold text-tealPatina">ESP32-C6</td>
+                  <td class="px-4 py-3">RISC-V 160 MHz • <strong>No FPU</strong></td>
+                  <td class="px-4 py-3 font-mono">512 KB SRAM (No PSRAM)</td>
+                  <td class="px-4 py-3"><strong>Best ~$3 Archipelago Island.</strong> Ample DRAM under MemSave rank; thrives on our integer math.</td>
+                </tr>
+                <tr>
+                  <td class="px-4 py-3 font-bold text-ink">ESP32-C5</td>
+                  <td class="px-4 py-3">RISC-V 240 MHz • <strong>No FPU</strong></td>
+                  <td class="px-4 py-3 font-mono">384 KB + opt. PSRAM</td>
+                  <td class="px-4 py-3"><strong>Strong w/ PSRAM or 5 GHz.</strong> Use 16 KB slim event ring on non-PSRAM modules; lock 2.4 GHz for fleet.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="bg-parchment rounded-xl border border-sandDark p-5 space-y-3">
+            <h3 class="text-sm font-bold uppercase tracking-wider text-ink">Staggered 4-Tier Core Loop (Default: 1 Tick / 30 s)</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div class="bg-white p-3.5 rounded-lg border border-sandDark">
+                <div class="font-mono font-bold text-copper">EVERY TICK (30 s • ~0.2 ms)</div>
+                <p class="text-inkMuted mt-1">Province resource yields, pop growth/upkeep, depletion rolls, active border sieges, epidemic spread along <code class="font-mono">adj_mask</code>, and ESP-NOW RX queue drain.</p>
+              </div>
+              <div class="bg-white p-3.5 rounded-lg border border-sandDark">
+                <div class="font-mono font-bold text-tealPatina">EVERY 4 TICKS (2 min • ~0.3 ms)</div>
+                <p class="text-inkMuted mt-1">Score 6 macro actions per faction, sample via integer Boltzmann Softmax (<code class="font-mono">T=15–30</code>), update EWMA bandit payoff, and emit <code class="font-mono">HistEvent</code> + <code class="font-mono">cause_tag</code>.</p>
+              </div>
+              <div class="bg-white p-3.5 rounded-lg border border-sandDark">
+                <div class="font-mono font-bold text-ink">EVERY 12 TICKS (6 min)</div>
+                <p class="text-inkMuted mt-1">Governing-cap unrest, ruler mortality &amp; Confederate Partition, Axelrod cultural drift, Hegemon Coalition checks, Boredom clocks, and Phoenix spawner.</p>
+              </div>
+              <div class="bg-white p-3.5 rounded-lg border border-sandDark">
+                <div class="font-mono font-bold text-sage">EVERY 120 TICKS (1 Real Hour)</div>
+                <p class="text-inkMuted mt-1">Re-evaluate World Era, rotate <code class="font-mono">global_season</code>, write atomic 3,648 B snapshot to next 4 KB flash sector, and flush COBS/CRC logs to PC.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 bg-parchment rounded-xl border border-sandDark p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-bold text-ink">Top 7 Engineering &amp; Balance Pitfalls</h3>
+              <p class="text-xs text-inkMuted">Interactive builder checklist before flashing hardware.</p>
+            </div>
+            <span id="checklist-progress" class="font-mono text-xs font-bold px-2.5 py-1 rounded-full bg-white border border-sandDark text-copper">0 / 7 Verified</span>
+          </div>
+          <div id="pitfall-list" class="space-y-2"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-sandDark bg-sand/60 py-6 mt-12">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-inkMuted">
+      <div><strong>ESP32 Tiny Civilizations Design Playbook</strong> — Interactive Architecture &amp; Prototyping Reference</div>
+      <div class="font-mono">WorldState: 3,648 B • HistEvent: 16 B • ESP-NOW: 250 B • Zero-FPU Integer Core</div>
+    </div>
+  </footer>
+
+  <script>
+    const precedentsData = [
+      {
+        cat: 'mcu',
+        badge: '7× ESP32-S3 • 6.4 W',
+        title: 'Microcontrôland (Normandy, France)',
+        takeaway: 'Human-speed pacing (1 tick/hr) + daily evening newspaper (La Puce Libre) compiled at 20:00 from ranked C++ templates without LLMs. Six economic regions + 1 gateway over ESP-NOW, hourly flash snapshots, emergent shared words (kaïsou, binaï), and a clandestine rebel paper under censorship.'
+      },
+      {
+        cat: 'mcu',
+        badge: 'ESP32 / CYD • Dual-Core',
+        title: 'esp32-ecosystem-sim',
+        takeaway: 'Implements Red Queen metabolic trade-offs across 7 trophic levels: immunity blocks viral spores at high baseline energy cost, letting efficient breeders boom in peace until a plague resets dominance. Pins physics to FreeRTOS Core 0, SPI TFT to Core 1, and maintains a parallel Python/Wasm port.'
+      },
+      {
+        cat: 'mcu',
+        badge: 'ESP32 ULP • Solar E-Ink',
+        title: 'Solar E-Ink Game of Life',
+        takeaway: 'Wakes from ~10 µA deep sleep via ULP coprocessor only above 3.3 V (~1,000 gens sunny vs <10 rainy). Demonstrates bitset state packing, a 100-frame "Armageddon" loop-breaker reset, and ambient physical coupling.'
+      },
+      {
+        cat: 'mcu',
+        badge: 'PICO-8 • 8,192 Tokens',
+        title: 'Picociv & Picopelago',
+        takeaway: 'Picociv hit ~6,000 Lua tokens just implementing map tiles and units, leaving almost no budget for diplomacy or war. Lesson: skip tile-level workers and spend every kilobyte on macro faction drama and cultural drift.'
+      },
+      {
+        cat: 'story',
+        badge: 'City Caps & Boredom Clocks',
+        title: 'WorldBox & World War Box Mod',
+        takeaway: 'Stewardship-based city caps (+1 village per 6 stewardship; -25 loyalty per excess village), rotating bizarre global Ages (Ash, Ice, Chaos), 35-year War/Peace Boredom timers, and Hegemon "3 Lives" coalitions.'
+      },
+      {
+        cat: 'story',
+        badge: 'Dynamic Ages & Pulses',
+        title: 'Dwarf Fortress Legends Mode',
+        takeaway: 'Computes World Ages dynamically from population and hegemon ratios (Age of Myth, Golden Age, Twilight) so eras can repeat, while staggering updates across 1 / 50 / 100-tick pulses.'
+      },
+      {
+        cat: 'story',
+        badge: 'Scalar Traits & Partition',
+        title: 'Crusader Kings III',
+        takeaway: 'Nine scalar personality axes (boldness, greed, honor, zeal) weight event choices, while Confederate Partition splits oversized realms into rival sibling kingdoms on ruler death.'
+      },
+      {
+        cat: 'story',
+        badge: 'Backward Rationalization',
+        title: 'Caves of Qud & Ultima Ratio Regum',
+        takeaway: 'Fire compact events on the MCU, then let the PC Chronicler rationalize causes ex post facto from cultural domains and biome chains of meaning.'
+      },
+      {
+        cat: 'story',
+        badge: 'Storyteller Pacing & Fish Tank',
+        title: 'RimWorld, Galimulator & Ages of Conflict',
+        takeaway: 'Oscillate between rhythmic calm and chaotic double-crisis storms, and let fallen empires leave ruins where fresh frontier tribes rise so the aquarium never dies.'
+      }
+    ];
+
+    const cycleStagesData = [
+      '<strong>Stage 1 — Golden Age Surge:</strong> Inspired by <em>WorldBox</em> stewardship caps (+1 city per 6 stewardship) and <em>EU4</em> overextension, each ruler supports a soft cap of <code class="font-mono bg-parchment px-1 rounded">4 + stewardship/2</code> provinces. Exceeding the cap drains empire-wide loyalty and adds +15 non-core separatism, naturally slowing snowballing before a single blob can paint the continent.',
+      '<strong>Stage 2 — Hegemon "3 Lives" Coalition:</strong> Whenever an empire reaches &ge;35–40% of island nodes (or &gt;50 Aggressive Expansion), neighboring rivals form a defensive coalition. The hegemon gets 3 coalition wars ("lives") before suffering imperial exhaustion, dissolving the coalition once its share drops below 1/N.',
+      '<strong>Stage 3 — Decadence &amp; Confederate Partition:</strong> Prolonged dominance raises <code class="font-mono bg-parchment px-1 rounded">decadence</code> (0–255), eroding up to -66% economy and -25% combat power (<em>Stellaris</em>). When an aging monarch holding &gt;6 regions dies with low legitimacy, non-core clusters partition into 2–3 rival sibling states sharing the dynasty seed.',
+      '<strong>Stage 4 — Dark Age &amp; Memetic Schisms:</strong> Missing the Golden Age threshold triggers a Dark Age (loyalty drop shedding border provinces), while rotating global seasons (<em>Ash/Plague, Ice, Drought, Zeal</em>) and 4-byte Axelrod cultural drift birth heterodox sects along mountain barriers.',
+      '<strong>Stage 5 — Heroic Rebound &amp; Phoenix Spawner:</strong> Humbled states that bounce back from a Dark Age unlock a <em>Heroic Age</em> triple buff. If active factions ever fall below 3 after brutal wars, fertile unowned nodes spawn fresh frontier tribes (respecting a 25-tick war-zone resettlement lockout).'
+    ];
+
+    const tropesData = [
+      { name: 'Governing Cap & Overextension', src: 'WorldBox; EU4', adapt: 'Soft cap (4 + stewardship/2); excess nodes drain loyalty and add +15 separatism.', arch: 'Stretched conquerors forced to consolidate or face frontier revolts.', ram: '2 B / region' },
+      { name: 'Hegemon "3 Lives" Coalition', src: 'World War Box; EU4', adapt: 'Empire >=35% nodes unites neighbors; 3 coalition wars before collapse fatigue.', arch: 'Dramatic world wars instead of abrupt RNG kingdom deletion.', ram: '2 B / faction' },
+      { name: 'Confederate Partition', src: 'Crusader Kings III', adapt: 'Logistic ruler mortality; death with >6 regions splits non-core clusters into sibling realms.', arch: 'Carolingian sibling empires warring over a grandfather\'s legacy.', ram: '2 B / faction' },
+      { name: 'Imperial Decadence', src: 'Stellaris', adapt: 'Prolonged dominance climbs 0–255, cutting up to -66% yield and -25% combat power.', arch: 'Hollowed-out elder superpowers toppled by hungry upstarts.', ram: '1 B / faction' },
+      { name: 'War & Peace Boredom Clocks', src: 'World War Box; Anbeeld AI', adapt: 'Static frontlines force white peace; border friction doubles and trust decays in long peace.', arch: 'Breaks trench stalemates and dissolves stale friendship hugboxes.', ram: '4 B / faction' },
+      { name: 'Dark -> Heroic Age Cycle', src: 'Civilization VI', adapt: 'Size-scaled Golden Age bar; missing triggers Dark Age, rebounding unlocks Heroic Age.', arch: 'Satisfying fall-and-redemption comebacks for fallen greats.', ram: '3 B / faction' },
+      { name: 'Global Bizarre Seasons', src: 'WorldBox; esp32-ecosystem', adapt: 'Rotate 1-byte global_season every 200–400 ticks (Plenty, Drought, Ash/Plague, Ice, Zeal).', arch: 'Macro-shocks invert which geographic biomes dominate the map.', ram: '1 B global' },
+      { name: 'Memetic Cultural Drift', src: 'Axelrod Model', adapt: '4-byte culture vector diffusing by homophily + tuned mutation across mountain borders.', arch: 'Distant provinces drift culturally, sparking organic schisms.', ram: '4 B / region' },
+      { name: 'Resource Booms & Sinks', src: 'Microcontrôland; 4X Sims', adapt: 'High-yield nodes accrue depletion; mandatory fort/fleet upkeep sinks hoarded gold.', arch: 'Prevents treasury saturation (65535) and sparks resource rushes.', ram: '1 B / region' },
+      { name: 'Phoenix Anti-Extinction', src: 'Galimulator; World War Box', adapt: 'If active factions < 3, fertile unowned nodes spawn frontier tribes after 25-tick lockout.', arch: 'Guarantees months of unattended runtime without an empty map.', ram: '0 B extra' }
+    ];
+
+    const archetypes = {
+      raider: {
+        traits: 'boldness +85, greed +60, honor -40, rationality -20',
+        base: [68, 22, 28, 56, 44, 24],
+        crisisMod: [14, -6, -8, 6, 8, -4],
+        note: 'High boldness and greed push War/Raid and Expand to the top, while low rationality nudges effective temperature higher for surprise coastal raids.'
+      },
+      isolationist: {
+        traits: 'paranoia +88, boldness -35, curiosity -50, rationality +40',
+        base: [20, 74, 30, 32, 48, 52],
+        crisisMod: [6, 18, -14, -8, 12, 6],
+        note: 'High paranoia drives Fortify/Isolate and Subvert/Spy. Under crisis pressure, isolationists turtle behind mountain bastions rather than overextending.'
+      },
+      trader: {
+        traits: 'greed +75, curiosity +70, honor +30, boldness -15',
+        base: [22, 34, 76, 52, 36, 48],
+        crisisMod: [-4, 12, 10, -6, 8, 8],
+        note: 'Opportunistic Traders favor Trade/Diplomacy and Expand/Settle, spreading memetic culture along river and sea-lane routes.'
+      },
+      zealot: {
+        traits: 'zeal +92, boldness +65, mercy -55, rationality -45',
+        base: [64, 26, 18, 48, 42, 70],
+        crisisMod: [16, -4, -12, 4, 6, 14],
+        note: 'Zealous Crusaders oscillate between Festival/Reform (converting provinces) and holy wars against neighbors with divergent 4-byte culture vectors.'
+      },
+      hegemon: {
+        traits: 'decadence +78, greed +50, boldness -25, honor +20',
+        base: [28, 54, 46, 24, 52, 64],
+        crisisMod: [10, 14, -6, -12, 14, 12],
+        note: 'Burdened by decadence and governing-cap unrest, elder hegemons lean on Festivals/Reform and Fortifications until a coalition strikes.'
+      }
+    };
+
+    const actionLabels = ['War / Raid', 'Fortify', 'Trade / Diplo', 'Expand', 'Subvert / Spy', 'Reform / Fest'];
+    const causeTags = ['GRUDGE', 'BORDER_FEAR', 'GOLD_GREED', 'ZEAL_HERESY', 'HEGEMON_THREAT', 'DECADENCE_ROT', 'FAMINE_DESPERATION', 'RECENT_WIN_BIAS'];
+
+    const byteFields = [
+      { range: '0..3', name: 'Bytes 0..3: uint32_t tick (4 B)', val: '0x000010E0 (Tick 4,320)', desc: 'Monotonic simulation tick counter. Covers >2,000 simulated years at 1 tick/15s or >4,000 years at 1 tick/30s without wrap-around.' },
+      { range: '4', name: 'Byte 4: uint8_t event_type (1 B)', val: '0x04 (EVT_CAPITAL_SACK)', desc: 'Canonical enum (0–255): War Declared, Peace Treaty, Province Capture, Capital Sack, Revolt, Schism, Ruler Death, Plague Peak, Era Shift, Envoy.' },
+      { range: '5', name: 'Byte 5: uint8_t salience_cause (1 B)', val: '0x0C (Salience 12 | GRUDGE)', desc: 'Lower 4 bits = Salience (0–15; >=12 enters permanent Annals). Upper 4 bits = dominant Utility AI cause_tag (0–15) for deterministic storytelling.' },
+      { range: '6', name: 'Byte 6: uint8_t actor_a (1 B)', val: '0x03 (Ironclads of Vael)', desc: 'Initiating faction ID (0–15), rebel tag, or foreign ESP-NOW board ID (0xF0..0xFE).' },
+      { range: '7', name: 'Byte 7: uint8_t actor_b (1 B)', val: '0x00 (Kingdom of Aurelia)', desc: 'Target faction or foreign board ID (0xFF = self / world-wide event).' },
+      { range: '8', name: 'Byte 8: uint8_t region_id (1 B)', val: '0x00 (Province #0 Crownport)', desc: 'Province node ID (0–47), or 0xFF for global Era / season shifts.' },
+      { range: '9', name: 'Byte 9: uint8_t era_id (1 B)', val: '0x03 (ERA_AGE_OF_ASH)', desc: 'Active World Era ID at the moment the milestone occurred.' },
+      { range: '10..11', name: 'Bytes 10..11: int16_t mag_a (2 B)', val: '2,400 (Casualties / Delta)', desc: 'Primary signed metric: battle casualties, treasury delta, tech tier jump, or opinion swing.' },
+      { range: '12..13', name: 'Bytes 12..13: int16_t mag_b (2 B)', val: '11 (Provinces Held)', desc: 'Secondary signed metric: remaining provinces, surviving pop, or active plague load.' },
+      { range: '14..15', name: 'Bytes 14..15: uint16_t aux_ref (2 B)', val: '0x0412 (Parent Event #1042)', desc: 'Causal parent event index in ring buffer (enabling backward story chaining) or deterministic Tracery flavor seed.' }
+    ];
+
+    const pitfallsData = [
+      { title: 'Integer Wrap-Around & "Mudflation"', desc: 'Use saturating math (sat_add_u16) and proportional army/fort upkeep sinks so treasuries never peg at 65,535.' },
+      { title: 'Ping-Pong Border Wars', desc: 'Enforce 30–60 tick post-war truces, a 25-tick war-zone resettlement lockout, and rising war_exhaustion.' },
+      { title: 'Permanent Peace "Hugboxes"', desc: 'Scale border friction linearly with shared frontiers and decay alliance trust when no common rival exists.' },
+      { title: 'Rebellion Death-Spirals vs. Paper Tigers', desc: 'Scale rebel levies to local unrest, then apply a temporary "Recent Uprising" unrest cooldown if crushed.' },
+      { title: 'Chronicle Log Floods & Template Fatigue', desc: 'Gate combat events to war start, capture, capital sack, >30% decisive battle, and peace; add template cooldowns.' },
+      { title: 'Wi-Fi DRAM Starvation & Stack Overflows', desc: 'Enable ESP-IDF Memory-Saving Wi-Fi rank (+25.7 KB DRAM), Task WDT, and monitor heap/stack high-water marks.' },
+      { title: 'Unpaced ESP-NOW & Single-Sector Flash Wear', desc: 'Use one-in-flight TX callback pacing and rotate hourly snapshots across a 64-sector circular flash partition.' }
+    ];
+
+    function renderPrecedents(filter) {
+      const grid = document.getElementById('precedent-grid');
+      const items = filter === 'all' ? precedentsData : precedentsData.filter(d => d.cat === filter);
+      grid.innerHTML = items.map(item => `
+        <article class="bg-parchment rounded-xl border border-sandDark p-4 flex flex-col justify-between hover:border-copper transition">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded ${item.cat === 'mcu' ? 'bg-copperLight text-copper' : 'bg-tealLight text-tealPatina'}">${item.badge}</span>
+              <span class="text-[11px] font-mono text-inkMuted uppercase">${item.cat === 'mcu' ? 'Hardware / Retro' : 'Story Engine'}</span>
+            </div>
+            <h4 class="font-bold text-sm text-ink mb-1.5">${item.title}</h4>
+            <p class="text-xs text-inkMuted leading-relaxed">${item.takeaway}</p>
+          </div>
+        </article>
+      `).join('');
+    }
+
+    document.getElementById('precedent-filters').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-filter]');
+      if (!btn) return;
+      document.querySelectorAll('#precedent-filters .tab-btn').forEach(b => {
+        b.classList.remove('active', 'bg-ink', 'text-parchment');
+        b.classList.add('bg-parchment', 'text-ink');
+      });
+      btn.classList.add('active');
+      btn.classList.remove('bg-parchment', 'text-ink');
+      renderPrecedents(btn.dataset.filter);
+    });
+
+    document.getElementById('cycle-stages').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-stage]');
+      if (!btn) return;
+      document.querySelectorAll('.cycle-btn').forEach(b => {
+        b.classList.remove('border-2', 'border-copper', 'shadow-sm');
+        b.classList.add('border', 'border-sandDark');
+      });
+      btn.classList.remove('border', 'border-sandDark');
+      btn.classList.add('border-2', 'border-copper', 'shadow-sm');
+      document.getElementById('cycle-detail').innerHTML = cycleStagesData[Number(btn.dataset.stage)];
+    });
+
+    function renderTropes(query = '') {
+      const q = query.trim().toLowerCase();
+      const filtered = tropesData.filter(t =>
+        !q ||
+        t.name.toLowerCase().includes(q) ||
+        t.src.toLowerCase().includes(q) ||
+        t.adapt.toLowerCase().includes(q) ||
+        t.arch.toLowerCase().includes(q)
+      );
+      document.getElementById('trope-tbody').innerHTML = filtered.map(t => `
+        <tr class="hover:bg-parchment/70 transition">
+          <td class="px-4 py-3 font-bold text-ink">${t.name}</td>
+          <td class="px-4 py-3 text-inkMuted font-medium">${t.src}</td>
+          <td class="px-4 py-3 text-inkMuted">${t.adapt}</td>
+          <td class="px-4 py-3 text-ink">${t.arch}</td>
+          <td class="px-4 py-3 text-right font-mono font-semibold text-copper whitespace-nowrap">${t.ram}</td>
+        </tr>
+      `).join('');
+    }
+
+    document.getElementById('trope-search').addEventListener('input', (e) => {
+      renderTropes(e.target.value);
+    });
+
+    const aiRamCtx = document.getElementById('aiRamChart').getContext('2d');
+    new Chart(aiRamCtx, {
+      type: 'bar',
+      data: {
+        labels: [
+          ['Tabular', 'Q-Learning'],
+          ['Tiny MLP', '(fp32)'],
+          ['Tiny MLP', '(int8/16)'],
+          ['Utility AI +', 'Traits (v1)'],
+          ['Bandit EWMA', '(16 Factions)'],
+          ['Memetic', 'Culture (48R)']
+        ],
+        datasets: [{
+          label: 'SRAM Footprint (KB)',
+          data: [136.7, 8.88, 2.44, 2.0, 0.38, 0.25],
+          backgroundColor: ['#991B1B', '#D97706', '#0F766E', '#B45309', '#0F766E', '#3F6212'],
+          borderRadius: 6
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => `${ctx.parsed.x} KB across 16 factions`
+            }
+          }
+        },
+        scales: {
+          x: {
+            type: 'logarithmic',
+            title: { display: true, text: 'SRAM Footprint in KB (Log Scale)', font: { size: 11 } },
+            ticks: {
+              callback: (v) => [0.2, 1, 5, 25, 150].includes(v) ? v + ' KB' : ''
+            }
+          },
+          y: {
+            ticks: { font: { size: 11 } }
+          }
+        }
+      }
+    });
+
+    let currentArch = 'raider';
+    let currentProbs = [];
+    const softmaxCtx = document.getElementById('softmaxChart').getContext('2d');
+    const softmaxChart = new Chart(softmaxCtx, {
+      type: 'bar',
+      data: {
+        labels: actionLabels,
+        datasets: [{
+          label: 'Selection Probability (%)',
+          data: [45, 5, 8, 24, 12, 6],
+          backgroundColor: ['#B45309', '#64748B', '#0F766E', '#D97706', '#475569', '#3F6212'],
+          borderRadius: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => `Probability: ${ctx.parsed.y.toFixed(1)}%`
+            }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            max: 100,
+            title: { display: true, text: 'Boltzmann Probability (%)', font: { size: 11 } }
+          },
+          x: {
+            ticks: { font: { size: 11 } }
+          }
+        }
+      }
+    });
+
+    function updateSoftmax() {
+      const T = Number(document.getElementById('temp-slider').value);
+      const crisis = Number(document.getElementById('crisis-slider').value);
+      const arch = archetypes[currentArch];
+
+      let tempDesc = 'Balanced';
+      if (T <= 10) tempDesc = 'Robotic';
+      else if (T >= 30) tempDesc = 'Chaotic';
+      document.getElementById('temp-val').textContent = `T = ${T} (${tempDesc})`;
+      document.getElementById('crisis-val').textContent = `${crisis} / 100`;
+      document.getElementById('arch-traits').textContent = arch.traits;
+      document.getElementById('ai-narrative-explain').textContent = arch.note;
+
+      const factor = (crisis - 35) / 65;
+      const utilities = arch.base.map((u, idx) => Math.max(0, Math.min(100, u + arch.crisisMod[idx] * factor)));
+      const uMax = Math.max(...utilities);
+      const exps = utilities.map(u => Math.exp((u - uMax) / T));
+      const sumExp = exps.reduce((a, b) => a + b, 0);
+      currentProbs = exps.map(e => (e / sumExp) * 100);
+
+      softmaxChart.data.datasets[0].data = currentProbs;
+      softmaxChart.update();
+    }
+
+    document.getElementById('archetype-btns').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-arch]');
+      if (!btn) return;
+      document.querySelectorAll('.arch-btn').forEach(b => {
+        b.classList.remove('active', 'bg-ink', 'text-white', 'border-ink');
+        b.classList.add('bg-white', 'text-ink', 'border-sandDark');
+      });
+      btn.classList.add('active', 'bg-ink', 'text-white', 'border-ink');
+      btn.classList.remove('bg-white', 'text-ink', 'border-sandDark');
+      currentArch = btn.dataset.arch;
+      updateSoftmax();
+    });
+
+    document.getElementById('temp-slider').addEventListener('input', updateSoftmax);
+    document.getElementById('crisis-slider').addEventListener('input', updateSoftmax);
+
+    document.getElementById('roll-ai-btn').addEventListener('click', () => {
+      const r = Math.random() * 100;
+      let acc = 0;
+      let chosen = 0;
+      for (let i = 0; i < currentProbs.length; i++) {
+        acc += currentProbs[i];
+        if (r <= acc) {
+          chosen = i;
+          break;
+        }
+      }
+      const causeMap = ['GRUDGE', 'BORDER_FEAR', 'GOLD_GREED', 'RECENT_WIN_BIAS', 'HEGEMON_THREAT', 'ZEAL_HERESY'];
+      const badge = document.getElementById('last-roll-badge');
+      badge.textContent = `Rolled: ${actionLabels[chosen]} (${currentProbs[chosen].toFixed(1)}%) • cause=${causeMap[chosen]}`;
+    });
+
+    const factionPalette = [
+      { name: 'Aurelia', color: '#B45309', fill: 'rgba(180, 83, 9, 0.28)' },
+      { name: 'Vael Ironclads', color: '#0F766E', fill: 'rgba(15, 118, 110, 0.28)' },
+      { name: 'Sylvan Pact', color: '#3F6212', fill: 'rgba(63, 98, 18, 0.28)' },
+      { name: 'Kaelen Remnant', color: '#991B1B', fill: 'rgba(153, 27, 27, 0.28)' }
+    ];
+    const biomes = ['COAST | PORT', 'RIVER | FERTILE', 'HIGHLAND | IRON', 'FOREST | TIMBER'];
+    const placeNames = [
+      'Crownport', 'Vaelreach', 'Oakhaven', 'Ironcrag', 'Mistford', 'Sunspear', 'Ashenvale', 'Saltmere',
+      'Thornwall', 'Goldcrest', 'Deepwater', 'Frostgate', 'Redwatch', 'Starfall', 'Amberhold', 'Briarwood',
+      'Stonebridge', 'Galehaven', 'Highspire', 'Shadowfen', 'Coppervein', 'Dawnwatch', 'Stormcape', 'Silverrun',
+      'Mirekeep', 'Westport', 'Eastwatch', 'Barrowhill', 'Cinderford', 'Pinecrest', 'Tidewater', 'Duskhollow',
+      'Wolfden', 'Harborlight', 'Cragmoor', 'Fernhollow', 'Brineport', 'Flintridge', 'Clearwater', 'Northkeep',
+      'Southbay', 'Wildwood', 'Orecreek', 'Skyreach', 'Lowmarsh', 'Hearthstone', 'Driftwood', 'Emberfall'
+    ];
+
+    let simSeed = 42;
+    let simTick = 120;
+    let selectedNodeIdx = 0;
+    let nodes = [];
+    let voronoiGrid = null;
+
+    function mulberry32(a) {
+      return function () {
+        let t = a += 0x6D2B79F5;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function generateIsland(seed) {
+      const rng = mulberry32(seed);
+      const W = 640;
+      const H = 420;
+      nodes = [];
+      const cols = 8;
+      const rows = 6;
+      const cellW = (W - 140) / cols;
+      const cellH = (H - 90) / rows;
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const idx = r * cols + c;
+          const nx = (c + 0.5) / cols - 0.5;
+          const ny = (r + 0.5) / rows - 0.5;
+          const radial = Math.sqrt(nx * nx + ny * ny);
+          const pull = 1 - radial * 0.35;
+          const x = Math.round(W / 2 + (nx * (W - 140) * pull) + (rng() - 0.5) * cellW * 0.65);
+          const y = Math.round(H / 2 + (ny * (H - 90) * pull) + (rng() - 0.5) * cellH * 0.65);
+          const owner = (c < 4 && r < 3) ? 0 : (c >= 4 && r < 3) ? 1 : (c < 4 && r >= 3) ? 2 : 3;
+          const isEdge = r === 0 || r === rows - 1 || c === 0 || c === cols - 1;
+          nodes.push({
+            id: idx,
+            name: placeNames[idx],
+            x,
+            y,
+            owner,
+            biome: isEdge ? biomes[0] : biomes[1 + (idx % 3)],
+            pop: 4500 + Math.floor(rng() * 14000),
+            unrest: 10 + Math.floor(rng() * 45),
+            depletion: Math.floor(rng() * 40),
+            culture: [
+              Math.floor(rng() * 256),
+              Math.floor(rng() * 256),
+              Math.floor(rng() * 256),
+              Math.floor(rng() * 256)
+            ],
+            neighbors: [],
+            portal: isEdge && (idx === 7 || idx === 23)
+          });
+        }
+      }
+
+      for (let i = 0; i < nodes.length; i++) {
+        const dists = [];
+        for (let j = 0; j < nodes.length; j++) {
+          if (i === j) continue;
+          const d = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y);
+          if (d < 105) dists.push({ j, d });
+        }
+        dists.sort((a, b) => a.d - b.d);
+        dists.slice(0, 4).forEach(item => {
+          if (!nodes[i].neighbors.includes(item.j)) nodes[i].neighbors.push(item.j);
+          if (!nodes[item.j].neighbors.includes(i)) nodes[item.j].neighbors.push(i);
+        });
+      }
+
+      const step = 4;
+      const gw = Math.ceil(W / step);
+      const gh = Math.ceil(H / step);
+      voronoiGrid = new Int8Array(gw * gh);
+      for (let gy = 0; gy < gh; gy++) {
+        for (let gx = 0; gx < gw; gx++) {
+          const px = gx * step;
+          const py = gy * step;
+          let bestD = Infinity;
+          let bestIdx = -1;
+          for (let i = 0; i < nodes.length; i++) {
+            const d = (px - nodes[i].x) ** 2 + (py - nodes[i].y) ** 2;
+            if (d < bestD) {
+              bestD = d;
+              bestIdx = i;
+            }
+          }
+          const dx = (px - W / 2) / (W * 0.44);
+          const dy = (py - H / 2) / (H * 0.43);
+          const coastNoise = Math.sin(px * 0.03 + seed) * 0.08 + Math.cos(py * 0.04 - seed) * 0.08;
+          if (dx * dx + dy * dy + coastNoise > 0.92 && bestD > 2600) {
+            voronoiGrid[gy * gw + gx] = -1;
+          } else {
+            voronoiGrid[gy * gw + gx] = bestIdx;
+          }
+        }
+      }
+      updateInspector();
+      drawArchipelago();
+    }
+
+    function drawArchipelago() {
+      const canvas = document.getElementById('archipelagoCanvas');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      const showVoronoi = document.getElementById('toggle-voronoi').checked;
+      const showGraph = document.getElementById('toggle-graph').checked;
+      const showPortal = document.getElementById('toggle-portal').checked;
+
+      ctx.fillStyle = '#D5E5E3';
+      ctx.fillRect(0, 0, W, H);
+
+      const step = 4;
+      const gw = Math.ceil(W / step);
+      const gh = Math.ceil(H / step);
+
+      if (voronoiGrid) {
+        for (let gy = 0; gy < gh; gy++) {
+          for (let gx = 0; gx < gw; gx++) {
+            const cellIdx = voronoiGrid[gy * gw + gx];
+            if (cellIdx === -1) continue;
+            const node = nodes[cellIdx];
+            ctx.fillStyle = showVoronoi ? factionPalette[node.owner].fill : 'rgba(242, 236, 225, 0.92)';
+            ctx.fillRect(gx * step, gy * step, step, step);
+
+            const rightIdx = gx + 1 < gw ? voronoiGrid[gy * gw + gx + 1] : -1;
+            const downIdx = gy + 1 < gh ? voronoiGrid[(gy + 1) * gw + gx] : -1;
+            if (rightIdx === -1 || downIdx === -1) {
+              ctx.fillStyle = '#0F766E';
+              ctx.fillRect(gx * step, gy * step, 2, 2);
+            } else if (showVoronoi && (nodes[rightIdx].owner !== node.owner || nodes[downIdx].owner !== node.owner)) {
+              ctx.fillStyle = '#1E242B';
+              ctx.fillRect(gx * step, gy * step, 2, 2);
+            } else if (rightIdx !== cellIdx || downIdx !== cellIdx) {
+              ctx.fillStyle = 'rgba(30, 36, 43, 0.14)';
+              ctx.fillRect(gx * step, gy * step, 1, 1);
+            }
+          }
+        }
+      }
+
+      if (showPortal) {
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = '#0F766E';
+        ctx.lineWidth = 2;
+        nodes.filter(n => n.portal).forEach(p => {
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(W - 14, p.y - 18);
+          ctx.stroke();
+        });
+        ctx.restore();
+        ctx.fillStyle = '#0F766E';
+        ctx.font = 'bold 10px monospace';
+        ctx.fillText('ESP-NOW BOARD B ->', W - 122, 22);
+      }
+
+      if (showGraph) {
+        ctx.strokeStyle = 'rgba(30, 36, 43, 0.25)';
+        ctx.lineWidth = 1;
+        nodes.forEach(n => {
+          n.neighbors.forEach(nbIdx => {
+            if (nbIdx > n.id) {
+              ctx.beginPath();
+              ctx.moveTo(n.x, n.y);
+              ctx.lineTo(nodes[nbIdx].x, nodes[nbIdx].y);
+              ctx.stroke();
+            }
+          });
+        });
+      }
+
+      nodes.forEach(n => {
+        const isSel = n.id === selectedNodeIdx;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, isSel ? 7.5 : 5, 0, Math.PI * 2);
+        ctx.fillStyle = factionPalette[n.owner].color;
+        ctx.fill();
+        ctx.lineWidth = isSel ? 2.5 : 1.5;
+        ctx.strokeStyle = isSel ? '#FFFFFF' : '#1E242B';
+        ctx.stroke();
+      });
+    }
+
+    function updateInspector() {
+      const n = nodes[selectedNodeIdx];
+      if (!n) return;
+      const fac = factionPalette[n.owner];
+      document.getElementById('insp-title').textContent = `Province #${n.id} — ${n.name}`;
+      const pill = document.getElementById('insp-owner-pill');
+      pill.textContent = fac.name;
+      pill.style.backgroundColor = fac.color;
+      document.getElementById('insp-biome').textContent = n.biome;
+      document.getElementById('insp-pop').textContent = n.pop.toLocaleString();
+      document.getElementById('insp-unrest').textContent = `${n.unrest} / 255`;
+      document.getElementById('insp-depl').textContent = `${n.depletion} / 255`;
+
+      let low = 0;
+      let high = 0;
+      n.neighbors.forEach(nb => {
+        if (nb < 32) low = (low | (1 << nb)) >>> 0;
+        else high = (high | (1 << (nb - 32))) >>> 0;
+      });
+      const hexStr = '0x' + high.toString(16).toUpperCase().padStart(8, '0') + low.toString(16).toUpperCase().padStart(8, '0');
+      document.getElementById('insp-mask').textContent = hexStr;
+      document.getElementById('insp-cult').textContent = '[' + n.culture.map(c => '0x' + c.toString(16).toUpperCase().padStart(2, '0')).join(', ') + ']';
+    }
+
+    document.getElementById('archipelagoCanvas').addEventListener('click', (e) => {
+      const rect = e.target.getBoundingClientRect();
+      const scaleX = e.target.width / rect.width;
+      const scaleY = e.target.height / rect.height;
+      const cx = (e.clientX - rect.left) * scaleX;
+      const cy = (e.clientY - rect.top) * scaleY;
+      let best = 0;
+      let bestD = Infinity;
+      nodes.forEach((n, i) => {
+        const d = Math.hypot(n.x - cx, n.y - cy);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      });
+      selectedNodeIdx = best;
+      updateInspector();
+      drawArchipelago();
+    });
+
+    ['toggle-voronoi', 'toggle-graph', 'toggle-portal'].forEach(id => {
+      document.getElementById(id).addEventListener('change', drawArchipelago);
+    });
+
+    document.getElementById('sim-step-btn').addEventListener('click', () => {
+      simTick += 4;
+      const borderNodes = nodes.filter(n => n.neighbors.some(nb => nodes[nb].owner !== n.owner));
+      const logEl = document.getElementById('sim-live-log');
+      if (borderNodes.length > 0) {
+        const target = borderNodes[Math.floor(Math.random() * borderNodes.length)];
+        const enemyNbs = target.neighbors.filter(nb => nodes[nb].owner !== target.owner);
+        const attacker = nodes[enemyNbs[Math.floor(Math.random() * enemyNbs.length)]];
+        const oldOwner = factionPalette[target.owner].name;
+        const newOwner = factionPalette[attacker.owner].name;
+        target.owner = attacker.owner;
+        target.unrest = Math.min(240, target.unrest + 35);
+        target.depletion = Math.min(255, target.depletion + 14);
+        selectedNodeIdx = target.id;
+        logEl.innerHTML = `
+          <div class="font-bold text-ink">Recent Island Chronicle:</div>
+          <div>• [T+${simTick}] <strong>${newOwner}</strong> seized <strong>${target.name}</strong> from ${oldOwner} (salience=8, cause=BORDER_FEAR).</div>
+        `;
+      }
+      const eras = ['Age of Foundations', 'Age of Three Powers', 'Golden Age', 'Age of Ash'];
+      const activeEra = eras[Math.floor(simTick / 160) % eras.length];
+      document.getElementById('map-tick-badge').textContent = `Tick: ${simTick} • Era: ${activeEra}`;
+      updateInspector();
+      drawArchipelago();
+    });
+
+    document.getElementById('sim-reseed-btn').addEventListener('click', () => {
+      simSeed += 17;
+      simTick = 0;
+      generateIsland(simSeed);
+    });
+
+    function renderByteGrid() {
+      const grid = document.getElementById('byte-grid');
+      grid.innerHTML = byteFields.map((f, idx) => `
+        <button data-bidx="${idx}" class="byte-cell ${idx === 0 ? 'selected' : ''} col-span-2 sm:col-span-2 lg:col-span-2 bg-white rounded-lg border border-sandDark p-2 text-left cursor-pointer">
+          <div class="font-mono text-[10px] text-copper font-bold">B ${f.range}</div>
+          <div class="font-mono text-[11px] font-semibold text-ink truncate">${f.name.split(':')[1].trim().split(' ')[1]}</div>
+        </button>
+      `).join('');
+    }
+
+    document.getElementById('byte-grid').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-bidx]');
+      if (!btn) return;
+      document.querySelectorAll('.byte-cell').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      const f = byteFields[Number(btn.dataset.bidx)];
+      document.getElementById('byte-field-name').textContent = f.name;
+      document.getElementById('byte-field-val').textContent = f.val;
+      document.getElementById('byte-field-desc').textContent = f.desc;
+    });
+
+    const dramCtx = document.getElementById('dramChart').getContext('2d');
+    new Chart(dramCtx, {
+      type: 'bar',
+      data: {
+        labels: [
+          ['ESP32-S3 / C6', 'MemSave Wi-Fi'],
+          ['ESP32-S3 / C6', 'Default Wi-Fi'],
+          ['ESP32-C5', '384 KB Slim']
+        ],
+        datasets: [
+          {
+            label: 'WorldState (3.6 KB)',
+            data: [3.6, 3.6, 3.6],
+            backgroundColor: '#B45309'
+          },
+          {
+            label: 'HistEvent Ring (32 / 16 KB)',
+            data: [32.0, 32.0, 16.0],
+            backgroundColor: '#0F766E'
+          },
+          {
+            label: 'AI / Stacks / Glue (~24 KB)',
+            data: [24.0, 24.0, 24.0],
+            backgroundColor: '#64748B'
+          },
+          {
+            label: 'Free DRAM Headroom (KB)',
+            data: [110.6, 84.9, 60.0],
+            backgroundColor: '#CBD5E1'
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(1)} KB`
+            }
+          }
+        },
+        scales: {
+          x: { stacked: true, ticks: { font: { size: 11 } } },
+          y: {
+            stacked: true,
+            title: { display: true, text: 'App Internal DRAM (KB)', font: { size: 11 } }
+          }
+        }
+      }
+    });
+
+    const cadenceSteps = [
+      { label: '15 sec / tick (5,760 ticks/day)', ticksPerDay: 5760 },
+      { label: '30 sec / tick (2,880 ticks/day)', ticksPerDay: 2880 },
+      { label: '60 sec / tick (1,440 ticks/day)', ticksPerDay: 1440 },
+      { label: '5 min / tick (288 ticks/day)', ticksPerDay: 288 },
+      { label: '1 hr / tick (24 ticks/day)', ticksPerDay: 24 }
+    ];
+    let flashCycles = 100000;
+
+    function updateStorageCalc() {
+      const cIdx = Number(document.getElementById('cadence-slider').value);
+      const rate = Number(document.getElementById('evrate-slider').value) / 100;
+      const cad = cadenceSteps[cIdx];
+
+      document.getElementById('cadence-label').textContent = cad.label;
+      document.getElementById('evrate-label').textContent = `${rate.toFixed(2)} events / tick`;
+
+      const dailyEvents = cad.ticksPerDay * rate;
+      const rawKB = (dailyEvents * 16) / 1024;
+      const compKB = rawKB * 0.55;
+      const retentionDays = 30.0 / Math.max(0.05, rawKB);
+      const years = (flashCycles * 64) / (24 * 365.25);
+
+      document.getElementById('calc-daily-kb').textContent = `${rawKB.toFixed(1)} KB / ${compKB.toFixed(1)} KB`;
+      document.getElementById('calc-retention').textContent = `${retentionDays.toFixed(1)} days in 30 KB rolling ring`;
+      document.getElementById('calc-flash-life').textContent = `${years.toFixed(1)} Years`;
+    }
+
+    document.getElementById('cadence-slider').addEventListener('input', updateStorageCalc);
+    document.getElementById('evrate-slider').addEventListener('input', updateStorageCalc);
+    document.getElementById('flash-10k').addEventListener('click', () => {
+      flashCycles = 10000;
+      document.getElementById('flash-10k').classList.add('active', 'bg-ink', 'text-white', 'border-ink');
+      document.getElementById('flash-100k').classList.remove('active', 'bg-ink', 'text-white', 'border-ink');
+      document.getElementById('flash-100k').classList.add('bg-parchment', 'text-ink', 'border-sandDark');
+      updateStorageCalc();
+    });
+    document.getElementById('flash-100k').addEventListener('click', () => {
+      flashCycles = 100000;
+      document.getElementById('flash-100k').classList.add('active', 'bg-ink', 'text-white', 'border-ink');
+      document.getElementById('flash-10k').classList.remove('active', 'bg-ink', 'text-white', 'border-ink');
+      document.getElementById('flash-10k').classList.add('bg-parchment', 'text-ink', 'border-sandDark');
+      updateStorageCalc();
+    });
+
+    function renderPitfalls() {
+      const list = document.getElementById('pitfall-list');
+      list.innerHTML = pitfallsData.map((p, idx) => `
+        <label class="flex items-start gap-2.5 bg-white p-2.5 rounded-lg border border-sandDark cursor-pointer hover:border-copper transition">
+          <input type="checkbox" class="pitfall-chk mt-0.5 accent-amber-700 cursor-pointer" data-pidx="${idx}" />
+          <div class="text-xs">
+            <div class="font-bold text-ink">${idx + 1}. ${p.title}</div>
+            <div class="text-inkMuted leading-snug mt-0.5">${p.desc}</div>
+          </div>
+        </label>
+      `).join('');
+    }
+
+    document.getElementById('pitfall-list').addEventListener('change', () => {
+      const checked = document.querySelectorAll('.pitfall-chk:checked').length;
+      document.getElementById('checklist-progress').textContent = `${checked} / 7 Verified`;
+    });
+
+    document.querySelectorAll('.nav-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        document.querySelectorAll('.nav-pill').forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+      });
+    });
+
+    renderPrecedents('all');
+    renderTropes('');
+    updateSoftmax();
+    generateIsland(simSeed);
+    renderByteGrid();
+    updateStorageCalc();
+    renderPitfalls();
+  </script>
+</body>
+</html>

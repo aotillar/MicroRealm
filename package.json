@@ -1,0 +1,10 @@
+{
+  "name": "tiny-civilizations-esp32",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "soak": "node scripts/soak/run_soak.js",
+    "soak:archipelago": "node scripts/soak/run_archipelago_soak.js"
+  }
+}

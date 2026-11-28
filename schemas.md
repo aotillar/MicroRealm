@@ -1,0 +1,153 @@
+# Tiny Civilizations — Binary Schemas & Wire Contracts
+
+All multi-byte integers are **little-endian**. All C/C++ structs use `__attribute__((packed))` and must pass `static_assert(sizeof(...) == EXPECTED_BYTES)` at compile time. JavaScript `DataView` readers/writers MUST use `littleEndian = true`.
+
+---
+
+## 1. WorldState Memory Map (3,648 Bytes Total)
+
+| Section | Offset (Bytes) | Size (Bytes) | Count × Stride |
+| :--- | :--- | :--- | :--- |
+| `WorldHeader` | `0` | `64` | `1 × 64 B` |
+| `Region[48]` | `64` | `1,536` | `48 × 32 B` |
+| `Faction[16]` | `1,600` | `2,048` | `16 × 128 B` |
+| **Total `WorldState`** | **`0..3647`** | **`3,648`** | Fits in 1× 4,096 B flash sector |
+
+### 1.1 `WorldHeader` (64 Bytes)
+```c
+typedef struct __attribute__((packed)) {
+    uint32_t world_seed;        // 0..3   Genesis seed from esp_fill_random()
+    uint32_t tick;              // 4..7   Monotonic simulation tick
+    uint32_t board_id;          // 8..11  Lower 32 bits of factory eFuse MAC
+    uint32_t prng_state[4];     // 12..27 Xoshiro128++ state
+    uint8_t  era_id;            // 28     Current WorldEra enum
+    uint8_t  global_season;     // 29     Current GlobalSeason enum
+    uint16_t era_ticks;         // 30..31 Ticks spent in current era
+    uint16_t season_ticks;      // 32..33 Ticks spent in current season
+    uint8_t  storyteller_chaos; // 34     0..255 chaos modulation
+    uint8_t  active_factions;   // 35     Cached count of alive factions (0..16)
+    uint16_t world_age_hr;      // 36..37 Elapsed real-equivalent hours (for ESP-NOW beacons)
+    uint16_t total_annals;      // 38..39 Count of landmark events recorded
+    uint32_t crc32;             // 40..43 CRC32 over WorldState (with this field zeroed)
+    uint8_t  reserved[20];      // 44..63 Zero-filled for future expansion
+} WorldHeader;                  // 64 bytes exact
+```
+
+### 1.2 `Region` (32 Bytes × 48 = 1,536 Bytes)
+```c
+typedef struct __attribute__((packed)) {
+    uint64_t adj_mask;          // 0..7   Bitmask of neighboring regions (bits 0..47)
+    uint16_t population;        // 8..9   Saturating 0..65535
+    uint16_t prosperity;        // 10..11 Saturating economic base 0..65535
+    int16_t  coord_x;           // 12..13 Shared Voronoi X seed (0..1000)
+    int16_t  coord_y;           // 14..15 Shared Voronoi Y seed (0..1000)
+    uint8_t  owner_id;          // 16     0..15 faction ID, 0xFF = unowned/ruins
+    uint8_t  core_owner_id;     // 17     Ancestral core faction ID (0xFF = none)
+    uint8_t  biome_flags;       // 18     Bits 0..3: BiomeType; Bit4:Coast, Bit5:Mtn, Bit6:River, Bit7:Portal
+    uint8_t  resource_type;     // 19     Primary resource enum (Grain, Iron, Gold, Timber, Spice, etc.)
+    uint8_t  unrest;            // 20     0..255 local revolt pressure
+    uint8_t  separatism;        // 21     0..255 non-core autonomy/revolt drag
+    uint8_t  fortification;     // 22     0..255 defensive level
+    uint8_t  plague_load;       // 23     0..255 active epidemic intensity
+    uint8_t  culture[4];        // 24..27 4-axis Axelrod cultural vector
+    uint8_t  garrison;          // 28     0..255 standing local defense force
+    uint8_t  depletion;         // 29     0..255 resource exhaustion level
+    uint8_t  portal_peer_idx;   // 30     0xFF = local/unpaired; 0..19 = ESP-NOW peer slot
+    uint8_t  climate_mod;       // 31     Signed-offset or 0..255 local season/razed lockout timer
+} Region;                       // 32 bytes exact
+```
+
+### 1.3 `DiplomacySlot` (4 Bytes) & `Faction` (128 Bytes × 16 = 2,048 Bytes)
+```c
+typedef struct __attribute__((packed)) {
+    int8_t   opinion;           // 0      -128..+127 bilateral relation
+    uint8_t  grudge;            // 1      0..255 decaying grievance memory
+    uint8_t  ae_threat;         // 2      0..255 perceived aggressive expansion
+    uint8_t  truce_flags;       // 3      Bits 0..5: truce ticks/4; Bit6:AtWar; Bit7:Allied
+} DiplomacySlot;                // 4 bytes exact
+
+typedef struct __attribute__((packed)) {
+    uint16_t treasury;          // 0..1   Saturating gold reserve
+    uint16_t manpower;          // 2..3   Saturating levy pool
+    uint16_t renown;            // 4..5   Historical prestige
+    uint16_t peace_ticks;       // 6..7   Consecutive ticks at peace (Peace Boredom)
+    uint16_t war_ticks;         // 8..9   Consecutive ticks at war (War Boredom)
+    uint16_t name_seed;         // 10..11 Deterministic PC Chronicler name/heraldry seed
+    uint16_t ruler_name_seed;   // 12..13 Current monarch name seed
+    int16_t  era_score;         // 14..15 Progress toward Golden/Dark/Heroic Age
+    int16_t  bandit_bias[6];    // 16..27 EWMA payoff memory for 6 macro actions (Q8.8)
+    int8_t   traits[8];         // 28..35 boldness, greed, honor, zeal, paranoia, curiosity, rationality, mercy
+    uint8_t  action_cd[8];      // 36..43 Per-action cooldowns / inertia counters
+    uint8_t  culture[4];        // 44..47 Official state 4-axis culture vector
+    uint8_t  alive_flags;       // 48     Bit0:Alive, Bit1:Hegemon, Bit2:DarkAge, Bit3:GoldenAge, Bit4:HeroicAge
+    uint8_t  capital_region;    // 49     0..47 (0xFF if none)
+    uint8_t  tech_level;        // 50     0..255 (Q4.4 or discrete tiers)
+    uint8_t  decadence;         // 51     0..255 elder empire rot
+    uint8_t  war_exhaustion;    // 52     0..255
+    uint8_t  legitimacy;        // 53     0..255 (low legitimacy triggers partition)
+    uint8_t  ruler_age;         // 54     In sim years/pulses
+    uint8_t  ruler_max_age;     // 55     Target mortality curve inflection
+    uint8_t  hegemon_lives;     // 56     Remaining coalition sessions (starts at 3)
+    uint8_t  num_regions;       // 57     Cached province count (0..48)
+    uint8_t  color_hue;         // 58     0..255 deterministic map hue
+    uint8_t  ideology;          // 59     Domain / ethos enum
+    uint8_t  dynasty_gen;       // 60     Dynasty generation counter
+    uint8_t  active_coalition_target; // 61 Faction ID or 0xFF
+    uint8_t  recent_uprising_cd;// 62     Rebellion suppression cooldown
+    uint8_t  reserved;          // 63     Alignment padding
+    DiplomacySlot diplomacy[16];// 64..127 Peer relations (16 × 4 B = 64 B)
+} Faction;                      // 128 bytes exact
+```
+
+---
+
+## 2. `HistEvent` (16 Bytes Exact)
+```c
+typedef struct __attribute__((packed)) {
+    uint32_t tick;              // 0..3   Monotonic sim tick
+    uint8_t  event_type;        // 4      EventType enum (0..255)
+    uint8_t  salience_cause;    // 5      Bits 0..3: Salience (0..15); Bits 4..7: CauseTag (0..15)
+    uint8_t  actor_a;           // 6      Initiator faction (0..15), rebel, or foreign board (0xF0..0xFE)
+    uint8_t  actor_b;           // 7      Target faction/board (0xFF = none/self)
+    uint8_t  region_id;         // 8      Province 0..47 (0xFF = world-wide)
+    uint8_t  era_id;            // 9      Active WorldEra
+    int16_t  mag_a;             // 10..11 Primary metric (casualties, gold delta, tech tier)
+    int16_t  mag_b;             // 12..13 Secondary metric (provinces held, pop left, plague load)
+    uint16_t aux_ref;           // 14..15 Causal parent ring index OR deterministic flavor seed
+} HistEvent;                    // 16 bytes exact
+```
+
+### Canonical Enums
+- **CauseTag (4-bit, 0–15):** `0:NONE`, `1:GRUDGE`, `2:BORDER_FEAR`, `3:GOLD_GREED`, `4:ZEAL_HERESY`, `5:HEGEMON_THREAT`, `6:DECADENCE_ROT`, `7:FAMINE_DESPERATION`, `8:RECENT_WIN_BIAS`, `9:PEACE_BOREDOM`, `10:WAR_EXHAUSTION`, `11:SUCCESSION_CRISIS`, `12:FOREIGN_CONTACT`.
+- **EventType (Key Milestones):** `1:WAR_DECLARED`, `2:PEACE_SIGNED`, `3:DECISIVE_BATTLE`, `4:PROVINCE_CAPTURED`, `5:CAPITAL_SACKED`, `6:REBELLION_ERUPTED`, `7:CONFEDERATE_PARTITION`, `8:RELIGIOUS_SCHISM`, `9:MONARCH_CORONATION`, `10:MONARCH_DEATH`, `11:DYNASTY_EXTINCT`, `12:PLAGUE_OUTBREAK`, `13:RESOURCE_BOOM`, `14:RESOURCE_BUST`, `15:ERA_SHIFT`, `16:SEASON_SHIFT`, `17:HEGEMON_COALITION`, `18:PHOENIX_TRIBE_BORN`, `19:RELIC_FORGED`, `20:FOREIGN_FIRST_CONTACT`, `21:FOREIGN_EXPEDITION`, `22:TECH_REVERSE_ENGINEERED`, `23:SEA_LANE_STORM`.
+- **Macro Actions (6 Arms):** `0:WAR_RAID`, `1:FORTIFY_ISOLATE`, `2:TRADE_DIPLO`, `3:EXPAND_SETTLE`, `4:SUBVERT_SPY`, `5:FESTIVAL_REFORM`.
+
+---
+
+## 3. `ArchipelagoPacket` (≤250 Bytes ESP-NOW v1.0 Cap)
+```c
+typedef struct __attribute__((packed)) {
+    uint16_t magic;             // 0..1   0x5443 ("TC")
+    uint8_t  proto_ver;         // 2      0x01
+    uint8_t  msg_type;          // 3      BEACON, TRADE_FLEET, EXPEDITION, ENVOY, CULTURE_PLAGUE, HIST_RELAY, ACK
+    uint32_t src_board_id;      // 4..7   Source board ID
+    uint32_t dst_board_id;      // 8..11  Target board ID (0xFFFFFFFF = broadcast)
+    uint16_t seq_num;           // 12..13 Monotonic sequence number (duplicate drop)
+    uint16_t src_world_age_hr;  // 14..15 Triggers headless Genesis Catch-Up on newer boards
+    uint8_t  portal_slot;       // 16     Source coastal portal index
+    uint8_t  payload_len;       // 17     0..230
+    uint16_t crc16;             // 18..19 CRC-16-CCITT over header (crc16=0) + payload
+    uint8_t  payload[230];      // 20..249 Up to 7×32 B expeditions/fleets OR 14×16 B HistEvents
+} ArchipelagoPacket;            // 250 bytes max
+```
+
+---
+
+## 4. USB-Serial-JTAG Wire Framing (COBS + CRC-16)
+Every binary frame sent between ESP32 and PC Chronicler is encoded with **Consistent Overhead Byte Stuffing (COBS)** delimited by a single `0x00` byte:
+`[FrameType: 1 B][PayloadLen: 2 B LE][Payload: N B][CRC16-CCITT: 2 B LE]` -> COBS encode -> append `0x00`.
+- `0x01`: Full `WorldState` snapshot (3,648 B)
+- `0x02`: `HistEvent` batch (1..64 × 16 B)
+- `0x03`: `Annals` dump (1..128 × 16 B)
+- `0x04`: `ACK` (advances MCU ring-buffer read pointer)
+- `0x05`: Telemetry/Health (`min_free_heap`, `stack_hwm`, `espnow_tx_drops`)

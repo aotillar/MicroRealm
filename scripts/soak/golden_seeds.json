@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "ticks": 10000,
+  "seeds": [
+    {
+      "seed": 1001,
+      "ticks": 10000,
+      "crc32": "0x02559350",
+      "crc32U32": 39162704,
+      "totalWritten": 3290,
+      "annalsCount": 102,
+      "activeFactions": 16,
+      "eraId": 2,
+      "globalSeason": 0,
+      "worldAgeHr": 83
+    },
+    {
+      "seed": 2026,
+      "ticks": 10000,
+      "crc32": "0x0326D7AC",
+      "crc32U32": 52877228,
+      "totalWritten": 3526,
+      "annalsCount": 128,
+      "activeFactions": 16,
+      "eraId": 2,
+      "globalSeason": 0,
+      "worldAgeHr": 83
+    },
+    {
+      "seed": 4242,
+      "ticks": 10000,
+      "crc32": "0xEDD771CE",
+      "crc32U32": 3990319566,
+      "totalWritten": 3265,
+      "annalsCount": 95,
+      "activeFactions": 16,
+      "eraId": 2,
+      "globalSeason": 0,
+      "worldAgeHr": 83
+    },
+    {
+      "seed": 7777,
+      "ticks": 10000,
+      "crc32": "0x7B74AE56",
+      "crc32U32": 2071244374,
+      "totalWritten": 3256,
+      "annalsCount": 122,
+      "activeFactions": 16,
+      "eraId": 2,
+      "globalSeason": 0,
+      "worldAgeHr": 83
+    },
+    {
+      "seed": 9001,
+      "ticks": 10000,
+      "crc32": "0xAEE0F3A8",
+      "crc32U32": 2933978024,
+      "totalWritten": 2993,
+      "annalsCount": 107,
+      "activeFactions": 16,
+      "eraId": 2,
+      "globalSeason": 0,
+      "worldAgeHr": 83
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "meta": {
+    "schema_version": 1,
+    "default_tick_seconds": 30,
+    "ticks_per_day": 2880,
+    "num_regions": 48,
+    "max_factions": 16
+  },
+  "ai": {
+    "decision_pulse_ticks": 4,
+    "softmax_temp_min": 15,
+    "softmax_temp_base": 20,
+    "softmax_temp_max": 30,
+    "bandit_ewma_alpha_q8": 51,
+    "action_cooldown_base": 3
+  },
+  "anti_stagnation": {
+    "politics_pulse_ticks": 12,
+    "era_pulse_ticks": 120,
+    "season_duration_ticks": 400,
+    "governing_cap_base": 4,
+    "excess_region_loyalty_penalty": 20,
+    "hegemon_region_share_pct": 38,
+    "hegemon_ae_threshold": 50,
+    "hegemon_initial_lives": 3,
+    "partition_min_regions": 7,
+    "partition_max_legitimacy": 110,
+    "decadence_max_econ_penalty_pct": 66,
+    "decadence_max_combat_penalty_pct": 25,
+    "war_boredom_ticks": 40,
+    "peace_boredom_ticks": 60,
+    "post_war_truce_ticks": 40,
+    "razed_resettlement_lockout_ticks": 25,
+    "recent_uprising_cooldown_ticks": 48,
+    "phoenix_min_factions": 3,
+    "axelrod_mutation_permille": 12
+  },
+  "asymmetric_scaling": {
+    "home_turf_damage_bonus_pct": 10,
+    "reverse_engineering_quad_scale": 4,
+    "ocean_attrition_pct": 25,
+    "missed_beacons_for_storm": 3
+  },
+  "soak_invariants": {
+    "seeds": 100,
+    "ticks_per_seed": 20000,
+    "min_factions_95pct_floor": 3,
+    "max_megastate_share_pct": 75,
+    "max_megastate_consecutive_ticks": 500,
+    "max_global_peace_consecutive_ticks": 300,
+    "min_events_per_tick": 0.05,
+    "max_events_per_tick": 0.5
+  }
+}
