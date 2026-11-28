@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 0: Hardware validation of the pocket build",
-  "next_action": "Phase 0, 0.1: Flash the pocket build to the XIAO ESP32-C5 (idf.py -p COM5 flash), pull power mid-hour, and confirm Long Night, no duplicate events or First Contact, and no radio sends during boot replay.",
+  "next_action": "Phase 0, 0.2: Let the 24 h burn-in (scripts/soak/burnin_24h.log, started 2026-11-28 ~09:58) finish, then summarize heap, resets and checkpoints; then 0.3 (dashboard connect must not reset the board).",
   "blocked_by": null,
   "milestones": [
     {
@@ -40,10 +40,10 @@
     }
   ],
   "recent_changes": [
-    "Documentation pass: rewrote architecture.md, AGENTS.md and the four .agents role files to the current system; schemas.md gained the 340 B peer table and the replay-order contract (§5.4); sim-invariants rule 7 (record every input); overview doc §1-§15 updated with current rules, latest measurements and status markers; tasks.md added 1.5, 2.5, 2.6 and widened 2.1.",
+    "Phase 0.1 passed on hardware: two real power cuts recovered with no duplicate events and an exact JS replay (one-byte Long Night counter gap, task 1.6); fixed the serial harness resetting the C5 on open/close (DTR/RTS held low); added tasks 0.3 and 2.8.",
+    "Hardware: 6.7 h overnight burn-in clean (flat 88,668 B heap, no WDT resets, 30.0 s ticks); added scripts/soak/tape_dump.py and tape_report.mjs; the board's tape replays in JS with all 170 events identical, differing only in the Long Night counter (new tasks 1.6, 1.7, 2.7).",
+    "Documentation pass: rewrote architecture.md, AGENTS.md and the four .agents role files to the current system; schemas.md gained the 340 B peer table and the replay-order contract (\u00a75.4); sim-invariants rule 7 (record every input); overview doc \u00a71-\u00a715 updated with current rules, latest measurements and status markers; tasks.md added 1.5, 2.5, 2.6 and widened 2.1.",
     "Fixed boot-time tape replay in firmware/main/main.cpp: streams from flash in live order (packets drained at end of step), mutes radio TX, runs pending catch-up chunks, and restores the saved beacon/mission schedule; freed 32 KB static RAM (95 KB HP SRAM now free).",
-    "Fixed the pocket_storytelling test import (48/48 tests pass); 100-seed soak 100/100 at ~458 events/day; archipelago soak 10/10; ESP-IDF C5 build clean.",
-    "Restructured tasks.md to the workspace format (finished phases moved to history.md) and created .ai_state.json.",
-    "Gemini: Phase 6 pocket foundation, simulation batch (6-8 realms, per-pair war clock, landmarks, temperature seasons) and storytelling (clock mapper, epithets, storylines, Follow Realm, timelapse)."
+    "Fixed the pocket_storytelling test import (48/48 tests pass); 100-seed soak 100/100 at ~458 events/day; archipelago soak 10/10; ESP-IDF C5 build clean."
   ]
 }

@@ -166,7 +166,13 @@ def open_serial_with_retry(port: str, baud: int = 115200, timeout_sec: float = 1
     last_err = None
     while time.time() < deadline:
         try:
-            ser = serial.Serial(port, baudrate=baud, timeout=0.1, write_timeout=1.0)
+            # Hold DTR/RTS low across open and close: on the C5's USB-Serial-JTAG
+            # the default line toggling resets the chip (reset_reason 11).
+            ser = serial.Serial()
+            ser.port, ser.baudrate, ser.timeout, ser.write_timeout = port, baud, 0.1, 1.0
+            ser.dtr = False
+            ser.rts = False
+            ser.open()
             time.sleep(0.15)
             ser.reset_input_buffer()
             return ser
