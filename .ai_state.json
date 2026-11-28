@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 0: Hardware validation of the pocket build",
-  "next_action": "Phase 0, 0.2: The board runs the 2.6 + 2.8 firmware (flashed 2026-11-28 11:40, world kept). Carry it on the battery bank past tick 2,880, then dock and run scripts/soak/tape_dump.py + tape_report.mjs; pass if the CRC matches, Long Nights are numbered in order, no duplicates, heap ~88 KB, no WDT/panic resets.",
+  "next_action": "Phase 0, 0.2: Flash the 0.4 + 0.5 build without erasing (idf.py -p COM5 flash from firmware/; built clean 2026-11-28), then carry the board on the battery bank past tick 2,880, dock, and run scripts/soak/tape_dump.py + tape_report.mjs; pass if chunk_gaps=0, the CRC matches, Long Nights and session numbers count up in order after the reflash, no duplicates, heap ~88 KB, no WDT/panic resets.",
   "blocked_by": null,
   "milestones": [
     {
@@ -28,27 +28,27 @@
         },
         {
           "id": "phase-1",
-          "title": "Phase 1: Base station (home archive)",
+          "title": "Phase 1: Pacing and readability tuning",
           "status": "pending"
         },
         {
           "id": "phase-2",
-          "title": "Phase 2: Networked replay parity",
+          "title": "Phase 2: Base station (home archive)",
           "status": "pending"
         },
         {
           "id": "phase-3",
-          "title": "Phase 3: Pacing and readability tuning",
+          "title": "Phase 3: Networked replay parity",
           "status": "pending"
         }
       ]
     }
   ],
   "recent_changes": [
+    "Fixed two tape bugs from an outside review (0.4: session numbers restarted at 1 after a sector rollover, seen on the hardware tape at tick 925; 0.5: a failed USB write skipped a tape chunk); host tools now skip resent chunks and report gaps and session order; moved pacing to Phase 1 ahead of the base station (now Phase 2) and parity (Phase 3); C5 build clean, 50/50 tests.",
     "Desktop worlds now run like a board: npm run world has live noise on by default and saves a board-format tape to worlds/ (self-checked exact); the dashboard opens any tape (?world=) via LocalSimDriver.loadTapeWorld with a Live noise toggle and the tape's own clock; shared src/ui/tape_file.js; 50/50 tests.",
     "Dashboard opens a world from a link (?seed=&board=&hours=, fast-forwards and compiles the Gazette); npm run world prints that link so a CLI world opens identically in the browser; parked 'the world senses your day' as overview \u00a717 (idea, not planned).",
     "Flashed the 2.6 + 2.8 firmware without erasing (world kept at tick 1,272); a reset before the next checkpoint now numbers the wake #5 instead of repeating #4, and the replay matches the board's CRC.",
-    "Added tasks.md Phase 1 (base station: an always-on ESP32 tape archive and clock, no world of its own) and overview \u00a716; renumbered parity to Phase 2 and pacing to Phase 3; fixed 2.8 (one fixed ESP-NOW channel, no sweep, Kconfig TINYCIV_ESPNOW_CHANNEL).",
-    "Added user-facing tools: npm run world (sped-up world with clock-stamped timeline, map table, tally and Gazette; --seed/--hours/--days/--noise), npm run tape / diagnostics, and gazette.bat to serve the dashboard on localhost:8000."
+    "Added tasks.md Phase 1 (base station: an always-on ESP32 tape archive and clock, no world of its own) and overview \u00a716; renumbered parity to Phase 2 and pacing to Phase 3; fixed 2.8 (one fixed ESP-NOW channel, no sweep, Kconfig TINYCIV_ESPNOW_CHANNEL)."
   ]
 }

@@ -126,9 +126,12 @@ export function buildTapeFile({ records, worldState, epochSec = Math.floor(Date.
  */
 export function readTapeFile(json) {
   const records = [];
+  let lastSeq = -1;
   for (const hex of json.tape_chunks_hex ?? []) {
     const parsed = parseTapeChunkPayload(fromHex(hex));
-    if (parsed) records.push(...parsed.records);
+    if (!parsed || parsed.chunkSeq === lastSeq) continue; // skip a resent chunk
+    lastSeq = parsed.chunkSeq;
+    records.push(...parsed.records);
   }
   const worldState = new WorldStateView(fromHex(json.world_state_hex).buffer);
   return {

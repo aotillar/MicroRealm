@@ -30,7 +30,7 @@ class EspNowTransport {
   static constexpr int64_t DEADMAN_TIMEOUT_US = 2000000LL; // 2 seconds
 
   // Every Tiny Civ board (and the base station) sits on one fixed channel, so
-  // lone boards always hear each other's beacons (tasks.md 2.8).
+  // lone boards always hear each other's beacons (tasks.md 3.8).
   bool init(uint8_t channel = 1u);
   bool enqueue_tx(const uint8_t* data, size_t len);
   bool pop_rx(EspNowPacketItem& out_item);

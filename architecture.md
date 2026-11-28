@@ -6,7 +6,7 @@
 - **ESP32 (the Drama Engine):** purely numerical, authoritative, headless and blind to prose. It runs a 48-province island with up to 16 faction slots (6–8 founding realms, typically ~9 alive) in integer/fixed-point arithmetic. It emits 16-byte `HistEvent` records on dramatic milestones, saves an atomic 3,648-byte snapshot every hour, and records every outside input on an append-only **chronicle tape** in flash.
 - **Desktop PC (the Chronicler & Cartographer):** receives snapshots, events and the tape over USB-Serial-JTAG. It renders Voronoi/centroid-dual maps, sifts stories statistically, and compiles the **Morning Gazette** from deterministic grammars (no LLM). It can rebuild any day as a tick-by-tick **timelapse** from seed + tape.
 - **The world in your pocket:** the intended use is a board carried all day on a USB battery bank and checked in on later. See §8 and the overview doc §14.
-- **Human-speed pacing:** 1 tick / 30 s (2,880 ticks/day). The design target is arcs over 12–48 real hours. Today wars typically last ~4 h (`tasks.md` Phase 3).
+- **Human-speed pacing:** 1 tick / 30 s (2,880 ticks/day). The design target is arcs over 12–48 real hours. Today wars typically last ~4 h (`tasks.md` Phase 1).
 
 ## 2. Determinism Model
 - **The core is a pure function:** `state(t+1) = step(state(t), inputs(t))`. Integer math only, one Xoshiro128++ dice stream, fixed iteration order (regions 0→47, factions 0→15). The PRNG state is part of `WorldState`. The JS (`src/sim/`) and C++ (`firmware/components/sim_core/`) engines are bit-exact, checked by `tests/cpp_parity.test.js` against 5 golden seeds at tick 10,000.
@@ -123,7 +123,7 @@ All math is integer / fixed-point with saturating helpers.
    - 24 h map diff, power rankings with mottos and ruler epithets
    - ruler obituaries, world landmarks, relics
    - a Follow Realm spotlight that tracks lineage by `name_seed` across slot reuse
-   - known issues: repeated epithets, slot-reuse naming (`tasks.md` 3.5–3.6)
+   - known issues: repeated epithets, slot-reuse naming (`tasks.md` 1.5–1.6)
 5. **Archive & timelapse:** editions, telemetry and events persist in browser `localStorage` (`src/ui/archive.js`). `src/ui/timelapse.js` rebuilds frames from seed + tape.
 
 ## 10. Verification

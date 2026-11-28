@@ -61,6 +61,7 @@ def main() -> int:
 
     chunks, world_hex, telemetry = [], None, None
     framing_errors, eof = 0, False
+    next_seq, chunk_gaps = 0, 0
     rx = bytearray()
     deadline = time.time() + args.timeout_sec
     last_poll = time.time()
@@ -80,6 +81,12 @@ def main() -> int:
                     continue
                 ftype, payload = dec
                 if ftype == FRAME_TAPE_CHUNK and len(payload) >= 8:
+                    seq = struct.unpack_from("<I", payload, 0)[0]
+                    if seq < next_seq:
+                        continue  # a resend of a chunk we already have
+                    if seq > next_seq:
+                        chunk_gaps += seq - next_seq  # lost chunks: the tape is incomplete
+                    next_seq = seq + 1
                     chunks.append(payload.hex())
                     if struct.unpack_from("<H", payload, 4)[0] & 0x01:
                         eof = True
@@ -100,16 +107,17 @@ def main() -> int:
         "clock_sent": not args.no_clock,
         "tape_eof": eof,
         "framing_errors": framing_errors,
+        "chunk_gaps": chunk_gaps,
         "telemetry": telemetry,
         "world_state_hex": world_hex,
         "tape_chunks_hex": chunks,
     }
     Path(args.out).write_text(json.dumps(out))
     print(f"chunks={len(chunks)} eof={eof} snapshot={'yes' if world_hex else 'no'} "
-          f"framing_errors={framing_errors} -> {args.out}")
+          f"framing_errors={framing_errors} chunk_gaps={chunk_gaps} -> {args.out}")
     if telemetry:
         print("telemetry:", json.dumps(telemetry))
-    return 0 if eof and world_hex else 1
+    return 0 if eof and world_hex and not chunk_gaps else 1
 
 
 if __name__ == "__main__":

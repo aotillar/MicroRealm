@@ -238,11 +238,17 @@ void pump_tape_chunk_to_host() {
   uint16_t rec_count = 0u;
   size_t payload_bytes = 0u;
 
+  // Read with a copy of the cursor and keep it only once the frame is sent, so a
+  // send that fails under USB back-pressure resends the same chunk (same seq) on
+  // the next pump instead of skipping it.
+  uint32_t next_sec = g_tape_cursor_sec;
+  uint32_t next_off = g_tape_cursor_off;
+  uint32_t next_remaining = g_tape_remaining_sec;
   if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
     payload_bytes = g_chronicle_tape.read_chunk(
-        g_tape_cursor_sec,
-        g_tape_cursor_off,
-        g_tape_remaining_sec,
+        next_sec,
+        next_off,
+        next_remaining,
         g_tape_chunk_buf + 8u,
         sizeof(g_tape_chunk_buf) - 8u,
         eof,
@@ -265,6 +271,9 @@ void pump_tape_chunk_to_host() {
   if (g_usb.send_frame(sim_core::WireFrameType::TAPE_CHUNK,
                        g_tape_chunk_buf,
                        8u + payload_bytes)) {
+    g_tape_cursor_sec = next_sec;
+    g_tape_cursor_off = next_off;
+    g_tape_remaining_sec = next_remaining;
     g_tape_chunk_seq++;
     if (eof) {
       g_tape_streaming = false;

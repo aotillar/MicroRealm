@@ -41,6 +41,9 @@ for (const c of dump.tape_chunks_hex) {
   const parsed = parseTapeChunkPayload(hex(c));
   if (parsed) records.push(...parsed.records);
 }
+if (dump.chunk_gaps) {
+  console.log(`!! ${dump.chunk_gaps} tape chunk(s) lost in transfer: the replay below is incomplete; dump again.`);
+}
 const ws = new sim.WorldStateView(hex(dump.world_state_hex).buffer);
 const seed = ws.getWorldSeed();
 const boardId = ws.getBoardId();
@@ -60,10 +63,18 @@ console.log(`   board snapshot: seed=0x${seed.toString(16).toUpperCase()} board=
 const sessFlag = (f) =>
   [(f & 1) && 'SET_CLOCK', (f & 2) && 'LONG_NIGHT', f === 0 && 'GENESIS'].filter(Boolean).join('+');
 console.log('== Sessions');
+let prevSession = 0;
+const sessionBreaks = [];
 for (const r of records.filter((x) => x.type === T.SESSION)) {
   const wall = r.unixEpochSec ? new Date(r.unixEpochSec * 1000).toLocaleString() : '-';
-  console.log(`   tick ${String(r.tick).padStart(5)}  ${sessFlag(r.flags).padEnd(10)} reset_reason=${r.reasonBoot}  clock=${wall}`);
+  const inOrder = prevSession === 0 || r.sessionIndex === prevSession + 1;
+  if (!inOrder) sessionBreaks.push(r.tick);
+  prevSession = r.sessionIndex;
+  console.log(`   #${String(r.sessionIndex).padEnd(3)} tick ${String(r.tick).padStart(5)}  ${sessFlag(r.flags).padEnd(10)} reset_reason=${r.reasonBoot}  clock=${wall}${inOrder ? '' : '  <-- OUT OF ORDER'}`);
 }
+console.log(sessionBreaks.length
+  ? `   session numbers repeat or skip at tick ${sessionBreaks.join(', ')}`
+  : '   session numbers count up by one: OK');
 
 const evRecs = records.filter((r) => r.type === T.EVENT).map((r) => r.event);
 const sig = (e) => [e.tick, e.eventType, e.salience, e.causeTag, e.actorA, e.actorB, e.regionId, e.eraId, e.magA, e.magB, e.auxRef].join(':');

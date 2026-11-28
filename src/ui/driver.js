@@ -1051,6 +1051,10 @@ export class WebSerialDriver extends SimDriver {
         this._decoder.framingErrors++;
         return;
       }
+      // Each tape request restarts at chunk 0; a repeat of the last chunk's
+      // number is a resend after a failed USB write and is already applied.
+      if (parsed.chunkSeq !== 0 && parsed.chunkSeq === this._lastTapeChunkSeq) return;
+      this._lastTapeChunkSeq = parsed.chunkSeq;
       for (let i = 0; i < parsed.records.length; i++) {
         const rec = parsed.records[i];
         this._tapeRecords.push(rec);

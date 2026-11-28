@@ -157,7 +157,7 @@ Nobody chooses to make peace. Peace happens to them:
 - Peace gives a **120-tick truce**. During it neither side can declare on the other.
 - Exhaustion builds at +1 every 4 ticks, so it takes ~640 ticks to force peace.
 - A faction at war refills garrisons at half speed, so a long siege wears a province down.
-- **Conquest often ends wars first.** Median war length is ~4.3 h (§11). Many wars end when the loser is simply wiped out, faster than the 12–48 h arcs the design wants (`tasks.md` 3.1).
+- **Conquest often ends wars first.** Median war length is ~4.3 h (§11). Many wars end when the loser is simply wiped out, faster than the 12–48 h arcs the design wants (`tasks.md` 1.1).
 
 ### The peace-boredom guard (no "eternal hugbox")
 If the **whole island** goes 160 ticks without a single war, the engine forces one: it finds the bordering pair who like each other least and starts a war between them, tagged *peace boredom*.
@@ -229,7 +229,7 @@ Up to **4 landmarks** can exist at once, stored in the world header:
 - **Sacred Sanctuaries:** founded at a capital when a festival forges a relic; −unrest
 - **Ruined Capitals:** sacked capitals
 
-The holder gains renown and era score every 12 ticks, and the AI targets landmark provinces in war. Each landmark tracks how many hours its current holder has kept it. Today they change hands too often (~23 times a day across the 4), so a citadel's story lasts hours rather than weeks (`tasks.md` 3.2).
+The holder gains renown and era score every 12 ticks, and the AI targets landmark provinces in war. Each landmark tracks how many hours its current holder has kept it. Today they change hands too often (~23 times a day across the 4), so a citadel's story lasts hours rather than weeks (`tasks.md` 1.2).
 
 Each faction also has its own age: **Dark Age** after a bad run (−15% tax), a **Heroic Age** buff on recovering from one, or a **Golden Age** (+20% tax) after a strong run. Bigger realms need more success to reach a Golden Age.
 
@@ -338,7 +338,7 @@ Confederate Partition — Succession Crisis [15:12 (today)]
 3. Imperium of Thalemia ("By Tides and Crown") — Imperator Mirella I ...: 10 prov
 ```
 
-Known Gazette issues from that run (`tasks.md` 3.5–3.6):
+Known Gazette issues from that run (`tasks.md` 1.5–1.6):
 - every ruler got the same epithet ("the Sacker")
 - briefs and obituaries name a realm by its faction **slot**, so after a slot is reused, old events carry the new occupant's name
 
@@ -375,7 +375,7 @@ xychart-beta
 
 **What this means:**
 - Story volume, realm count and eras are now on target.
-- Wars still run in hours, not days, and the island still churns: ~64 rebellions a day, and landmarks flip ~23 times a day. That's `tasks.md` Phase 3.
+- Wars still run in hours, not days, and the island still churns: ~64 rebellions a day, and landmarks flip ~23 times a day. That's `tasks.md` Phase 1.
 - Single seeds vary a lot. Seed 1047162402 had 177 province captures in its first 8 hours, about 3× the average pace, because a hegemon rose early.
 
 The subsections below are the **earlier** (first rebalance, `10c12c3`) analysis, kept for history.
@@ -530,9 +530,9 @@ Board A ran alone for 72 simulated hours, then a fresh Board B connected. All 10
 | Open work (`tasks.md`) | What |
 | :--- | :--- |
 | **Phase 0. Hardware validation** | Flash the C5, prove power-cut recovery on real hardware, 24 h burn-in (heap, watchdog, tick time, battery draw) |
-| **Phase 1. Base station** | An always-on ESP32 on a wall charger collects the pocket board's tape over ESP-NOW, keeps the archive, hands over the time, and serves the dashboard over USB (§16) |
-| **Phase 2. Networked replay parity** | JS catch-up order to match C++, timelapse replays packets, C++ sea-lane parity test, guard against old-world tape, never apply an unrecorded input |
-| **Phase 3. Pacing & readability** | Longer wars (window *and* slower sieges), landmarks that last days, less rebellion churn, realm-count decision, Gazette lineage naming, epithet variety |
+| **Phase 1. Pacing & readability** | Longer wars (window *and* slower sieges), landmarks that last days, less rebellion churn, realm-count decision, Gazette lineage naming, epithet variety |
+| **Phase 2. Base station** | An always-on ESP32 on a wall charger collects the pocket board's tape over ESP-NOW, keeps the archive, hands over the time, and serves the dashboard over USB (§16) |
+| **Phase 3. Networked replay parity** | JS catch-up order to match C++, timelapse replays packets, C++ sea-lane parity test, guard against old-world tape, never apply an unrecorded input |
 
 ### Status of the earlier review points
 
@@ -540,12 +540,12 @@ Board A ran alone for 72 simulated hours, then a fresh Board B connected. All 10
 | :--- | :--- | :--- |
 | 1 | Map saturated at 16 small realms; coalition / partition / phoenix unused | ✅ fixed: ~9 realms; coalitions and partitions fire |
 | 2 | One era dominated (first Ash, then Golden) | ✅ fixed: all four eras in use |
-| 3 | Wars too short; borders rarely moved | 🟨 borders move; wars ~4.3 h median, target 12–48 h (`tasks.md` 3.1) |
+| 3 | Wars too short; borders rarely moved | 🟨 borders move; wars ~4.3 h median, target 12–48 h (`tasks.md` 1.1) |
 | 4 | Alliances never defensive, then frontless "paper wars" | ✅ fixed: defensive allies must border the attacker (41% → 13%) |
 | 5 | War causes all read "recent victories" | ✅ fixed |
 | 6 | Event volume too high for the ring buffer | ✅ fixed: ~460–490/day, ring holds ~4 days |
 | 7 | Gazette briefs dominated by *Relic Forged* | ✅ fixed: briefs carry sacks, battles, schisms |
-| 8 | New: repeated epithets, slot-reuse naming in the Gazette | ⬜ open (`tasks.md` 3.5–3.6) |
+| 8 | New: repeated epithets, slot-reuse naming in the Gazette | ⬜ open (`tasks.md` 1.5–1.6) |
 
 ---
 
@@ -613,13 +613,13 @@ Radio noise has a better home **as weather, not as dice.** Measure real channel 
  design brief                                       ██████████████████
 ```
 
-**Status:** wars are now ~4.3 h median (p90 ~7 h), up from ~2 h, but still short of the brief (`tasks.md` 3.1).
+**Status:** wars are now ~4.3 h median (p90 ~7 h), up from ~2 h, but still short of the brief (`tasks.md` 1.1).
 
 ### The research's five check-in rules against the current build
 
 | Rule | Status |
 | :--- | :--- |
-| 01 Human-speed pacing (arcs over 12–48 h) | 🟨 Events now ~460–490/day, on target. Wars ~4.3 h, still short (`tasks.md` 3.1). |
+| 01 Human-speed pacing (arcs over 12–48 h) | 🟨 Events now ~460–490/day, on target. Wars ~4.3 h, still short (`tasks.md` 1.1). |
 | 02 Morning Gazette | ✓ Built. Briefs now carry real politics, and editions add storylines, time stamps, epithets and obituaries. Open: epithet variety, slot-reuse naming (2.5–2.6). |
 | 03 Lasting map scars (ruins that successors fight over) | 🟨 4 landmarks now live in the simulation and matter in play, but they change hands ~23 times a day (2.2). |
 | 04 Rare hidden events (rebel press, corsair league) | ✗ None built. These are where the sense of wonder comes from. |
@@ -634,7 +634,7 @@ Radio noise has a better home **as weather, not as dice.** Measure real channel 
 | 1 | ✅ **Commit** the rebalance and C++ port *(done: `10c12c3`, then `bb86640`)* | housekeeping |
 | 2 | ✅ **Fix the reboot gaps:** save known peers with the checkpoint; record received packets between checkpoints | architecture |
 | 3 | ✅ ~~Rewrite T5.1 as radio weather~~ *Superseded:* keep T5.1 noise mixing, but **record each noise word** *(done: `NOISE` tape records)* | architecture |
-| 4 | 🟨 **Slow the world:** give each pair of factions its own war clock (today `war_ticks` is per faction); cap the map at ~8 living realms; aim for ~500 events/day; judge eras by wars per realm; let only allies that border the attacker join *(done, except war length: `tasks.md` 3.1)* | game design |
+| 4 | 🟨 **Slow the world:** give each pair of factions its own war clock (today `war_ticks` is per faction); cap the map at ~8 living realms; aim for ~500 events/day; judge eras by wars per realm; let only allies that border the attacker join *(done, except war length: `tasks.md` 1.1)* | game design |
 | 5 | 🟨 **Make memory part of the simulation:** keep ruins and relics in the world state so they matter in play, then add 3–5 rare hidden events. Unused space for small additions: 20 bytes in the header, 1 per faction, plus 448 spare bytes in the flash sector *(landmarks done; rare hidden events not started)* | game design / art |
 | 6 | ✅ **Rebalance the Gazette:** keep one brief slot for the day's biggest border change so routine wars aren't always pushed out by relics *(outcome achieved: briefs no longer dominated by relics)* | art direction |
 
@@ -645,7 +645,7 @@ Radio noise has a better home **as weather, not as dice.** Measure real channel 
 *Added 2026-11-28. Design notes for the project's real use case: a world you carry all day and check in on later.*
 
 > [!NOTE]
-> **Status (`bb86640`):** built in software as Phase 6. The chronicle tape (1.5 MB, not the 2 MB proposed below), exact recovery, saved neighbors, Long Night, temperature seasons, the clock mapper and the seed + tape timelapse all exist. Not yet proven on hardware (`tasks.md` Phase 0). The timelapse is exact for solo boards only (`tasks.md` Phase 2).
+> **Status (`bb86640`):** built in software as Phase 6. The chronicle tape (1.5 MB, not the 2 MB proposed below), exact recovery, saved neighbors, Long Night, temperature seasons, the clock mapper and the seed + tape timelapse all exist. Not yet proven on hardware (`tasks.md` Phase 0). The timelapse is exact for solo boards only (`tasks.md` Phase 3).
 
 ### The idea
 The appeal isn't randomness. It's that **this world lived through your day**. You carry a board around, and in the evening (or a week later) you open the Gazette or a timelapse to see what unfolded in your pocket. The inspirations are the Rick and Morty microverse battery and the French project Microcontrôland.
@@ -773,9 +773,9 @@ The Gazette feels like garble mostly because there's **nothing to attach to**, n
 | 1 | ✅ **Chronicle tape** partition: events, noise words, packets, session markers | No |
 | 2 | ✅ **Exact recovery**: snapshot + tape replay, no duplicate events, neighbors saved *(hardware proof: `tasks.md` 0.1)* | No |
 | 3 | ✅ **Long Night** event and the "world sleeps / world moved on" rule | No |
-| 4 | ✅ **Dock sync**: PC copies the tape, acknowledges, board clears; PC rebuilds a **tick-by-tick timelapse** from seed + tape *(solo boards; networked: `tasks.md` Phase 2)* | No |
+| 4 | ✅ **Dock sync**: PC copies the tape, acknowledges, board clears; PC rebuilds a **tick-by-tick timelapse** from seed + tape *(solo boards; networked: `tasks.md` Phase 3)* | No |
 | 5 | ✅ **Temperature → seasons** | No |
-| 6 | 🟨 **Pacing and identity**: slower world, 5–8 realms, named rulers, storylines (§13) *(identity done; war length and churn: Phase 2)* | No |
+| 6 | 🟨 **Pacing and identity**: slower world, 5–8 realms, named rulers, storylines (§13) *(identity done; war length and churn: `tasks.md` Phase 1)* | No |
 | 7 | ⬜ Later: SD card, LiPo battery level, RTC, on-board screen (e.g. T-Dongle-S3) | Yes |
 
 ---
@@ -904,7 +904,7 @@ Run them in order 1 → 2 → 3. Package 1 touches `firmware/` (including `sim_c
 
 ## 16. The Base Station (Home Archive)
 
-*Added 2026-11-28. Plan: `tasks.md` Phase 1.*
+*Added 2026-11-28. Plan: `tasks.md` Phase 2.*
 
 Instead of docking the pocket board over USB, a second ESP32 stays home on a USB wall charger, ideally in a printed case as a small art piece. Whenever the pocket board comes within radio range, it sends the base everything new on its tape. The base keeps the long-term archive, and the dashboard reads it whenever you open it. The PC doesn't have to run anything in the meantime.
 
@@ -939,9 +939,9 @@ Storage was never the tight limit. A day of tape measured on the real board is ~
 | Optional Wi-Fi Gazette from the base | +~500 lines; the dashboard is ~505 KB and fits in its flash | — |
 
 ### Prerequisites found while planning
-- **One fixed radio channel** (`tasks.md` 2.8, done). Lone boards used to hop channels in lockstep and could miss each other forever; now every board and the base sit on `TINYCIV_ESPNOW_CHANNEL` (default 1).
-- **Check the packet tag before recording** (1.3). Every ESP-NOW frame the board hears was being written to the tape, even other devices' frames.
-- **Handle sync in the radio task** (1.4). Radio frames are only read once per 30 s tick, which is too slow for a back-and-forth.
+- **One fixed radio channel** (`tasks.md` 3.8, done). Lone boards used to hop channels in lockstep and could miss each other forever; now every board and the base sit on `TINYCIV_ESPNOW_CHANNEL` (default 1).
+- **Check the packet tag before recording** (2.3). Every ESP-NOW frame the board hears was being written to the tape, even other devices' frames.
+- **Handle sync in the radio task** (2.4). Radio frames are only read once per 30 s tick, which is too slow for a back-and-forth.
 
 ### Hardware
 - A spare **XIAO ESP32-C5**: same chip and build as the pocket board, so the simplest start.

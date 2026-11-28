@@ -99,6 +99,9 @@ class ChronicleTape {
  private:
   bool open_new_sector(uint32_t sector_idx, uint32_t seq, uint32_t start_tick);
   bool read_sector_header(uint32_t sector_idx, TapeSectorHeader& out_hdr) const;
+  // Walk records from io_off; leaves io_off at the first unwritten word and raises
+  // io_max_session to the highest SESSION index seen. False on a corrupt record.
+  bool scan_sector(uint32_t sec, size_t& io_off, uint32_t& io_max_session);
   static uint16_t compute_record_crc(uint8_t type,
                                      uint8_t plen,
                                      uint32_t tick,

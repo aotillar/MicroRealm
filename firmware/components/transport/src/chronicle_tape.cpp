@@ -74,6 +74,34 @@ bool ChronicleTape::open_new_sector(uint32_t sector_idx, uint32_t seq, uint32_t 
   return true;
 }
 
+bool ChronicleTape::scan_sector(uint32_t sec, size_t& io_off, uint32_t& io_max_session) {
+  while (io_off + sizeof(TapeRecordHeader) <= TAPE_SECTOR_BYTES) {
+    TapeRecordHeader rh{};
+    const size_t abs_off = static_cast<size_t>(sec) * TAPE_SECTOR_BYTES + io_off;
+    if (esp_partition_read(part_, abs_off, &rh, sizeof(rh)) != ESP_OK) return false;
+    if (rh.type == 0xFFu && rh.payload_len == 0xFFu && rh.crc16 == 0xFFFFu) return true;
+    if (rh.payload_len > TAPE_MAX_PAYLOAD) return false;
+    const size_t total_len = align4(sizeof(TapeRecordHeader) + rh.payload_len);
+    if (io_off + total_len > TAPE_SECTOR_BYTES) return false;
+    if (rh.payload_len > 0u &&
+        esp_partition_read(part_, abs_off + sizeof(rh), read_buf_, rh.payload_len) != ESP_OK) {
+      return false;
+    }
+    const uint16_t calc = compute_record_crc(
+        rh.type, rh.payload_len, rh.tick, read_buf_, crc_scratch_);
+    if (calc != rh.crc16) return false;
+    if (rh.type == TapeRecordType::SESSION && rh.payload_len >= sizeof(TapeSessionPayload)) {
+      TapeSessionPayload sp{};
+      std::memcpy(&sp, read_buf_, sizeof(sp));
+      if (sp.session_index > io_max_session) {
+        io_max_session = sp.session_index;
+      }
+    }
+    io_off += total_len;
+  }
+  return true;
+}
+
 bool ChronicleTape::init() {
   part_ = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
                                    static_cast<esp_partition_subtype_t>(0x41),
@@ -126,49 +154,31 @@ bool ChronicleTape::init() {
   head_sector_ = max_idx;
   next_sector_seq_ = max_seq + 1u;
 
-  // Scan active tail sector to locate first unwritten 0xFF word
+  // Scan the head sector to find the first unwritten 0xFF word.
+  uint32_t max_session = 0u;
   size_t off = TAPE_SECTOR_HEADER_BYTES;
-  bool tail_corrupt = false;
-  while (off + sizeof(TapeRecordHeader) <= TAPE_SECTOR_BYTES) {
-    TapeRecordHeader rh{};
-    const size_t abs_off = static_cast<size_t>(head_sector_) * TAPE_SECTOR_BYTES + off;
-    if (esp_partition_read(part_, abs_off, &rh, sizeof(rh)) != ESP_OK) {
-      tail_corrupt = true;
-      break;
+  const bool tail_corrupt = !scan_sector(head_sector_, off, max_session);
+
+  // The head sector may hold no SESSION record yet (the tape rolled into it since
+  // the last boot). Walk back through older sectors until one does, or a reboot
+  // would restart the session numbering at 1.
+  const uint32_t used = (head_sector_ >= oldest_sector_)
+                            ? (head_sector_ - oldest_sector_) + 1u
+                            : (num_sectors_ - oldest_sector_) + head_sector_ + 1u;
+  uint32_t sec = head_sector_;
+  uint32_t later_seq = max_seq;
+  for (uint32_t step = 1u; max_session == 0u && step < used; step++) {
+    sec = (sec + num_sectors_ - 1u) % num_sectors_;
+    TapeSectorHeader sh{};
+    if (!read_sector_header(sec, sh) || sh.sector_seq >= later_seq) break;
+    later_seq = sh.sector_seq;
+    size_t end = TAPE_SECTOR_HEADER_BYTES;
+    scan_sector(sec, end, max_session);
+    if ((step & 15u) == 0u) {
+      vTaskDelay(pdMS_TO_TICKS(1));
     }
-    if (rh.type == 0xFFu && rh.payload_len == 0xFFu && rh.crc16 == 0xFFFFu) {
-      break;
-    }
-    if (rh.payload_len > TAPE_MAX_PAYLOAD) {
-      tail_corrupt = true;
-      break;
-    }
-    const size_t total_len = align4(sizeof(TapeRecordHeader) + rh.payload_len);
-    if (off + total_len > TAPE_SECTOR_BYTES) {
-      tail_corrupt = true;
-      break;
-    }
-    if (rh.payload_len > 0u) {
-      if (esp_partition_read(part_, abs_off + sizeof(rh), read_buf_, rh.payload_len) != ESP_OK) {
-        tail_corrupt = true;
-        break;
-      }
-    }
-    const uint16_t calc = compute_record_crc(
-        rh.type, rh.payload_len, rh.tick, read_buf_, crc_scratch_);
-    if (calc != rh.crc16) {
-      tail_corrupt = true;
-      break;
-    }
-    if (rh.type == TapeRecordType::SESSION && rh.payload_len >= sizeof(TapeSessionPayload)) {
-      TapeSessionPayload sp{};
-      std::memcpy(&sp, read_buf_, sizeof(sp));
-      if (sp.session_index > session_count_) {
-        session_count_ = sp.session_index;
-      }
-    }
-    off += total_len;
   }
+  session_count_ = max_session;
 
   if (tail_corrupt || off + align4(sizeof(TapeRecordHeader) + 16u) > TAPE_SECTOR_BYTES) {
     const uint32_t next_idx = (head_sector_ + 1u) % num_sectors_;
