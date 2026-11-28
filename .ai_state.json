@@ -9,8 +9,8 @@
     "esp-idf",
     "javascript"
   ],
-  "current_phase": "Phase 0: Hardware validation of the pocket build",
-  "next_action": "Phase 0, 0.2: The board runs the 0.4 + 0.5 firmware (flashed 2026-11-28 12:15, world kept, tick 1,332, wake #11 followed #10). Carry it on the battery bank past tick 2,880, dock, and run scripts/soak/tape_dump.py + tape_report.mjs; pass if chunk_gaps=0, the CRC matches, Long Nights and session numbers count up in order after tick 1,332 (the repeat at 925 is old firmware), no duplicates, heap ~88 KB, no WDT/panic resets.",
+  "current_phase": "Phase 0: Hardware validation of the pocket build (Phase 1 pacing in progress on branch phase1-pacing)",
+  "next_action": "Phase 0, 0.2: The board runs the 0.4 + 0.5 firmware (flashed 2026-11-28 12:15, world kept, tick 1,332). Carry it past tick 2,880, dock, run scripts/soak/tape_dump.py + tape_report.mjs ON MAIN (main's JS rules match the board); pass if chunk_gaps=0, CRC MATCH, session numbers count up after tick 1,332, no duplicates, heap ~88 KB, no WDT/panic resets. Then Phase 1 on branch phase1-pacing: the designer decides event density (~210/day now) and what a rules change does to a running world (see that branch's tasks.md), reads a 3-day Gazette, then merge.",
   "blocked_by": null,
   "milestones": [
     {
@@ -45,10 +45,10 @@
     }
   ],
   "recent_changes": [
+    "Phase 1 balance on branch phase1-pacing (kept off main so the board's tape still replays): wars median 4.7 h -> 14.6 h, landmark changes 21.5 -> 1.2/day, rebellions 62 -> 27/day, first-12h capital sacks 29 -> 5 per seed; JS + C++ identical, goldens regenerated, soaks 100/100 and 10/10; events fell to ~210/day (an open decision on the branch).",
+    "Phase 1 Chronicler fixes 1.5-1.8 on main: NameLedger names old events by the realm that held the slot then; distinct per-reign epithets; never-blank actors; wall-clock times for whole powered runs (hardware overnight now ~01:57-08:38); 54/54 tests.",
     "Fixed two tape bugs from an outside review (0.4: session numbers restarted at 1 after a sector rollover, seen on the hardware tape at tick 925; 0.5: a failed USB write skipped a tape chunk); host tools now skip resent chunks and report gaps and session order; moved pacing to Phase 1 ahead of the base station (now Phase 2) and parity (Phase 3); flashed without erase: wake #11 follows #10 and the replay CRC matches at tick 1,332; 50/50 tests.",
     "Desktop worlds now run like a board: npm run world has live noise on by default and saves a board-format tape to worlds/ (self-checked exact); the dashboard opens any tape (?world=) via LocalSimDriver.loadTapeWorld with a Live noise toggle and the tape's own clock; shared src/ui/tape_file.js; 50/50 tests.",
-    "Dashboard opens a world from a link (?seed=&board=&hours=, fast-forwards and compiles the Gazette); npm run world prints that link so a CLI world opens identically in the browser; parked 'the world senses your day' as overview \u00a717 (idea, not planned).",
-    "Flashed the 2.6 + 2.8 firmware without erasing (world kept at tick 1,272); a reset before the next checkpoint now numbers the wake #5 instead of repeating #4, and the replay matches the board's CRC.",
-    "Added tasks.md Phase 1 (base station: an always-on ESP32 tape archive and clock, no world of its own) and overview \u00a716; renumbered parity to Phase 2 and pacing to Phase 3; fixed 2.8 (one fixed ESP-NOW channel, no sweep, Kconfig TINYCIV_ESPNOW_CHANNEL)."
+    "Dashboard opens a world from a link (?seed=&board=&hours=, fast-forwards and compiles the Gazette); npm run world prints that link so a CLI world opens identically in the browser; parked 'the world senses your day' as overview \u00a717 (idea, not planned)."
   ]
 }
