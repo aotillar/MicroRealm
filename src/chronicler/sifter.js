@@ -326,14 +326,21 @@ export function siftMicrostories(events, stateView, eventPool = null, options = 
     }
 
     // 5. Landmark Event Candidate (always available, weighted by inverse archive frequency)
+    // Dampen RELIC_FORGED since Relics already have a dedicated Gazette column
     const landmarkArchetype = LANDMARK_ARCHETYPES[ev.eventType];
     if (landmarkArchetype) {
+      const landmarkBonus =
+        ev.eventType === EventType.RELIC_FORGED
+          ? 0.55
+          : detectedArchetype
+            ? 0.85
+            : 1.0;
       rawCandidates.push({
         archetype: landmarkArchetype,
         event: ev,
         relatedEvent: null,
         isMicrostory: false,
-        archetypeBonus: detectedArchetype ? 0.85 : 1.0,
+        archetypeBonus: landmarkBonus,
       });
     }
 

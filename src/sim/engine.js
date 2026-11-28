@@ -409,11 +409,21 @@ export class SimEngine {
         state.setRegionDepletion(r, depl);
 
         if ((tick & 3) === 0) {
-          const fort = state.getRegionFortification(r);
-          const garTarget = 25 + (fort >> 1);
-          const gar = state.getRegionGarrison(r);
-          if (gar < garTarget) {
-            state.setRegionGarrison(r, satAddU8(gar, 1));
+          let ownerAtWar = false;
+          for (let p = 0; p < FACTION_COUNT; p++) {
+            if (p !== owner && (state.getFactionAliveFlags(p) & FactionAliveFlags.ALIVE) !== 0 &&
+                (state.getDiplomacyTruceFlags(owner, p) & DiplomacyTruceFlags.AT_WAR) !== 0) {
+              ownerAtWar = true;
+              break;
+            }
+          }
+          if (!ownerAtWar || (tick & 7) === 0) {
+            const fort = state.getRegionFortification(r);
+            const garTarget = 25 + (fort >> 1);
+            const gar = state.getRegionGarrison(r);
+            if (gar < garTarget) {
+              state.setRegionGarrison(r, satAddU8(gar, 1));
+            }
           }
         }
 
@@ -579,8 +589,8 @@ export class SimEngine {
       if (atWar) {
         state.setFactionWarTicks(f, satAddU16(state.getFactionWarTicks(f), 1));
         state.setFactionPeaceTicks(f, 0);
-        if ((tick & 3) === 0) {
-          state.setFactionWarExhaustion(f, satAddU8(state.getFactionWarExhaustion(f), 2));
+        if ((tick & 7) === 0) {
+          state.setFactionWarExhaustion(f, satAddU8(state.getFactionWarExhaustion(f), 1));
         }
       } else {
         state.setFactionPeaceTicks(f, satAddU16(state.getFactionPeaceTicks(f), 1));
@@ -609,7 +619,7 @@ export class SimEngine {
       }
       const atkManpower = state.getFactionManpower(atk);
       if (atkManpower < 80) continue;
-      if (prng.nextBounded(8) !== 0) continue;
+      if (prng.nextBounded(15) !== 0) continue;
 
       let targetN = REGION_UNOWNED;
       let targetDef = FACTION_NONE;
@@ -688,7 +698,7 @@ export class SimEngine {
       const defRoll = defPower + prng.nextBounded(55);
 
       if (atkRoll > defRoll) {
-        const garDmg = clampInt(8 + ((atkRoll - defRoll) >> 2), 6, 26);
+        const garDmg = clampInt(7 + ((atkRoll - defRoll) >> 2), 5, 22);
         const newGar = satSubU8(defGar, garDmg);
         state.setRegionGarrison(targetN, newGar);
         state.setRegionFortification(targetN, satSubU8(defFort, 3));
@@ -701,7 +711,7 @@ export class SimEngine {
           satSubU16(state.getFactionManpower(targetDef), 28 + (atkPower >> 3))
         );
 
-        if (defGar >= 40 && garDmg >= 20 && garDmg * 10 >= defGar * 3 && prng.nextBounded(16) === 0) {
+        if (defGar >= 35 && garDmg >= 16 && garDmg * 10 >= defGar * 3 && prng.nextBounded(16) === 0) {
           emitMilestoneEvent(
             state,
             this.events,
@@ -723,7 +733,7 @@ export class SimEngine {
         if (newGar === 0) {
           const wasCap = state.getFactionCapitalRegion(targetDef) === targetN;
           state.setRegionOwnerId(targetN, atk);
-          state.setRegionGarrison(targetN, 55);
+          state.setRegionGarrison(targetN, 60);
           state.setRegionUnrest(targetN, satAddU8(state.getRegionUnrest(targetN), 25));
           state.setRegionSeparatism(
             targetN,
@@ -789,7 +799,7 @@ export class SimEngine {
         const atkLoss = clampInt(25 + ((defRoll - atkRoll) >> 1), 20, 85);
         state.setFactionManpower(atk, satSubU16(state.getFactionManpower(atk), atkLoss));
         state.setRegionGarrison(targetN, satSubU8(defGar, 3));
-        if (atkLoss >= 65 && prng.nextBounded(16) === 0) {
+        if (atkLoss >= 70 && prng.nextBounded(24) === 0) {
           emitMilestoneEvent(
             state,
             this.events,
@@ -870,14 +880,14 @@ export class SimEngine {
       }
 
       const unrestDelta =
-        (overExt > 0 ? (anti.excess_region_loyalty_penalty >> 3) + (overExt >> 1) : -3) +
+        (overExt > 0 ? (anti.excess_region_loyalty_penalty >> 3) + (overExt >> 1) : -4) +
         (culturalDist > 8 ? 3 : 0) +
         (state.getFactionWarExhaustion(owner) >> 5) -
         (state.getRegionGarrison(r) >> 5);
       state.setRegionUnrest(r, clampU8(state.getRegionUnrest(r) + unrestDelta));
     }
 
-    // 3. Separatist Rebellions
+    // 3. Separatist Rebellions (keep headroom in 16 slots for Confederate Partition)
     for (let r = 0; r < REGION_COUNT; r++) {
       const owner = state.getRegionOwnerId(r);
       if (owner >= FACTION_COUNT) continue;
@@ -887,14 +897,18 @@ export class SimEngine {
 
       const unrest = state.getRegionUnrest(r);
       const sep = state.getRegionSeparatism(r);
-      if (unrest < 120 && unrest + sep < 175) continue;
-      if (prng.nextBounded(6) !== 0) continue;
+      if (unrest < 145 && unrest + sep < 210) continue;
+      if (prng.nextBounded(10) !== 0) continue;
 
       const core = state.getRegionCoreOwnerId(r);
       let rebelSlot = FACTION_NONE;
-      if (core < FACTION_COUNT && (state.getFactionAliveFlags(core) & FactionAliveFlags.ALIVE) === 0) {
+      if (
+        core < FACTION_COUNT &&
+        (state.getFactionAliveFlags(core) & FactionAliveFlags.ALIVE) === 0 &&
+        activeFactions < 13
+      ) {
         rebelSlot = core;
-      } else {
+      } else if (activeFactions < 11) {
         rebelSlot = this._findFreeFactionSlot();
       }
 
@@ -1182,7 +1196,7 @@ export class SimEngine {
           if (
             (warA >= anti.war_boredom_ticks &&
               warB >= anti.war_boredom_ticks &&
-              prng.nextBounded(4) === 0) ||
+              prng.nextBounded(18) === 0) ||
             weA >= 160 ||
             weB >= 160
           ) {
@@ -1299,7 +1313,7 @@ export class SimEngine {
           if (joined > 0) {
             const livesLeft = satSubU8(state.getFactionHegemonLives(f), 1);
             state.setFactionHegemonLives(f, livesLeft);
-            state.setFactionActionCd(f, 6, 8);
+            state.setFactionActionCd(f, 6, 16);
             emitMilestoneEvent(
               state,
               this.events,
@@ -1493,11 +1507,13 @@ export class SimEngine {
 
     let activeWars = 0;
     let totalDecadence = 0;
+    let totalWarExhaustion = 0;
     let aliveCount = 0;
     for (let a = 0; a < FACTION_COUNT; a++) {
       if ((state.getFactionAliveFlags(a) & FactionAliveFlags.ALIVE) === 0) continue;
       aliveCount++;
       totalDecadence += state.getFactionDecadence(a);
+      totalWarExhaustion += state.getFactionWarExhaustion(a);
       for (let b = a + 1; b < FACTION_COUNT; b++) {
         if ((state.getFactionAliveFlags(b) & FactionAliveFlags.ALIVE) === 0) continue;
         if ((state.getDiplomacyTruceFlags(a, b) & DiplomacyTruceFlags.AT_WAR) !== 0) {
@@ -1508,13 +1524,15 @@ export class SimEngine {
 
     const avgProsp = (totalProsp / REGION_COUNT) | 0;
     const avgDec = aliveCount > 0 ? ((totalDecadence / aliveCount) | 0) : 0;
+    const avgWe = aliveCount > 0 ? ((totalWarExhaustion / aliveCount) | 0) : 0;
 
+    const ashWarThresh = aliveCount >= 6 ? aliveCount - 1 : 5;
     let nextEra = WorldEra.AGE_OF_LEGENDS;
-    if (totalPlague > 180 || activeWars >= 4) {
+    if (totalPlague > 240 || activeWars >= ashWarThresh) {
       nextEra = WorldEra.AGE_OF_ASH;
-    } else if (avgDec >= 35) {
+    } else if (avgDec >= 1 || avgWe >= 11) {
       nextEra = WorldEra.TWILIGHT;
-    } else if (avgProsp >= 3200 && activeWars <= 2) {
+    } else if (avgProsp >= 2850 && activeWars * 3 <= aliveCount * 2) {
       nextEra = WorldEra.GOLDEN_AGE;
     }
 
@@ -1609,6 +1627,11 @@ export class SimEngine {
     if (this._archipelago !== null && !this._archipelago.isCatchingUp) {
       this._archipelago.onTick();
     }
+  }
+
+  mixEntropy(wordU32) {
+    this.prng.mixEntropy(wordU32 >>> 0);
+    this.prng.saveToWorldState(this.state);
   }
 
   runTicks(n) {

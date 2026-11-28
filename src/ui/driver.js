@@ -1,13 +1,25 @@
 import {
   REGION_COUNT,
   FACTION_COUNT,
+  WORLD_STATE_SIZE,
+  HIST_EVENT_SIZE,
+  HIST_EVENT_OFFSETS,
+  WireFrameType,
   FactionAliveFlags,
 } from '../sim/constants.js';
 import { loadBalanceConfig, validateBalanceConfig } from '../sim/config.js';
+import { WorldStateView, HistEventPool, unpackSalience, unpackCause } from '../sim/state.js';
 import { SimEngine } from '../sim/engine.js';
 import { ArchipelagoNode } from '../sim/archipelago.js';
 import { computeMapDiff } from '../map/voronoi.js';
 import { VirtualEspNow } from './virtual_espnow.js';
+import {
+  AckFlags,
+  CobsStreamDecoder,
+  buildAckPayload,
+  encodeWireFrame,
+  parseTelemetryPayload,
+} from './cobs.js';
 
 const TICKS_PER_DAY = 2880;
 const HISTORY_RING_SLOTS = TICKS_PER_DAY + 1;
@@ -48,26 +60,26 @@ function defaultBalanceFallback() {
       softmax_temp_base: 20,
       softmax_temp_max: 30,
       bandit_ewma_alpha_q8: 51,
-      action_cooldown_base: 3,
+      action_cooldown_base: 4,
     },
     anti_stagnation: {
       politics_pulse_ticks: 12,
       era_pulse_ticks: 120,
       season_duration_ticks: 400,
-      governing_cap_base: 4,
-      excess_region_loyalty_penalty: 20,
+      governing_cap_base: 6,
+      excess_region_loyalty_penalty: 18,
       hegemon_region_share_pct: 38,
-      hegemon_ae_threshold: 50,
+      hegemon_ae_threshold: 55,
       hegemon_initial_lives: 3,
-      partition_min_regions: 7,
-      partition_max_legitimacy: 110,
+      partition_min_regions: 8,
+      partition_max_legitimacy: 165,
       decadence_max_econ_penalty_pct: 66,
       decadence_max_combat_penalty_pct: 25,
-      war_boredom_ticks: 40,
-      peace_boredom_ticks: 60,
-      post_war_truce_ticks: 40,
+      war_boredom_ticks: 420,
+      peace_boredom_ticks: 140,
+      post_war_truce_ticks: 120,
       razed_resettlement_lockout_ticks: 25,
-      recent_uprising_cooldown_ticks: 48,
+      recent_uprising_cooldown_ticks: 120,
       phoenix_min_factions: 3,
       axelrod_mutation_permille: 12,
     },
@@ -564,27 +576,351 @@ export class LocalSimDriver extends SimDriver {
 }
 
 /**
- * Phase 4 WebSerial COBS + CRC-16 Driver Stub.
- * Allows the UI driver switcher to preview hardware mode cleanly.
+ * Phase 4 WebSerial COBS + CRC-16 Driver (T4.3).
+ * Connects to ESP32 USB-Serial-JTAG using the exact same WorldStateView / HistEventPool contract.
  */
 export class WebSerialDriver extends SimDriver {
   constructor() {
     super();
     this.driverName = 'WebSerialDriver';
-    this.status = 'WebSerial COBS/CRC-16 driver activates in Phase 4 (T4.3)';
+    this.status = 'WebSerial disconnected — click "Connect ESP32"';
+    this.connected = false;
+
+    this._state = new WorldStateView();
+    this._scratchState = new WorldStateView();
+    this._events = new HistEventPool();
+    this._hasSnapshot = false;
+    this._currentSeed = 0;
+
+    this._ownerRing = new Uint8Array(HISTORY_RING_SLOTS * REGION_COUNT);
+    this._ownerRing.fill(0xFF);
+    this._prevOwnersScratch = new Uint8Array(REGION_COUNT);
+    this._telemetry = {
+      ticks: [],
+      activeFactions: [],
+      hegemonSharePct: [],
+      eventsPerTick: [],
+    };
+    this._lastSampleTick = 0;
+    this._lastSampleWritten = 0;
+    this._hwTelemetry = null;
+    this._lastSyncTime = 0;
+
+    this._port = null;
+    this._reader = null;
+    this._writer = null;
+    this._readLoopPromise = null;
+    this._closing = false;
+
+    this._decoder = new CobsStreamDecoder((frame) => this._handleFrame(frame));
   }
 
   isSupported() {
     return typeof navigator !== 'undefined' && 'serial' in navigator;
   }
 
-  async connect() {
-    throw new Error(this.status);
+  async connect(options = {}) {
+    if (!this.isSupported()) {
+      throw new Error('WebSerial API unavailable in this browser (use Chrome/Edge)');
+    }
+    if (this.connected) {
+      await this.disconnect();
+    }
+
+    let port = options.port ?? null;
+    if (!port) {
+      try {
+        port = await navigator.serial.requestPort({
+          filters: [{ usbVendorId: 0x303A }],
+        });
+      } catch (err) {
+        if (options.strictFilter) throw err;
+        port = await navigator.serial.requestPort();
+      }
+    }
+
+    await port.open({ baudRate: options.baudRate ?? 115200 });
+    return this.connectStream(port.readable, port.writable, port);
+  }
+
+  async connectStream(readable, writable, port = null) {
+    if (this.connected) {
+      await this.disconnect();
+    }
+    this._port = port;
+    this._closing = false;
+    this._decoder.reset();
+    this._reader = readable ? readable.getReader() : null;
+    this._writer = writable ? writable.getWriter() : null;
+    this.connected = true;
+    this.isRunning = true;
+    this.status = 'ESP32 connected — awaiting WorldState snapshot…';
+    this._notify('status');
+
+    this._readLoopPromise = this._runReadLoop();
+
+    // Request full snapshot, annals, and telemetry immediately on connect
+    await this.requestSync(
+      AckFlags.REQ_SNAPSHOT | AckFlags.REQ_ANNALS | AckFlags.REQ_TELEMETRY
+    );
+    return true;
+  }
+
+  async disconnect() {
+    this._closing = true;
+    this.isRunning = false;
+    this.connected = false;
+
+    try {
+      if (this._reader) {
+        await this._reader.cancel();
+      }
+    } catch {
+      // ignore cancel error
+    }
+    if (this._readLoopPromise) {
+      try {
+        await this._readLoopPromise;
+      } catch {
+        // ignore read loop teardown error
+      }
+      this._readLoopPromise = null;
+    }
+    try {
+      if (this._reader) {
+        this._reader.releaseLock();
+        this._reader = null;
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      if (this._writer) {
+        this._writer.releaseLock();
+        this._writer = null;
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      if (this._port) {
+        await this._port.close();
+        this._port = null;
+      }
+    } catch {
+      // ignore
+    }
+
+    this.status = 'WebSerial disconnected';
+    this._notify('status');
+  }
+
+  async _runReadLoop() {
+    if (!this._reader) return;
+    try {
+      while (!this._closing) {
+        const { value, done } = await this._reader.read();
+        if (done) break;
+        if (value && value.length > 0) {
+          this._decoder.push(value);
+        }
+      }
+    } catch (err) {
+      if (!this._closing) {
+        this.status = `Serial read error: ${err?.message || err}`;
+        this.connected = false;
+        this.isRunning = false;
+        this._notify('status');
+      }
+    }
+  }
+
+  async sendFrame(frameType, payloadBytes = new Uint8Array(0)) {
+    if (!this._writer) return false;
+    const framed = encodeWireFrame(frameType, payloadBytes);
+    await this._writer.write(framed);
+    return true;
+  }
+
+  async requestSync(
+    flags = AckFlags.REQ_SNAPSHOT | AckFlags.REQ_ANNALS | AckFlags.REQ_TELEMETRY,
+    tickMsOverride = 0
+  ) {
+    const payload = buildAckPayload(0, flags, tickMsOverride);
+    return this.sendFrame(WireFrameType.ACK, payload);
+  }
+
+  _recordOwnerSnapshot(tick) {
+    const slot = tick % HISTORY_RING_SLOTS;
+    const base = slot * REGION_COUNT;
+    for (let r = 0; r < REGION_COUNT; r++) {
+      this._ownerRing[base + r] = this._state.getRegionOwnerId(r);
+    }
+  }
+
+  _recordTelemetrySample(force = false) {
+    if (!this._hasSnapshot) return;
+    const tick = this._state.getTick();
+    const dt = tick - this._lastSampleTick;
+    if (!force && dt < 4) return;
+
+    const activeFactions = this._state.getActiveFactions();
+    let maxRegs = 0;
+    for (let f = 0; f < FACTION_COUNT; f++) {
+      if ((this._state.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) === 0) continue;
+      const n = this._state.getFactionNumRegions(f);
+      if (n > maxRegs) maxRegs = n;
+    }
+    const hegemonSharePct = Number(((maxRegs * 100) / REGION_COUNT).toFixed(1));
+    const deltaEv = this._events.totalWritten - this._lastSampleWritten;
+    const eventsPerTick = dt > 0 ? Number((deltaEv / dt).toFixed(3)) : 0;
+
+    this._lastSampleTick = tick;
+    this._lastSampleWritten = this._events.totalWritten;
+
+    const t = this._telemetry;
+    t.ticks.push(tick);
+    t.activeFactions.push(activeFactions);
+    t.hegemonSharePct.push(hegemonSharePct);
+    t.eventsPerTick.push(eventsPerTick);
+
+    if (t.ticks.length > MAX_TELEMETRY_SAMPLES) {
+      t.ticks.shift();
+      t.activeFactions.shift();
+      t.hegemonSharePct.shift();
+      t.eventsPerTick.shift();
+    }
+  }
+
+  _handleFrame(frame) {
+    if (frame.frameType === WireFrameType.WORLD_STATE) {
+      if (frame.payload.byteLength !== WORLD_STATE_SIZE) {
+        this._decoder.framingErrors++;
+        return;
+      }
+      this._scratchState.bytes.set(frame.payload);
+      if (!this._scratchState.verifyCrc32()) {
+        this._decoder.crcErrors++;
+        return;
+      }
+
+      const incomingSeed = this._scratchState.getWorldSeed();
+      const seedChanged = !this._hasSnapshot || incomingSeed !== this._currentSeed;
+
+      this._state.bytes.set(frame.payload);
+      this._hasSnapshot = true;
+      this._currentSeed = incomingSeed;
+      this._lastSyncTime = Date.now();
+
+      if (seedChanged) {
+        this._ownerRing.fill(0xFF);
+        this._telemetry.ticks.length = 0;
+        this._telemetry.activeFactions.length = 0;
+        this._telemetry.hegemonSharePct.length = 0;
+        this._telemetry.eventsPerTick.length = 0;
+        this._lastSampleTick = this._state.getTick();
+        this._lastSampleWritten = this._events.totalWritten;
+        this._recordOwnerSnapshot(this._state.getTick());
+        this._recordTelemetrySample(true);
+        this._updateStatusLine();
+        this._notify('reset');
+      } else {
+        this._recordOwnerSnapshot(this._state.getTick());
+        this._recordTelemetrySample(true);
+        this._updateStatusLine();
+        this._notify('snapshot');
+      }
+      return;
+    }
+
+    if (frame.frameType === WireFrameType.HIST_EVENT_BATCH) {
+      const len = frame.payload.byteLength;
+      if (len === 0 || len % HIST_EVENT_SIZE !== 0) {
+        this._decoder.framingErrors++;
+        return;
+      }
+      const count = len / HIST_EVENT_SIZE;
+      const view = new DataView(
+        frame.payload.buffer,
+        frame.payload.byteOffset,
+        frame.payload.byteLength
+      );
+      for (let i = 0; i < count; i++) {
+        const off = i * HIST_EVENT_SIZE;
+        const sc = view.getUint8(off + HIST_EVENT_OFFSETS.salience_cause);
+        this._events.pushEvent(
+          view.getUint32(off + HIST_EVENT_OFFSETS.tick, true),
+          view.getUint8(off + HIST_EVENT_OFFSETS.event_type),
+          unpackSalience(sc),
+          unpackCause(sc),
+          view.getUint8(off + HIST_EVENT_OFFSETS.actor_a),
+          view.getUint8(off + HIST_EVENT_OFFSETS.actor_b),
+          view.getUint8(off + HIST_EVENT_OFFSETS.region_id),
+          view.getUint8(off + HIST_EVENT_OFFSETS.era_id),
+          view.getInt16(off + HIST_EVENT_OFFSETS.mag_a, true),
+          view.getInt16(off + HIST_EVENT_OFFSETS.mag_b, true),
+          view.getUint16(off + HIST_EVENT_OFFSETS.aux_ref, true)
+        );
+      }
+      // Acknowledge batch so firmware advances its rolling read pointer
+      this.sendFrame(WireFrameType.ACK, buildAckPayload(count, 0, 0)).catch(() => {});
+      this._notify('events');
+      return;
+    }
+
+    if (frame.frameType === WireFrameType.ANNALS_DUMP) {
+      const len = frame.payload.byteLength;
+      if (len % HIST_EVENT_SIZE !== 0) {
+        this._decoder.framingErrors++;
+        return;
+      }
+      const count = Math.min(len / HIST_EVENT_SIZE, this._events.annalsCapacity);
+      const base = this._events.rollingCapacity * HIST_EVENT_SIZE;
+      this._events.bytes.set(
+        frame.payload.subarray(0, count * HIST_EVENT_SIZE),
+        base
+      );
+      this._events.annalsCount = count;
+      this._notify('events');
+      return;
+    }
+
+    if (frame.frameType === WireFrameType.TELEMETRY) {
+      const parsed = parseTelemetryPayload(frame.payload);
+      if (!parsed) {
+        this._decoder.framingErrors++;
+        return;
+      }
+      this._hwTelemetry = parsed;
+      this._updateStatusLine();
+      this._notify('telemetry');
+    }
+  }
+
+  _updateStatusLine() {
+    if (!this.connected) return;
+    const t = this._hwTelemetry;
+    const seedHex = this._hasSnapshot
+      ? `0x${(this._currentSeed >>> 0).toString(16).toUpperCase()}`
+      : '—';
+    const boardHex = this._hasSnapshot
+      ? `0x${(this._state.getBoardId() >>> 0).toString(16).toUpperCase().padStart(8, '0')}`
+      : '—';
+    if (t) {
+      this.status =
+        `ESP32 ${boardHex} (Seed ${seedHex}) · Tick ${t.tick} · MinHeap ${Math.round(t.minFreeHeap / 1024)} KB · ` +
+        `StackHWM ${t.simStackHwm}/${t.ioStackHwm} B · FlashSeq #${t.flashCheckpointSeq}` +
+        `${t.flashRecovered ? ' (Recovered)' : ''} · ESP-NOW TX/RX/Drop ${t.espnowTxOk}/${t.espnowRxOk}/${t.espnowTxDrops}`;
+    } else if (this._hasSnapshot) {
+      this.status = `ESP32 ${boardHex} (Seed ${seedHex}) · Tick ${this._state.getTick()} · Connected`;
+    }
   }
 
   start() {
-    this._notify('status');
-    return false;
+    if (this.connected) {
+      this.requestSync(AckFlags.REQ_SNAPSHOT | AckFlags.REQ_TELEMETRY).catch(() => {});
+    }
+    return this.connected;
   }
 
   pause() {
@@ -592,19 +928,26 @@ export class WebSerialDriver extends SimDriver {
   }
 
   step() {
-    return 0;
+    if (this.connected) {
+      this.requestSync(AckFlags.REQ_SNAPSHOT | AckFlags.REQ_TELEMETRY).catch(() => {});
+    }
+    return this._hasSnapshot ? this._state.getTick() : 0;
   }
 
   reset() {
-    this._notify('status');
+    if (this.connected) {
+      this.requestSync(
+        AckFlags.REQ_SNAPSHOT | AckFlags.REQ_ANNALS | AckFlags.REQ_TELEMETRY
+      ).catch(() => {});
+    }
   }
 
   getStateView() {
-    return null;
+    return this._hasSnapshot ? this._state : null;
   }
 
   getEventPool() {
-    return null;
+    return this._hasSnapshot ? this._events : null;
   }
 
   getBalanceConfig() {
@@ -612,23 +955,47 @@ export class WebSerialDriver extends SimDriver {
   }
 
   updateBalanceParam() {
-    throw new Error(this.status);
+    throw new Error('Runtime balance sliders apply to LocalSimDriver only');
   }
 
   get24hMapDiff() {
-    return {
-      flippedCount: 0,
-      changes: [],
-      changedMask: new Uint8Array(REGION_COUNT),
-    };
+    if (!this._hasSnapshot) {
+      return {
+        flippedCount: 0,
+        changes: [],
+        changedMask: new Uint8Array(REGION_COUNT),
+      };
+    }
+    const tick = this._state.getTick();
+    const refTick = tick >= TICKS_PER_DAY ? tick - TICKS_PER_DAY : 0;
+    const slot = refTick % HISTORY_RING_SLOTS;
+    const base = slot * REGION_COUNT;
+    this._prevOwnersScratch.set(this._ownerRing.subarray(base, base + REGION_COUNT));
+    return computeMapDiff(this._prevOwnersScratch, this._state);
   }
 
   getTelemetryHistory() {
+    return this._telemetry;
+  }
+
+  getHwTelemetry() {
+    return this._hwTelemetry;
+  }
+
+  getArchipelagoStatus() {
     return {
-      ticks: [],
-      activeFactions: [],
-      hegemonSharePct: [],
-      eventsPerTick: [],
+      enabled: this.connected,
+      boardId: this._hasSnapshot ? this._state.getBoardId() : 0,
+      peers: [],
+      simStats: null,
+      linkStats: this._hwTelemetry
+        ? {
+            txSent: this._hwTelemetry.espnowTxOk,
+            rxDelivered: this._hwTelemetry.espnowRxOk,
+            txDropped: this._hwTelemetry.espnowTxDrops,
+            crcErrors: this._decoder.crcErrors,
+          }
+        : null,
     };
   }
 }

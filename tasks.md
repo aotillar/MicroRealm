@@ -83,19 +83,27 @@ Use this phased roadmap to dispatch parallel Antigravity subagents. **Never assi
 ## Phase 4: ESP-IDF C++ Port & Hardware Burn-In
 **Goal:** Port `sim_core` bit-for-bit to ESP-IDF C++ and run a 24-hour hardware soak on ESP32-S3 / C6 / C5.
 
-- [ ] **T4.1 — C++17 `sim_core` Port & Bit-Exact Parity** *(Owner: Sim Engineer)*
+- [x] **T4.1 — C++17 `sim_core` Port & Bit-Exact Parity** *(Owner: Sim Engineer)*
   - Port `src/sim/` to `firmware/components/sim_core/` (`#pragma once`, pure integer, zero heap allocs, `static_assert` on all struct sizes).
   - Compile natively on host PC and verify **identical CRC32 hashes** against the JS Golden Replay Seeds at tick 10,000.
-- [ ] **T4.2 — Circular Flash Persistence & Memory-Saving Wi-Fi** *(Owner: Firmware Engineer)*
+- [x] **T4.2 — Circular Flash Persistence & Memory-Saving Wi-Fi** *(Owner: Firmware Engineer)*
   - Create `firmware/partitions.csv` with a **256 KB raw data partition** (64 × 4 KB sectors).
   - Implement hourly erase-then-write circular checkpointing with boot-time sequence/CRC32 recovery.
   - Configure `sdkconfig.defaults`: Memory-Saving Wi-Fi rank, Task Watchdog (`CONFIG_ESP_TASK_WDT=y`), disable auto light-sleep for USB-Serial-JTAG.
-- [ ] **T4.3 — COBS/CRC-16 USB-Serial-JTAG & `WebSerialDriver`** *(Owner: Firmware Engineer + Chronicler & UI)*
+- [x] **T4.3 — COBS/CRC-16 USB-Serial-JTAG & `WebSerialDriver`** *(Owner: Firmware Engineer + Chronicler & UI)*
   - Firmware streams snapshots and `HistEvent` batches over `USB_SERIAL_JTAG` with COBS + CRC-16 and ACK-based ring advancement.
   - Wire `WebSerialDriver` in the PC Chronicler UI.
-- [ ] **T4.4 — Hardened ESP-NOW Archipelago Transport** *(Owner: Firmware Engineer)*
+- [x] **T4.4 — Hardened ESP-NOW Archipelago Transport** *(Owner: Firmware Engineer)*
   - Implement channel 1–13 auto-pairing (`WIFI_BAND_MODE_2G_ONLY` on C5), RX FreeRTOS queue, **one-in-flight TX FIFO** with 2-second dead-man timer, and full Wi-Fi teardown recovery on `ESP_ERR_ESPNOW_NO_MEM`.
 - [ ] **T4.5 — 24-Hour Hardware Burn-In** *(Owner: Firmware Engineer + Soak & QA)*
-  - Log `esp_get_minimum_free_heap_size()`, `uxTaskGetStackHighWaterMark()`, and flash checkpoint recovery across a real 24-hour run + intentional mid-run power cut.
+  - Log `esp_get_minimum_free_heap_size()`, `uxTaskGetStackHighWaterMark()`, and flash checkpoint recovery across a real 24-hour run + intentional mid-run power cut. *(Smoke burn-in & hardware reset flash-recovery verified on ESP32-C5 `COM5`; run `python scripts/soak/hardware_burnin.py --port COM5` for the full 24-hour soak.)*
 
 **Phase 4 Gate:** 24h burn-in completes with flat heap, zero watchdog resets, and clean power-loss recovery.
+
+---
+
+## Phase 5: Post-Burn-In Enhancements
+- [x] **T5.1 — Optional Live RF Entropy Mixing (`CONFIG_TINYCIV_LIVE_RF_ENTROPY`)** *(Owner: Sim Engineer + Firmware Engineer)*
+  - Periodically stir `esp_fill_random()` hardware RF thermal noise into `Xoshiro128PP` PRNG state during live hardware runs via `mix_entropy()` / `mixEntropy()` (enabled for live ESP32 builds after Wi-Fi start; bypassed in golden parity runner so deterministic seed replay tests remain bit-exact).
+- [x] **T5.2 — Browser Diagnostic & Gazette Archiving** *(Owner: Chronicler & UI)*
+  - Persist incoming WebSerial telemetry samples, `HistEvent` batches, and compiled Morning Gazette editions in `localStorage` via `src/ui/archive.js`, with an in-UI Gazette Archive edition switcher and JSON/CSV diagnostic export buttons.

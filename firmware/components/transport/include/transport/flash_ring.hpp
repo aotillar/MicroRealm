@@ -1,0 +1,45 @@
+#pragma once
+
+#include <cstdint>
+
+#include "esp_partition.h"
+#include "sim_core/schemas.hpp"
+
+namespace transport {
+
+inline constexpr uint32_t FLASH_SECTOR_MAGIC = 0x54434350u; // "TCCP"
+inline constexpr uint32_t FLASH_RING_SECTORS = 64u;
+inline constexpr uint32_t FLASH_SECTOR_BYTES = 4096u;
+inline constexpr uint32_t FLASH_RING_TOTAL_BYTES = FLASH_RING_SECTORS * FLASH_SECTOR_BYTES;
+
+struct __attribute__((packed)) FlashCheckpointSector {
+  uint32_t magic;
+  uint32_t seq;
+  uint32_t payload_crc32;
+  uint32_t header_crc32;
+  sim_core::WorldState state;
+  uint8_t reserved[432];
+};
+
+static_assert(sizeof(FlashCheckpointSector) == FLASH_SECTOR_BYTES,
+              "FlashCheckpointSector must be exactly 4096 bytes");
+
+class FlashRing {
+ public:
+  bool init();
+  bool load_latest(sim_core::WorldState& out_state, uint32_t* out_seq = nullptr);
+  bool save_checkpoint(const sim_core::WorldState& state);
+
+  uint32_t latest_seq() const { return latest_seq_; }
+  uint32_t next_sector() const { return next_sector_; }
+
+ private:
+  const esp_partition_t* part_ = nullptr;
+  uint32_t next_sector_ = 0u;
+  uint32_t next_seq_ = 1u;
+  uint32_t latest_seq_ = 0u;
+  FlashCheckpointSector sector_buf_{};
+  sim_core::WorldState best_state_buf_{};
+};
+
+} // namespace transport

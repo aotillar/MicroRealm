@@ -30,6 +30,13 @@ import {
 } from '../chronicler/gazette.js';
 import { LocalSimDriver, WebSerialDriver } from './driver.js';
 import { renderDashboardSparklines } from './sparklines.js';
+import {
+  ChronicleArchiveStore,
+  buildDiagnosticExport,
+  formatTelemetryCsv,
+  formatHexU32,
+  triggerTextDownload,
+} from './archive.js';
 
 const TWEAKPANE_CDN =
   'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
@@ -42,7 +49,7 @@ const TUNING_PARAMS = [
   { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'hegemon_region_share_pct', label: 'Hegemon Share %', min: 20, max: 70, step: 1 },
   { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'partition_min_regions', label: 'Partition Min Reg', min: 4, max: 20, step: 1 },
   { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'partition_max_legitimacy', label: 'Partition Max Legit', min: 40, max: 200, step: 5 },
-  { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'war_boredom_ticks', label: 'War Boredom Ticks', min: 16, max: 160, step: 4 },
+  { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'war_boredom_ticks', label: 'War Boredom Ticks', min: 40, max: 720, step: 20 },
   { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'peace_boredom_ticks', label: 'Peace Boredom Ticks', min: 20, max: 200, step: 4 },
   { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'phoenix_min_factions', label: 'Phoenix Min Factions', min: 2, max: 8, step: 1 },
   { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'axelrod_mutation_permille', label: 'Cultural Mutation ‰', min: 0, max: 100, step: 2 },
@@ -167,6 +174,7 @@ export async function initDashboard() {
   const serialDriver = new WebSerialDriver();
   let activeDriver = localDriver;
 
+  const archiveStore = new ChronicleArchiveStore();
   let mesh = buildIslandMesh(localDriver.getStateView());
   let gazetteState = createGazetteState();
   let currentGazette = null;
@@ -178,6 +186,8 @@ export async function initDashboard() {
     showLabels: false,
     speedMultiplier: 1,
     fastForwardBusy: false,
+    selectedArchiveIndex: -1,
+    lastCompiledDay: -1,
   };
 
   // Pick initial owned region/faction
@@ -209,8 +219,14 @@ export async function initDashboard() {
   const chkDiff = getEl('chk-diff');
   const chkLabels = getEl('chk-labels');
   const driverSelect = getEl('driver-select');
+  const btnSerialConnect = getEl('btn-serial-connect');
   const driverBanner = getEl('driver-banner');
   const btnCompileGazette = getEl('btn-compile-gazette');
+  const gazetteArchiveSelect = getEl('gazette-archive-select');
+  const archiveStatsEl = getEl('archive-stats');
+  const btnExportDiagnostics = getEl('btn-export-diagnostics');
+  const btnExportCsv = getEl('btn-export-csv');
+  const btnClearArchive = getEl('btn-clear-archive');
   const factionSelect = getEl('faction-select');
   const btnArchipelagoToggle = getEl('btn-archipelago-toggle');
 
@@ -233,12 +249,18 @@ export async function initDashboard() {
 
   function renderTopBar() {
     const stateView = activeDriver.getStateView();
+    const isSerial = activeDriver === serialDriver;
     if (btnPlayPause) {
       btnPlayPause.textContent = activeDriver.isRunning ? 'Pause' : 'Play';
       btnPlayPause.classList.toggle('active', activeDriver.isRunning);
+      btnPlayPause.disabled = isSerial;
+    }
+    if (btnSerialConnect) {
+      btnSerialConnect.classList.toggle('hidden', !isSerial);
+      btnSerialConnect.textContent = serialDriver.connected ? 'Disconnect ESP32' : 'Connect ESP32';
+      btnSerialConnect.classList.toggle('active', serialDriver.connected);
     }
     if (driverBanner) {
-      const isSerial = activeDriver === serialDriver;
       driverBanner.textContent = activeDriver.status;
       driverBanner.classList.toggle('visible', isSerial);
     }
@@ -324,21 +346,126 @@ export async function initDashboard() {
     `;
   }
 
-  function renderGazette(forceCompile = false) {
+  function getWorldMeta(driver = activeDriver) {
+    const st = driver?.getStateView?.();
+    if (!st) return null;
+    return {
+      driverName: driver.driverName,
+      boardId: st.getBoardId(),
+      worldSeed: st.getWorldSeed(),
+    };
+  }
+
+  function restoreGazetteCounter(meta) {
+    if (!meta) return;
+    const maxEd = archiveStore.getHighestEditionNumber(meta);
+    if (maxEd > gazetteState.editionNumber) {
+      gazetteState.editionNumber = maxEd;
+    }
+  }
+
+  function syncArchiveControls() {
+    const meta = getWorldMeta();
+    const editions = meta ? archiveStore.listGazettes(meta) : [];
+    const stats = archiveStore.getStats(meta);
+
+    if (uiState.selectedArchiveIndex >= editions.length) {
+      uiState.selectedArchiveIndex = -1;
+    }
+
+    if (gazetteArchiveSelect) {
+      const opts = ['<option value="live">Live (Latest)</option>'];
+      for (let i = editions.length - 1; i >= 0; i--) {
+        const ed = editions[i];
+        const rawHead = String(ed.headline || '');
+        const shortHead = rawHead.length > 36 ? `${rawHead.slice(0, 35)}…` : rawHead;
+        const selected = i === uiState.selectedArchiveIndex ? 'selected' : '';
+        opts.push(
+          `<option value="${i}" ${selected}>Ed #${ed.editionNumber} · Day ${ed.dayNumber} · t=${ed.tick}${shortHead ? ` — ${escapeHtml(shortHead)}` : ''}</option>`
+        );
+      }
+      gazetteArchiveSelect.innerHTML = opts.join('');
+      gazetteArchiveSelect.value =
+        uiState.selectedArchiveIndex >= 0 ? String(uiState.selectedArchiveIndex) : 'live';
+    }
+
+    if (archiveStatsEl) {
+      archiveStatsEl.textContent = meta
+        ? `Saved: ${stats.gazetteCount} ed · ${stats.telemetryCount} tel · ${stats.eventCount} ev`
+        : 'Saved: —';
+    }
+
+    const disabled = !meta;
+    if (btnExportDiagnostics) btnExportDiagnostics.disabled = disabled;
+    if (btnExportCsv) btnExportCsv.disabled = disabled;
+    if (btnClearArchive) btnClearArchive.disabled = disabled;
+  }
+
+  function archiveDriverTick(
+    driver,
+    { forceTelemetry = false, minTickDelta = 24, minWallMs = 0, includeEvents = true } = {}
+  ) {
+    const st = driver?.getStateView?.();
+    const pool = driver?.getEventPool?.();
+    const meta = getWorldMeta(driver);
+    if (!st || !meta) return;
+
+    const hw = typeof driver.getHwTelemetry === 'function' ? driver.getHwTelemetry() : null;
+    archiveStore.recordTelemetrySample(meta, st, pool, hw, {
+      force: forceTelemetry,
+      minTickDelta,
+      minWallMs,
+    });
+    if (includeEvents && pool) {
+      archiveStore.recordEventsFromPool(meta, pool);
+    }
+    if (driver === activeDriver) {
+      syncArchiveControls();
+    }
+  }
+
+  function renderGazette(forceCompile = false, { manual = false } = {}) {
     const stateView = activeDriver.getStateView();
     const eventPool = activeDriver.getEventPool();
     const container = getEl('gazette-body');
-    if (!container || !stateView || !eventPool) return;
+    const meta = getWorldMeta();
+    if (!container || !stateView || !eventPool) {
+      syncArchiveControls();
+      return;
+    }
 
     if (!currentGazette || forceCompile) {
+      if (!currentGazette) restoreGazetteCounter(meta);
       currentGazette = compileMorningGazette(stateView, eventPool, {
         gazetteState,
         mapDiff: activeDriver.get24hMapDiff(),
         windowTicks: 2880,
       });
+      uiState.lastCompiledDay = currentGazette.dayNumber;
+      if (meta) {
+        archiveStore.saveGazette(meta, currentGazette, { force: manual });
+      }
+      if (manual) {
+        uiState.selectedArchiveIndex = -1;
+      }
     }
 
-    const g = currentGazette;
+    syncArchiveControls();
+
+    const archived = meta ? archiveStore.listGazettes(meta) : [];
+    const isViewingArchive =
+      uiState.selectedArchiveIndex >= 0 && uiState.selectedArchiveIndex < archived.length;
+    const g = isViewingArchive ? archived[uiState.selectedArchiveIndex] : currentGazette;
+
+    const archiveBannerHtml = isViewingArchive
+      ? `
+      <div class="archive-viewing-banner">
+        <span>Viewing Archived Edition #${g.editionNumber} (Day ${g.dayNumber}, Tick ${g.tick}${g.savedAtIso ? ` · saved ${escapeHtml(g.savedAtIso.slice(11, 19))}Z` : ''})</span>
+        <button id="btn-return-live" class="btn btn-parchment" type="button">Return to Live</button>
+      </div>
+    `
+      : '';
+
     const briefsHtml = g.regionalBriefs
       .map(
         (b) =>
@@ -366,6 +493,7 @@ export async function initDashboard() {
         : '<li class="mono-meta">No relics forged or grand monuments recorded yet.</li>';
 
     container.innerHTML = `
+      ${archiveBannerHtml}
       <div class="gazette-masthead">
         <h2>The Morning Gazette</h2>
         <div class="gazette-dateline">Edition #${g.editionNumber} · Day ${g.dayNumber} (Tick ${g.tick}) · ${escapeHtml(g.eraName)} · ${escapeHtml(g.seasonName)}</div>
@@ -388,6 +516,16 @@ export async function initDashboard() {
         </div>
       </div>
     `;
+
+    if (isViewingArchive) {
+      const btnReturnLive = getEl('btn-return-live');
+      if (btnReturnLive) {
+        btnReturnLive.addEventListener('click', () => {
+          uiState.selectedArchiveIndex = -1;
+          renderGazette(false);
+        });
+      }
+    }
   }
 
   function renderSignedBar(label, val, maxAbs) {
@@ -594,23 +732,82 @@ export async function initDashboard() {
   }
 
   localDriver.subscribe((_, reason) => {
+    if (activeDriver !== localDriver) return;
     if (reason === 'reset') {
       mesh = buildIslandMesh(localDriver.getStateView());
+      uiState.selectedArchiveIndex = -1;
+      uiState.lastCompiledDay = -1;
       gazetteState = createGazetteState();
       currentGazette = null;
+      restoreGazetteCounter(getWorldMeta(localDriver));
+      archiveDriverTick(localDriver, { forceTelemetry: true });
       renderAll(true);
     } else if (reason === 'fastForward') {
+      archiveDriverTick(localDriver, { forceTelemetry: true });
       renderAll(true);
     } else if (reason === 'archipelago' || reason === 'archipelago_rx') {
       renderArchipelagoPanel();
     } else {
+      const tick = localDriver.getStateView().getTick();
+      const day = Math.floor(tick / 2880) + 1;
+      archiveDriverTick(localDriver, {
+        minTickDelta: 24,
+        includeEvents: tick % 24 === 0,
+      });
       renderTopBar();
       renderMap();
       renderDashboardSparklines(sparkCanvases, activeDriver.getTelemetryHistory());
       renderProvinceInspector();
       renderFactionBrain();
       renderArchipelagoPanel();
-      if (!currentGazette) renderGazette(true);
+      if (!currentGazette || day > uiState.lastCompiledDay) {
+        renderGazette(true);
+      }
+    }
+  });
+
+  serialDriver.subscribe((_, reason) => {
+    if (activeDriver !== serialDriver) return;
+    if (reason === 'reset') {
+      const st = serialDriver.getStateView();
+      if (st) {
+        mesh = buildIslandMesh(st);
+        uiState.selectedArchiveIndex = -1;
+        uiState.lastCompiledDay = -1;
+        gazetteState = createGazetteState();
+        currentGazette = null;
+        ensureValidSelectedFaction(st);
+        restoreGazetteCounter(getWorldMeta(serialDriver));
+        archiveDriverTick(serialDriver, { forceTelemetry: true });
+        renderAll(true);
+      }
+    } else if (reason === 'snapshot' || reason === 'events') {
+      const st = serialDriver.getStateView();
+      archiveDriverTick(serialDriver, {
+        minTickDelta: 1,
+        includeEvents: true,
+      });
+      renderTopBar();
+      renderMap();
+      renderDashboardSparklines(sparkCanvases, serialDriver.getTelemetryHistory());
+      renderProvinceInspector();
+      renderFactionBrain();
+      renderArchipelagoPanel();
+      const day = st ? Math.floor(st.getTick() / 2880) + 1 : 1;
+      if (!currentGazette || reason === 'events' || day > uiState.lastCompiledDay) {
+        renderGazette(true);
+      }
+    } else if (reason === 'telemetry') {
+      archiveDriverTick(serialDriver, {
+        minTickDelta: 1,
+        minWallMs: 15000,
+        includeEvents: false,
+      });
+      renderTopBar();
+      renderArchipelagoPanel();
+    } else {
+      renderTopBar();
+      renderArchipelagoPanel();
     }
   });
 
@@ -674,14 +871,45 @@ export async function initDashboard() {
 
   if (driverSelect) {
     driverSelect.addEventListener('change', () => {
+      uiState.selectedArchiveIndex = -1;
+      uiState.lastCompiledDay = -1;
+      gazetteState = createGazetteState();
+      currentGazette = null;
       if (driverSelect.value === 'serial') {
         localDriver.pause();
         activeDriver = serialDriver;
+        const st = serialDriver.getStateView();
+        restoreGazetteCounter(getWorldMeta(serialDriver));
+        if (st) {
+          mesh = buildIslandMesh(st);
+          renderAll(true);
+        } else {
+          renderTopBar();
+          renderArchipelagoPanel();
+          syncArchiveControls();
+        }
       } else {
         activeDriver = localDriver;
+        restoreGazetteCounter(getWorldMeta(localDriver));
+        mesh = buildIslandMesh(localDriver.getStateView());
+        renderAll(true);
       }
-      renderTopBar();
-      renderArchipelagoPanel();
+    });
+  }
+
+  if (btnSerialConnect) {
+    btnSerialConnect.addEventListener('click', async () => {
+      if (serialDriver.connected) {
+        await serialDriver.disconnect();
+        renderTopBar();
+        return;
+      }
+      try {
+        await serialDriver.connect();
+      } catch (err) {
+        serialDriver.status = `WebSerial error: ${err?.message || err}`;
+        renderTopBar();
+      }
     });
   }
 
@@ -700,7 +928,62 @@ export async function initDashboard() {
 
   if (btnCompileGazette) {
     btnCompileGazette.addEventListener('click', () => {
-      renderGazette(true);
+      uiState.selectedArchiveIndex = -1;
+      renderGazette(true, { manual: true });
+    });
+  }
+
+  if (gazetteArchiveSelect) {
+    gazetteArchiveSelect.addEventListener('change', () => {
+      const val = gazetteArchiveSelect.value;
+      uiState.selectedArchiveIndex = val === 'live' ? -1 : parseInt(val, 10);
+      if (Number.isNaN(uiState.selectedArchiveIndex)) {
+        uiState.selectedArchiveIndex = -1;
+      }
+      renderGazette(false);
+    });
+  }
+
+  if (btnExportDiagnostics) {
+    btnExportDiagnostics.addEventListener('click', () => {
+      const st = activeDriver.getStateView();
+      const meta = getWorldMeta();
+      if (!st || !meta) return;
+      archiveDriverTick(activeDriver, { forceTelemetry: true });
+      const report = buildDiagnosticExport({
+        worldMeta: meta,
+        stateView: st,
+        eventPool: activeDriver.getEventPool(),
+        hwTelemetry: typeof activeDriver.getHwTelemetry === 'function' ? activeDriver.getHwTelemetry() : null,
+        archiveStore,
+        driverStatus: activeDriver.status,
+      });
+      const filename = `tinyciv-diagnostics-${formatHexU32(meta.boardId)}-${formatHexU32(meta.worldSeed)}-t${st.getTick()}.json`;
+      triggerTextDownload(filename, JSON.stringify(report, null, 2), 'application/json');
+    });
+  }
+
+  if (btnExportCsv) {
+    btnExportCsv.addEventListener('click', () => {
+      const st = activeDriver.getStateView();
+      const meta = getWorldMeta();
+      if (!st || !meta) return;
+      archiveDriverTick(activeDriver, { forceTelemetry: true, includeEvents: false });
+      const record = archiveStore.getWorldRecord(meta);
+      const csv = formatTelemetryCsv(record.telemetry);
+      const filename = `tinyciv-telemetry-${formatHexU32(meta.boardId)}-${formatHexU32(meta.worldSeed)}-t${st.getTick()}.csv`;
+      triggerTextDownload(filename, csv, 'text/csv');
+    });
+  }
+
+  if (btnClearArchive) {
+    btnClearArchive.addEventListener('click', () => {
+      const meta = getWorldMeta();
+      if (!meta) return;
+      archiveStore.clearWorld(meta);
+      uiState.selectedArchiveIndex = -1;
+      syncArchiveControls();
+      renderGazette(false);
     });
   }
 
@@ -732,11 +1015,14 @@ export async function initDashboard() {
   }
 
   await mountTuningPanel(getEl('tuning-container'), localDriver);
+  restoreGazetteCounter(getWorldMeta(localDriver));
+  archiveDriverTick(localDriver, { forceTelemetry: true });
   renderAll(true);
 
   return {
     localDriver,
     serialDriver,
+    archiveStore,
     getMesh: () => mesh,
     getGazette: () => currentGazette,
   };

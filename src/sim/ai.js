@@ -201,14 +201,14 @@ export function runFactionDecisionPulse(engine, factionId) {
       if (atWar || (truce === 0 && !allied)) {
         let wScore = (grudge >> 1) + (ae >> 1) - opinion;
         let wCause = CauseTag.BORDER_FEAR;
-        if (grudge > 35 && (grudge >> 1) >= (ae >> 1)) wCause = CauseTag.GRUDGE;
+        if (grudge > 20 && (grudge >> 1) >= (ae >> 1)) wCause = CauseTag.GRUDGE;
         if (pIsHegemon) {
           wScore += 75;
           wCause = CauseTag.HEGEMON_THREAT;
         }
         if (atWar) {
           wScore += 45;
-          wCause = CauseTag.RECENT_WIN_BIAS;
+          if (wCause === CauseTag.BORDER_FEAR) wCause = CauseTag.RECENT_WIN_BIAS;
         }
         if (pRegs <= numRegions) wScore += 20;
         if (wScore > bestWarTargetScore) {
@@ -242,13 +242,13 @@ export function runFactionDecisionPulse(engine, factionId) {
   // 0: WAR_RAID
   {
     let bestTerm = -999;
-    let bestCause = CauseTag.BORDER_FEAR;
+    let bestCause = bestWarCause;
     let s = 0;
 
     const cBold = boldness >> 2;
     if (cBold > bestTerm) {
       bestTerm = cBold;
-      bestCause = CauseTag.RECENT_WIN_BIAS;
+      bestCause = bestWarCause;
     }
     s += cBold;
 
@@ -291,7 +291,7 @@ export function runFactionDecisionPulse(engine, factionId) {
     s += cZeal;
 
     const cBias = state.getFactionBanditBias(factionId, MacroAction.WAR_RAID) >> 4;
-    if (cBias > bestTerm) {
+    if (cBias >= 12 && cBias > bestTerm) {
       bestTerm = cBias;
       bestCause = CauseTag.RECENT_WIN_BIAS;
     }
@@ -302,7 +302,7 @@ export function runFactionDecisionPulse(engine, factionId) {
     if ((aliveFlags & FactionAliveFlags.HEROIC_AGE) !== 0) s += 30;
     if ((aliveFlags & FactionAliveFlags.DARK_AGE) !== 0) s -= 25;
     s -= state.getFactionActionCd(factionId, MacroAction.WAR_RAID) * 18;
-    if (concurrentWars >= 1) s -= 30;
+    if (concurrentWars >= 1) s -= 45;
     if (concurrentWars === 0) {
       s -= state.getFactionActionCd(factionId, 7) * 8;
     }
@@ -315,9 +315,9 @@ export function runFactionDecisionPulse(engine, factionId) {
   {
     let bestTerm = -999;
     let bestCause = CauseTag.BORDER_FEAR;
-    let s = 30;
+    let s = 18;
 
-    const cPara = (paranoia >> 1) + (hasStrongHostileNeighbor ? 50 : 0) + (avgBorderFort < 45 ? 30 : 0);
+    const cPara = (paranoia >> 1) + (hasStrongHostileNeighbor ? 45 : 0) + (avgBorderFort < 40 ? 25 : 0);
     if (cPara > bestTerm) {
       bestTerm = cPara;
       bestCause = CauseTag.BORDER_FEAR;
@@ -339,7 +339,7 @@ export function runFactionDecisionPulse(engine, factionId) {
     s += cHeg;
 
     const cBias = state.getFactionBanditBias(factionId, MacroAction.FORTIFY_ISOLATE) >> 4;
-    if (cBias > bestTerm) {
+    if (cBias >= 18 && cBias > bestTerm) {
       bestTerm = cBias;
       bestCause = CauseTag.RECENT_WIN_BIAS;
     }
@@ -378,7 +378,7 @@ export function runFactionDecisionPulse(engine, factionId) {
     s += cWe;
 
     const cBias = state.getFactionBanditBias(factionId, MacroAction.TRADE_DIPLO) >> 4;
-    if (cBias > bestTerm) {
+    if (cBias >= 18 && cBias > bestTerm) {
       bestTerm = cBias;
       bestCause = CauseTag.RECENT_WIN_BIAS;
     }
@@ -417,7 +417,7 @@ export function runFactionDecisionPulse(engine, factionId) {
     s += cCur;
 
     const cBias = state.getFactionBanditBias(factionId, MacroAction.EXPAND_SETTLE) >> 4;
-    if (cBias > bestTerm) {
+    if (cBias >= 18 && cBias > bestTerm) {
       bestTerm = cBias;
       bestCause = CauseTag.RECENT_WIN_BIAS;
     }
@@ -457,7 +457,7 @@ export function runFactionDecisionPulse(engine, factionId) {
     s += cGrudge;
 
     const cBias = state.getFactionBanditBias(factionId, MacroAction.SUBVERT_SPY) >> 4;
-    if (cBias > bestTerm) {
+    if (cBias >= 18 && cBias > bestTerm) {
       bestTerm = cBias;
       bestCause = CauseTag.RECENT_WIN_BIAS;
     }
@@ -496,7 +496,7 @@ export function runFactionDecisionPulse(engine, factionId) {
     s += cZeal;
 
     const cBias = state.getFactionBanditBias(factionId, MacroAction.FESTIVAL_REFORM) >> 4;
-    if (cBias > bestTerm) {
+    if (cBias >= 18 && cBias > bestTerm) {
       bestTerm = cBias;
       bestCause = CauseTag.RECENT_WIN_BIAS;
     }
@@ -571,7 +571,7 @@ export function runFactionDecisionPulse(engine, factionId) {
       state.setDiplomacyTruceFlags(target, factionId, (tfB & ~DiplomacyTruceFlags.ALLIED) | DiplomacyTruceFlags.AT_WAR);
       state.setFactionPeaceTicks(factionId, 0);
       state.setFactionPeaceTicks(target, 0);
-      state.setFactionActionCd(factionId, 7, 24);
+      state.setFactionActionCd(factionId, 7, 36);
       state.setDiplomacyOpinion(factionId, target, satAddI8(state.getDiplomacyOpinion(factionId, target), -35));
       state.setDiplomacyOpinion(target, factionId, satAddI8(state.getDiplomacyOpinion(target, factionId), -45));
       state.setDiplomacyGrudge(target, factionId, satAddU8(state.getDiplomacyGrudge(target, factionId), 20));
@@ -597,6 +597,49 @@ export function runFactionDecisionPulse(engine, factionId) {
         manpower,
         state.getFactionManpower(target)
       );
+
+      // Defensive Alliance Call-to-Arms: up to 2 bordering allies of target join against aggressor
+      let alliesJoined = 0;
+      for (let p = 0; p < FACTION_COUNT && alliesJoined < 2; p++) {
+        if (p === factionId || p === target) continue;
+        if ((state.getFactionAliveFlags(p) & FactionAliveFlags.ALIVE) === 0) continue;
+        if (peerBorder[p] === 0) continue;
+        const tAlly = state.getDiplomacyTruceFlags(target, p);
+        if ((tAlly & DiplomacyTruceFlags.ALLIED) === 0) continue;
+        const pVsAtk = state.getDiplomacyTruceFlags(p, factionId);
+        if ((pVsAtk & (DiplomacyTruceFlags.ALLIED | DiplomacyTruceFlags.AT_WAR)) !== 0) continue;
+        if (state.getFactionWarExhaustion(p) >= 90 || state.getFactionManpower(p) < 180) continue;
+
+        const atkVsP = state.getDiplomacyTruceFlags(factionId, p);
+        state.setDiplomacyTruceFlags(
+          p,
+          factionId,
+          (pVsAtk & ~(DiplomacyTruceFlags.ALLIED | DiplomacyTruceFlags.TRUCE_MASK)) | DiplomacyTruceFlags.AT_WAR
+        );
+        state.setDiplomacyTruceFlags(
+          factionId,
+          p,
+          (atkVsP & ~(DiplomacyTruceFlags.ALLIED | DiplomacyTruceFlags.TRUCE_MASK)) | DiplomacyTruceFlags.AT_WAR
+        );
+        state.setFactionPeaceTicks(p, 0);
+        state.setDiplomacyOpinion(p, factionId, satAddI8(state.getDiplomacyOpinion(p, factionId), -25));
+        const allyCause = state.getDiplomacyGrudge(p, factionId) > 20 ? CauseTag.GRUDGE : CauseTag.BORDER_FEAR;
+        emitMilestoneEvent(
+          state,
+          engine.events,
+          engine._lastFactionEvent,
+          EventType.WAR_DECLARED,
+          8,
+          allyCause,
+          p,
+          factionId,
+          state.getFactionCapitalRegion(factionId),
+          state.getFactionManpower(p),
+          manpower
+        );
+        alliesJoined++;
+      }
+
       reward = 55;
     } else {
       // Tactical border raid on active enemy
@@ -614,8 +657,8 @@ export function runFactionDecisionPulse(engine, factionId) {
     }
   } else if (arm === MacroAction.FORTIFY_ISOLATE) {
     state.setFactionTreasury(factionId, satSubU16(treasury, 30));
-    state.setRegionFortification(lowestFortRegion, satAddU8(state.getRegionFortification(lowestFortRegion), 12));
-    state.setRegionGarrison(lowestFortRegion, satAddU8(state.getRegionGarrison(lowestFortRegion), 14));
+    state.setRegionFortification(lowestFortRegion, satAddU8(state.getRegionFortification(lowestFortRegion), 8));
+    state.setRegionGarrison(lowestFortRegion, satAddU8(state.getRegionGarrison(lowestFortRegion), 10));
     state.setFactionWarExhaustion(factionId, satSubU8(warExhaustion, 5));
     reward = 40;
   } else if (arm === MacroAction.TRADE_DIPLO) {
@@ -744,9 +787,10 @@ export function runFactionDecisionPulse(engine, factionId) {
     }
   }
 
-  // --- Q8.8 EWMA Bandit Bias Update ---
+  // --- Q8.8 EWMA Bandit Bias Update (centered around neutral baseline 50) ---
   const alpha = aiCfg.bandit_ewma_alpha_q8;
+  const centeredReward = reward - 50;
   const oldBias = state.getFactionBanditBias(factionId, arm);
-  const newBias = ((oldBias * (256 - alpha) + (reward << 4) * alpha) >> 8) | 0;
+  const newBias = ((oldBias * (256 - alpha) + (centeredReward << 4) * alpha) >> 8) | 0;
   state.setFactionBanditBias(factionId, arm, clampI16(newBias));
 }

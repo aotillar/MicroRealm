@@ -238,6 +238,17 @@ test('3. Morning Gazette compiles 3 consecutive 24h editions cleanly with workin
     const briefRegionIds = new Set(edition.regionalBriefs.map((b) => b.regionId));
     assert.equal(briefRegionIds.size, 3);
 
+    const briefArchetypes = new Set(edition.regionalBriefs.map((b) => b.archetype));
+    assert.ok(
+      briefArchetypes.size >= 2,
+      `day ${day}: expected diverse archetypes across regional briefs, got ${edition.regionalBriefs.map((b) => b.archetype).join(', ')}`
+    );
+    assert.equal(
+      edition.regionalBriefs.every((b) => b.archetype === 'Relic Forged'),
+      false,
+      `day ${day}: regional briefs must not all be Relic Forged`
+    );
+
     const briefTemplateIds = edition.usedTemplates.filter((t) =>
       /^brief_(slot_\d+:briefLine|syn_\d+:dispatch)#\d+$/.test(t)
     );

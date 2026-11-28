@@ -127,6 +127,20 @@ export class Xoshiro128PP {
   }
 
   /**
+   * Stir an external 32-bit entropy word into the PRNG state without breaking non-zero invariant.
+   */
+  mixEntropy(wordU32) {
+    const w0 = splitMix32Step(wordU32 >>> 0);
+    const w1 = splitMix32Step(((wordU32 >>> 0) + 0x9E3779B9) >>> 0);
+    this.s[0] = (this.s[0] ^ w0) >>> 0;
+    this.s[2] = (this.s[2] ^ w1) >>> 0;
+    if ((this.s[0] | this.s[1] | this.s[2] | this.s[3]) === 0) {
+      this.s[0] = 0x9E3779B9;
+    }
+    this.nextU32();
+  }
+
+  /**
    * Inclusive uniform signed integer in [min, max].
    */
   nextRange(min, max) {

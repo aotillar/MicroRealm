@@ -1,0 +1,30 @@
+menu "Tiny Civilizations Configuration"
+
+    config TINYCIV_TICK_MS
+        int "Default simulation tick interval (milliseconds)"
+        range 50 300000
+        default 30000
+        help
+            Default ambient cadence is 30,000 ms (1 tick / 30 seconds = 2,880 ticks/day).
+
+    config TINYCIV_SLIM_EVENTS
+        bool "Use 16 KB slim event pool (960 rolling + 64 annals)"
+        default n
+        help
+            Enable on non-PSRAM ESP32-C5 or constrained SRAM targets to halve event pool RAM from 32 KB to 16 KB.
+
+    config TINYCIV_LIVE_RF_ENTROPY
+        bool "Stir live hardware RF entropy into PRNG during simulation"
+        default y
+        help
+            Periodically XOR esp_fill_random() hardware RF thermal entropy into Xoshiro128++ while Wi-Fi is active so solo boards with the same initial seed diverge non-deterministically.
+
+    config TINYCIV_RF_ENTROPY_INTERVAL_TICKS
+        int "Ticks between live RF entropy stirrings"
+        depends on TINYCIV_LIVE_RF_ENTROPY
+        range 1 2880
+        default 12
+        help
+            Number of simulation ticks between hardware esp_fill_random() PRNG stirrings.
+
+endmenu

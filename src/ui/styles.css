@@ -88,6 +88,10 @@ body {
   border-color: #d1a954;
 }
 
+.hidden {
+  display: none !important;
+}
+
 .btn.active {
   background: var(--accent-crimson);
   border-color: #f0b27a;
@@ -642,4 +646,52 @@ body {
 .peer-pill.storm {
   background: #6c261e;
   color: #fff2df;
+}
+
+/* --- Gazette Archive & Diagnostic Controls --- */
+.gazette-archive-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-ink);
+  border-radius: 3px;
+}
+
+.archive-select {
+  flex: 1 1 200px;
+  max-width: 100%;
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  padding: 3px 6px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-dark);
+  border-radius: 3px;
+  color: var(--ink-primary);
+}
+
+.archive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.archive-viewing-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  margin-bottom: 8px;
+  background: #e8d4a2;
+  border: 1px solid var(--accent-gold);
+  border-left: 3px solid var(--accent-crimson);
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--ink-primary);
 }

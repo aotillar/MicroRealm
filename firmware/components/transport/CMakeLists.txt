@@ -1,0 +1,20 @@
+idf_component_register(
+    SRCS
+        "src/cobs.cpp"
+        "src/flash_ring.cpp"
+        "src/usb_serial_transport.cpp"
+        "src/espnow_transport.cpp"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        sim_core
+        esp_partition
+        esp_wifi
+        esp_event
+        esp_netif
+        nvs_flash
+        esp_driver_usb_serial_jtag
+        esp_timer
+        esp_hw_support
+)
+target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)

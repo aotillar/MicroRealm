@@ -663,11 +663,12 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     );
   }
 
-  // A-plot / B-plot rotation: pick 3 distinct regional briefs not duplicating lead region/event
+  // A-plot / B-plot rotation: pick 3 distinct regional briefs not duplicating lead region/event/archetype
   const regionalBriefs = [];
   const usedSlots = new Set();
   const usedRegions = new Set();
   const usedFactions = new Set();
+  const usedArchetypes = new Set();
 
   if (leadStoryObj) {
     if (leadStoryObj.event.slot !== undefined) usedSlots.add(leadStoryObj.event.slot);
@@ -677,15 +678,19 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     if (leadStoryObj.event.actorA < FACTION_COUNT) {
       usedFactions.add(leadStoryObj.event.actorA);
     }
+    if (leadStoryObj.archetype) {
+      usedArchetypes.add(leadStoryObj.archetype);
+    }
   }
 
-  // Pass 1: prefer distinct provincial region AND distinct primary actor
+  // Pass 1: prefer distinct province, distinct primary actor, distinct archetype, and skip RELIC (covered below)
   for (let i = 1; i < stories.length && regionalBriefs.length < 3; i++) {
     const st = stories[i];
     const r = st.event.regionId;
     const a = st.event.actorA;
     if (r === REGION_WORLDWIDE || r >= REGION_COUNT || a >= FACTION_COUNT) continue;
     if (usedRegions.has(r) || usedFactions.has(a)) continue;
+    if (usedArchetypes.has(st.archetype) || st.archetype === StoryArchetype.RELIC) continue;
 
     const bIdx = regionalBriefs.length;
     const briefGrammar = buildBriefGrammar(st, stateView, worldSeed);
@@ -708,9 +713,42 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     if (st.event.slot !== undefined) usedSlots.add(st.event.slot);
     usedRegions.add(r);
     usedFactions.add(a);
+    usedArchetypes.add(st.archetype);
   }
 
-  // Pass 2: allow shared faction if provincial region is distinct
+  // Pass 2: allow shared faction if provincial region & archetype remain distinct
+  for (let i = 1; i < stories.length && regionalBriefs.length < 3; i++) {
+    const st = stories[i];
+    if (st.event.slot !== undefined && usedSlots.has(st.event.slot)) continue;
+    const r = st.event.regionId;
+    const a = st.event.actorA;
+    if (r === REGION_WORLDWIDE || r >= REGION_COUNT || a >= FACTION_COUNT) continue;
+    if (usedRegions.has(r) || usedArchetypes.has(st.archetype)) continue;
+
+    const bIdx = regionalBriefs.length;
+    const briefGrammar = buildBriefGrammar(st, stateView, worldSeed);
+    const briefText = expandGrammar(
+      briefGrammar,
+      'briefLine',
+      hashCombine(editionSeed, (bIdx + 1) * 104729),
+      gazetteState.cooldowns,
+      `brief_slot_${bIdx}`
+    );
+    regionalBriefs.push({
+      regionId: r,
+      regionName: getRegionName(worldSeed, r),
+      factionId: a,
+      factionName: getFactionName(stateView, a),
+      archetype: st.archetype,
+      causeTagName: getCauseTagName(st.causeTag),
+      text: briefText,
+    });
+    if (st.event.slot !== undefined) usedSlots.add(st.event.slot);
+    usedRegions.add(r);
+    usedArchetypes.add(st.archetype);
+  }
+
+  // Pass 2b: fallback allowing shared archetype while keeping provincial region distinct
   for (let i = 1; i < stories.length && regionalBriefs.length < 3; i++) {
     const st = stories[i];
     if (st.event.slot !== undefined && usedSlots.has(st.event.slot)) continue;
@@ -724,7 +762,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     const briefText = expandGrammar(
       briefGrammar,
       'briefLine',
-      hashCombine(editionSeed, (bIdx + 1) * 104729),
+      hashCombine(editionSeed, (bIdx + 1) * 130019),
       gazetteState.cooldowns,
       `brief_slot_${bIdx}`
     );

@@ -35,8 +35,9 @@
 
       <select id="driver-select" class="driver-select" aria-label="Simulation Driver">
         <option value="local">LocalSimDriver</option>
-        <option value="serial">WebSerialDriver (Phase 4)</option>
+        <option value="serial">WebSerialDriver (ESP32)</option>
       </select>
+      <button id="btn-serial-connect" class="btn hidden" type="button">Connect ESP32</button>
     </div>
 
     <div class="world-readout">
@@ -106,6 +107,17 @@
         <div class="card-header" style="border-bottom:none;margin-bottom:4px;padding-bottom:0">
           <span class="mono-meta">Statistical Sifter &amp; Tracery Broadsheet</span>
           <button id="btn-compile-gazette" class="btn btn-parchment" type="button">Compile Edition</button>
+        </div>
+        <div class="gazette-archive-bar">
+          <select id="gazette-archive-select" class="archive-select" aria-label="Gazette Edition Archive">
+            <option value="live">Live (Latest)</option>
+          </select>
+          <span id="archive-stats" class="mono-meta">Saved: 0 ed · 0 tel · 0 ev</span>
+          <div class="archive-actions">
+            <button id="btn-export-diagnostics" class="btn btn-parchment" type="button" title="Download full diagnostic JSON (telemetry, events, annals, gazette archive)">Export JSON</button>
+            <button id="btn-export-csv" class="btn btn-parchment" type="button" title="Download telemetry time-series CSV">CSV</button>
+            <button id="btn-clear-archive" class="btn btn-parchment" type="button" title="Clear saved archive for this world">Clear</button>
+          </div>
         </div>
         <div id="gazette-body"></div>
       </article>

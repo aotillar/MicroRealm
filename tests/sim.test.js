@@ -185,3 +185,30 @@ test('4. Golden Replay Seed CRC32 parity at 10,000 ticks against golden_seeds.js
     assert.equal(engine.state.getGlobalSeason(), entry.globalSeason, `seed ${entry.seed} globalSeason mismatch`);
   }
 });
+
+test('5. mixEntropy stirs external hardware entropy deterministically without zeroing PRNG', async () => {
+  const config = await loadBalanceConfig();
+  const base = new SimEngine(config);
+  const stirredA = new SimEngine(config);
+  const stirredB = new SimEngine(config);
+
+  base.init(1337);
+  stirredA.init(1337);
+  stirredB.init(1337);
+
+  stirredA.mixEntropy(0xCAFEBABE);
+  stirredB.mixEntropy(0xCAFEBABE);
+
+  const crcBase = base.runTicks(250);
+  const crcA = stirredA.runTicks(250);
+  const crcB = stirredB.runTicks(250);
+
+  assert.equal(crcA, crcB);
+  assert.notEqual(crcA, crcBase);
+
+  const prng = new Xoshiro128PP(1);
+  prng.setState(0, 0, 0, 0);
+  prng.mixEntropy(0);
+  const s = prng.getState();
+  assert.notEqual((s[0] | s[1] | s[2] | s[3]) >>> 0, 0);
+});
