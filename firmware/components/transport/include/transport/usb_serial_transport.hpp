@@ -14,6 +14,10 @@ inline constexpr uint8_t ACK_FLAG_REQ_TAPE = 0x20;
 inline constexpr uint8_t ACK_FLAG_CLEAR_TAPE = 0x40;
 inline constexpr uint8_t ACK_FLAG_SET_CLOCK = 0x80;
 
+// Baud rate when the host link is a UART (classic ESP32 through its USB bridge).
+// USB-Serial-JTAG ignores the baud rate, so hosts open every board at this speed.
+inline constexpr uint32_t HOST_LINK_UART_BAUD = 460800u;
+
 struct __attribute__((packed)) TelemetryPayload {
   uint32_t tick;
   uint32_t min_free_heap;
@@ -39,6 +43,7 @@ struct HostAckCommand {
   uint32_t unix_epoch_sec = 0u;
 };
 
+// The board's link to a PC: USB-Serial-JTAG or UART0, whichever the chip has.
 class UsbSerialTransport {
  public:
   bool init();

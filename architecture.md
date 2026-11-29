@@ -14,7 +14,7 @@
   - the genesis seed (`esp_fill_random()` on first boot)
   - live RF noise stirred into the PRNG every 12 ticks (`CONFIG_TINYCIV_LIVE_RF_ENTROPY`, on by default)
   - received sea-lane packets
-  - hourly die-temperature deltas
+  - hourly radio weather: how busy the Wi-Fi traffic on the board's channel is against its own average (`ENV`, every Wi-Fi ESP32 alike; was die temperature before `tasks.md` 2.2)
 
   Each input is appended to the tape *before* it is applied (`schemas.md` §5.4). Two boards never share a history, yet any history replays exactly from seed + tape.
 - **The clock only paces.** `sim_task` steps when `tick_ms` has elapsed. Changing speed doesn't change a solo board's history.
@@ -50,12 +50,12 @@
 ## 5. Staggered Simulation Loop
 All math is integer / fixed-point with saturating helpers.
 
-0. **Before each tick (firmware `sim_task`):** drain received packets into the sea-lane inbox, stir RF noise (every 12 ticks), sample temperature (hourly). Each is recorded on the tape first (`schemas.md` §5.4). A pending Genesis catch-up runs in 50-tick chunks instead of a regular tick, so the 10 s watchdog is never held.
+0. **Before each tick (firmware `sim_task`):** drain received packets into the sea-lane inbox, stir RF noise (every 12 ticks), sample radio weather (hourly). Each is recorded on the tape first (`schemas.md` §5.4). A pending Genesis catch-up runs in 50-tick chunks instead of a regular tick, so the 10 s watchdog is never held.
 1. **Every tick:**
    - province yields, growth, proportional upkeep, depletion
    - border sieges: each held province has a 1-in-15 roll to attack an adjacent enemy province; terrain, tech gap, decadence, home turf, a +12 Grand Citadel defense bonus and guerrilla attrition apply
    - plague spread
-   - season clock; with a temperature delta ≥ +4 / ≤ −4 °C the next season jumps to Drought / Ice
+   - season clock; with a radio-weather delta ≥ +4 / ≤ −4 (4× busier / quieter airwaves than usual) the next season jumps to Drought / Ice
    - sea-lane `on_tick()`: drains the inbox at the end of the step, then sends beacons and missions
 2. **Every 4 ticks:** each faction scores 6 macro actions (`WAR_RAID`, `FORTIFY_ISOLATE`, `TRADE_DIPLO`, `EXPAND_SETTLE`, `SUBVERT_SPY`, `FESTIVAL_REFORM`), samples one via integer Boltzmann softmax (T = 15–30), updates its EWMA bandit memory (rewards centered on 50), and logs a `HistEvent` with a 4-bit cause tag.
 3. **Every 12 ticks (politics):**
@@ -88,7 +88,7 @@ All math is integer / fixed-point with saturating helpers.
 | War & peace clocks | per-pair war age in `truce_flags` bits 0–5 (hours, 0–63); after `480` ticks (4 h), 1-in-18 chance of white peace per pulse; exhaustion ≥ 160 forces peace; truce `120` ticks; global peace > 160 ticks forces a war |
 | Decadence | up to −66% economy and −25% combat |
 | Dark → Heroic / Golden ages | era-score thresholds scale with realm size |
-| Global seasons | Plenty → Drought → Ash/Plague → Ice → Zeal every 400 ticks, biased by temperature |
+| Global seasons | Plenty → Drought → Ash/Plague → Ice → Zeal every 400 ticks, biased by radio weather |
 | World eras | Ash: plague > 220 or wars ≥ alive realms (min 4); Twilight: any decadence or war exhaustion avg ≥ 12; Golden: prosperity ≥ 2,800 and wars ≤ ⅔ of realms; else Legends. All four occur (~40/30/18/13%) |
 | Resource depletion & sinks | rich provinces deplete and boom elsewhere; proportional upkeep |
 | Phoenix spawner | new tribe if < 3 realms alive |

@@ -2,18 +2,79 @@
 
 #include <cstring>
 
-#include "driver/usb_serial_jtag.h"
 #include "freertos/FreeRTOS.h"
 #include "sim_core/constants.hpp"
+#include "soc/soc_caps.h"
 #include "transport/cobs.hpp"
+
+// The host link is chosen by what the chip has, never by board name (tasks.md 2.2):
+// the built-in USB-Serial-JTAG port where there is one (C3, C5, C6, S3, ...), else
+// UART0, which a classic ESP32 board (e.g. a WROOM) wires to its USB bridge chip.
+// Same COBS frames either way. On a UART0 board the ESP console is off
+// (sdkconfig.defaults.esp32), so nothing else writes to the link.
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
+#include "driver/usb_serial_jtag.h"
+#else
+#include "driver/uart.h"
+#endif
 
 namespace transport {
 
-bool UsbSerialTransport::init() {
+namespace {
+#if !SOC_USB_SERIAL_JTAG_SUPPORTED
+constexpr uart_port_t HOST_UART = UART_NUM_0;
+#endif
+
+bool host_link_install() {
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
   usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
   cfg.tx_buffer_size = 4096;
   cfg.rx_buffer_size = 1024;
-  if (usb_serial_jtag_driver_install(&cfg) != ESP_OK) {
+  return usb_serial_jtag_driver_install(&cfg) == ESP_OK;
+#else
+  uart_config_t cfg{};
+  cfg.baud_rate = static_cast<int>(HOST_LINK_UART_BAUD);
+  cfg.data_bits = UART_DATA_8_BITS;
+  cfg.parity = UART_PARITY_DISABLE;
+  cfg.stop_bits = UART_STOP_BITS_1;
+  cfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
+  cfg.source_clk = UART_SCLK_DEFAULT;
+  if (uart_driver_install(HOST_UART, 1024, 4096, 0, nullptr, 0) != ESP_OK) {
+    return false;
+  }
+  return uart_param_config(HOST_UART, &cfg) == ESP_OK;
+#endif
+}
+
+// A USB-Serial-JTAG port knows whether a host is listening. A UART can't tell,
+// and it never blocks on an absent listener, so it always counts as connected.
+bool host_link_connected() {
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
+  return usb_serial_jtag_is_connected();
+#else
+  return true;
+#endif
+}
+
+int host_link_write(const uint8_t* data, size_t len) {
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
+  return usb_serial_jtag_write_bytes(data, len, pdMS_TO_TICKS(25));
+#else
+  return uart_write_bytes(HOST_UART, data, len);
+#endif
+}
+
+int host_link_read(uint8_t* data, size_t len) {
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
+  return usb_serial_jtag_read_bytes(data, len, 0);
+#else
+  return uart_read_bytes(HOST_UART, data, static_cast<uint32_t>(len), 0);
+#endif
+}
+} // namespace
+
+bool UsbSerialTransport::init() {
+  if (!host_link_install()) {
     return false;
   }
   installed_ = true;
@@ -23,7 +84,7 @@ bool UsbSerialTransport::init() {
 }
 
 bool UsbSerialTransport::is_connected() const {
-  return installed_ && usb_serial_jtag_is_connected();
+  return installed_ && host_link_connected();
 }
 
 bool UsbSerialTransport::send_frame(uint8_t frame_type, const uint8_t* payload, size_t payload_len) {
@@ -39,8 +100,7 @@ bool UsbSerialTransport::send_frame(uint8_t frame_type, const uint8_t* payload, 
   size_t sent = 0u;
   while (sent < framed_len) {
     const size_t chunk = (framed_len - sent) > 512u ? 512u : (framed_len - sent);
-    const int n = usb_serial_jtag_write_bytes(
-        tx_encoded_buf_ + sent, chunk, pdMS_TO_TICKS(25));
+    const int n = host_link_write(tx_encoded_buf_ + sent, chunk);
     if (n <= 0) {
       return false;
     }
@@ -56,7 +116,7 @@ bool UsbSerialTransport::poll_rx(HostAckCommand& out_cmd) {
   }
 
   uint8_t rx_chunk[128];
-  const int n = usb_serial_jtag_read_bytes(rx_chunk, sizeof(rx_chunk), 0);
+  const int n = host_link_read(rx_chunk, sizeof(rx_chunk));
   if (n <= 0) {
     return false;
   }

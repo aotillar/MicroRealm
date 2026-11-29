@@ -272,12 +272,12 @@ bool ChronicleTape::append_session(uint32_t tick,
                        static_cast<uint8_t>(sizeof(sp)));
 }
 
-bool ChronicleTape::append_temp(uint32_t tick, int8_t temp_c, int8_t baseline_c, int8_t delta_c) {
-  TapeTempPayload tp{};
-  tp.temp_c = temp_c;
-  tp.baseline_c = baseline_c;
-  tp.delta_c = delta_c;
-  return append_record(TapeRecordType::TEMP,
+bool ChronicleTape::append_env(uint32_t tick, int8_t level, int8_t baseline, int8_t delta) {
+  TapeEnvPayload tp{};
+  tp.level = level;
+  tp.baseline = baseline;
+  tp.delta = delta;
+  return append_record(TapeRecordType::ENV,
                        tick,
                        reinterpret_cast<const uint8_t*>(&tp),
                        static_cast<uint8_t>(sizeof(tp)));

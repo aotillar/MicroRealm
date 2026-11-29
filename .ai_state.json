@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 0: Hardware validation of the pocket build (Phase 1 pacing in progress on branch phase1-pacing)",
-  "next_action": "Phase 0, 0.2: The board runs the 0.4 + 0.5 firmware (flashed 2026-11-28 12:15, world kept, tick 1,332). Carry it past tick 2,880, dock, run scripts/soak/tape_dump.py + tape_report.mjs ON MAIN (main's JS rules match the board); pass if chunk_gaps=0, CRC MATCH, session numbers count up after tick 1,332, no duplicates, heap ~88 KB, no WDT/panic resets. Then Phase 1 on branch phase1-pacing: the designer decides event density (~210/day now) and what a rules change does to a running world (see that branch's tasks.md), reads a 3-day Gazette, then merge.",
+  "next_action": "Phase 2, 2.2: designer approves flashing the WROOM on COM6 (idf.py -B build_esp32 -p COM6 flash, fresh world); then check telemetry (free heap, espnow_rx_ok with the C5 nearby), dock and replay its tape. Phase 0, 0.3: retest with a hard-reloaded dashboard (no new LONG_NIGHT after tick 2,025).",
   "blocked_by": null,
   "milestones": [
     {
@@ -45,10 +45,11 @@
     }
   ],
   "recent_changes": [
-    "Phase 1 balance on branch phase1-pacing (kept off main so the board's tape still replays): wars median 4.7 h -> 14.6 h, landmark changes 21.5 -> 1.2/day, rebellions 62 -> 27/day, first-12h capital sacks 29 -> 5 per seed; JS + C++ identical, goldens regenerated, soaks 100/100 and 10/10; events fell to ~210/day (an open decision on the branch).",
-    "Phase 1 Chronicler fixes 1.5-1.8 on main: NameLedger names old events by the realm that held the slot then; distinct per-reign epithets; never-blank actors; wall-clock times for whole powered runs (hardware overnight now ~01:57-08:38); 54/54 tests.",
-    "Fixed two tape bugs from an outside review (0.4: session numbers restarted at 1 after a sector rollover, seen on the hardware tape at tick 925; 0.5: a failed USB write skipped a tape chunk); host tools now skip resent chunks and report gaps and session order; moved pacing to Phase 1 ahead of the base station (now Phase 2) and parity (Phase 3); flashed without erase: wake #11 follows #10 and the replay CRC matches at tick 1,332; 50/50 tests.",
-    "Desktop worlds now run like a board: npm run world has live noise on by default and saves a board-format tape to worlds/ (self-checked exact); the dashboard opens any tape (?world=) via LocalSimDriver.loadTapeWorld with a Live noise toggle and the tape's own clock; shared src/ui/tape_file.js; 50/50 tests.",
-    "Dashboard opens a world from a link (?seed=&board=&hours=, fast-forwards and compiles the Gazette); npm run world prints that link so a CLI world opens identically in the browser; parked 'the world senses your day' as overview \u00a717 (idea, not planned)."
+    "2.2 any-chip firmware built: USB-JTAG or UART0 host link by chip capability (460800 baud on hosts), radio weather (overheard Wi-Fi management frames) replaces the die temperature as ENV records, classic-ESP32 config silences UART0; C5 and ESP32 builds clean; board tape still replays (CRC MATCH); 54/54 tests.",
+    "Designer approved radio weather (overheard Wi-Fi frame count) in place of die temperature; the base archives every home island, so the dashboard needs a board picker (2.8).",
+    "0.3 retest still reset the C5 on disconnect (Long Night #23; possibly the cached old page); WebSerialDriver now lowers RTS before DTR so it never passes the esptool reset state; proposed radio weather (overheard Wi-Fi frame count) to replace die temperature on every chip (2.2).",
+    "0.3 first try failed: dashboard disconnect reset the C5 (Long Night #12, replay still matches); WebSerialDriver now holds DTR/RTS low after open and before close, and the port picker lists CP210x/CH340 bridges.",
+    "0.2 passed (designer's call); Phase 2 now starts with one firmware for any ESP32 chip (2.2) and an espciv flash command that detects the chip (2.3); recorded the two-roles rule (base + islands, no island knows its place, a friend's island just interacts) and home-base pairing for tape sync (2.4).",
+    "0.2 dock 2026-11-28 17:57 (tick 1,986): chunk_gaps=0, all 430 events + CRC MATCH, session numbers #11-#18 count up, heap 88,684 B, only power-on/USB resets (5 brief power cuts in the pocket); Gazette 'Waking #n' now uses the board's Long Night number; designer chose fresh world on flash (1.10) and fewer events (1.9); a WROOM (CP2102) is plugged in but has no Windows driver yet."
   ]
 }

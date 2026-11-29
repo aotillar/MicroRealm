@@ -220,7 +220,7 @@ Seasons change which land is valuable. Drought hurts plains and deserts; Ice hur
 | **Golden Age** | average prosperity ≥ 2,800 and wars ≤ ⅔ of realms |
 | **Age of Legends** | anything else |
 
-All four eras now occur, roughly Legends 40%, Golden 30%, Ash 18%, Twilight 13% (§11). On the board, the chip's temperature also bends the seasons. A warm pocket (≥ +4 °C above its running baseline) pushes the next season to **Drought**; a cold car (≤ −4 °C) pushes it to **Ice**.
+All four eras now occur, roughly Legends 40%, Golden 30%, Ash 18%, Twilight 13% (§11). On the board, the radio weather also bends the seasons: how much Wi-Fi traffic the board overhears on its channel, against its own running average. Busy airwaves (4× usual, a town or an office) push the next season to **Drought**; quiet ones (¼ of usual, home at night, outdoors) push it to **Ice**. It works the same on every Wi-Fi ESP32 (`tasks.md` 2.2); before that, the chip's temperature did this job on chips that have a sensor.
 
 ### Landmarks (places that last)
 Up to **4 landmarks** can exist at once, stored in the world header:
@@ -741,7 +741,7 @@ How often the power goes off can become part of the story: a day of many cuts co
 | Session length (uptime) | ✅ free | Long uninterrupted days → stable golden ages |
 | Neighbor boards in range | ✅ built | Sea lanes open, close and reopen; reunion lore |
 | T5.1 radio noise | ✅ built and recorded | Uniqueness |
-| Chip temperature (internal sensor, sampled hourly) | ✅ built | Seasons: warm pocket = drought, cold car = ice |
+| Radio weather (overheard Wi-Fi traffic, sampled hourly; replaced chip temperature in `tasks.md` 2.2) | 🟨 built, not yet on hardware | Seasons: busy airwaves = drought, quiet = ice |
 | Wi-Fi networks nearby | 🟨 possible later | Busy city = trade and rumors. Scanning competes with ESP-NOW and costs power. |
 | Battery level | ✗ bank doesn't report it | Later, with a LiPo on the XIAO battery pads |
 | Real clock time | ✗ no RTC | See below |
@@ -940,8 +940,8 @@ Storage was never the tight limit. A day of tape measured on the real board is ~
 
 ### Prerequisites found while planning
 - **One fixed radio channel** (`tasks.md` 3.8, done). Lone boards used to hop channels in lockstep and could miss each other forever; now every board and the base sit on `TINYCIV_ESPNOW_CHANNEL` (default 1).
-- **Check the packet tag before recording** (2.3). Every ESP-NOW frame the board hears was being written to the tape, even other devices' frames.
-- **Handle sync in the radio task** (2.4). Radio frames are only read once per 30 s tick, which is too slow for a back-and-forth.
+- **Check the packet tag before recording** (2.5). Every ESP-NOW frame the board hears was being written to the tape, even other devices' frames.
+- **Handle sync in the radio task** (2.6). Radio frames are only read once per 30 s tick, which is too slow for a back-and-forth.
 
 ### Hardware
 - A spare **XIAO ESP32-C5**: same chip and build as the pocket board, so the simplest start.
@@ -955,7 +955,7 @@ Storage was never the tight limit. A day of tape measured on the real board is ~
 *Parked 2026-11-28. Nothing here is in `tasks.md`. Revisit after living with the base station and reading a few worlds' Gazettes.*
 
 ### The world senses your day
-Today's outside inputs are real but carry no meaning: radio noise is pure dice, and temperature only nudges the seasons. The world would feel more alive in your pocket if what it senses meant something, so its history reflected your day. Each signal would be recorded on the tape like noise and temperature, so replay still works.
+Today's outside inputs are real but carry no meaning: radio noise is pure dice, and radio weather only nudges the seasons. The world would feel more alive in your pocket if what it senses meant something, so its history reflected your day. Each signal would be recorded on the tape like noise and radio weather, so replay still works.
 
 | Your day | The world |
 | :--- | :--- |

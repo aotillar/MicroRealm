@@ -18,7 +18,7 @@ inline constexpr uint8_t EVENT = 1;
 inline constexpr uint8_t NOISE = 2;
 inline constexpr uint8_t PACKET = 3;
 inline constexpr uint8_t SESSION = 4;
-inline constexpr uint8_t TEMP = 5;
+inline constexpr uint8_t ENV = 5; // radio weather (was TEMP, die temperature; same layout)
 } // namespace TapeRecordType
 
 struct __attribute__((packed)) TapeSectorHeader {
@@ -47,13 +47,15 @@ struct __attribute__((packed)) TapeSessionPayload {
 };
 static_assert(sizeof(TapeSessionPayload) == 12u, "TapeSessionPayload must be 12 bytes");
 
-struct __attribute__((packed)) TapeTempPayload {
-  int8_t temp_c;
-  int8_t baseline_c;
-  int8_t delta_c;
+// Radio weather sample (tasks.md 2.2). Levels are 2*log2 of overheard Wi-Fi
+// management frames per minute, so a delta of 4 is a 4x change from normal.
+struct __attribute__((packed)) TapeEnvPayload {
+  int8_t level;
+  int8_t baseline;
+  int8_t delta;
   uint8_t reserved;
 };
-static_assert(sizeof(TapeTempPayload) == 4u, "TapeTempPayload must be 4 bytes");
+static_assert(sizeof(TapeEnvPayload) == 4u, "TapeEnvPayload must be 4 bytes");
 
 using TapeReplayFn = void (*)(uint8_t type,
                               uint32_t tick,
@@ -70,7 +72,7 @@ class ChronicleTape {
   bool append_noise(uint32_t tick, uint32_t rf_word);
   bool append_packet(uint32_t tick, const uint8_t* pkt_bytes, uint8_t pkt_len);
   bool append_session(uint32_t tick, uint8_t reason_boot, uint8_t flags, uint32_t unix_epoch_sec);
-  bool append_temp(uint32_t tick, int8_t temp_c, int8_t baseline_c, int8_t delta_c);
+  bool append_env(uint32_t tick, int8_t level, int8_t baseline, int8_t delta);
 
   bool replay_since(uint32_t min_tick,
                     TapeReplayFn cb,

@@ -765,7 +765,9 @@ export class WebSerialDriver extends SimDriver {
     if (!port) {
       try {
         port = await navigator.serial.requestPort({
-          filters: [{ usbVendorId: 0x303A }],
+          // Espressif native USB (C3/C5/C6/S3), Silicon Labs CP210x and WCH CH340
+          // bridges (classic ESP32 boards such as the WROOM).
+          filters: [{ usbVendorId: 0x303A }, { usbVendorId: 0x10C4 }, { usbVendorId: 0x1A86 }],
         });
       } catch (err) {
         if (options.strictFilter) throw err;
@@ -773,8 +775,27 @@ export class WebSerialDriver extends SimDriver {
       }
     }
 
-    await port.open({ baudRate: options.baudRate ?? 115200 });
+    // 460800 = HOST_LINK_UART_BAUD in firmware (UART-bridge boards); native-USB boards ignore it.
+    await port.open({ baudRate: options.baudRate ?? 460800 });
+    // Chrome raises DTR and RTS on open. Changing those lines resets an ESP32
+    // (USB-Serial-JTAG reset logic, or the auto-reset transistors on a bridge
+    // board), so drop both together now and keep them low; a docked board must
+    // never get a Long Night (tasks.md 0.3, same as tape_dump.py).
+    await this._holdLinesLow(port);
     return this.connectStream(port.readable, port.writable, port);
+  }
+
+  async _holdLinesLow(port) {
+    // RTS first, then DTR: an ESP32 resets while RTS is high and DTR low
+    // (esptool's reset step), so never pass through that state on the way down.
+    try {
+      if (port && typeof port.setSignals === 'function') {
+        await port.setSignals({ requestToSend: false });
+        await port.setSignals({ dataTerminalReady: false });
+      }
+    } catch {
+      // some bridges reject control lines; nothing to hold then
+    }
   }
 
   async connectStream(readable, writable, port = null) {
@@ -847,6 +868,7 @@ export class WebSerialDriver extends SimDriver {
     }
     try {
       if (this._port) {
+        await this._holdLinesLow(this._port);
         await this._port.close();
         this._port = null;
       }

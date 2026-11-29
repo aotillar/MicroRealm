@@ -7,6 +7,7 @@
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/task.h"
+#include "soc/soc_caps.h"
 
 namespace transport {
 
@@ -28,6 +29,16 @@ void EspNowTransport::on_recv_cb(const esp_now_recv_info_t* info, const uint8_t*
   if (xQueueSend(g_instance->rx_queue_, &item, 0) == pdTRUE) {
     g_instance->rx_ok_++;
   }
+}
+
+void EspNowTransport::on_promiscuous_cb(void* buf, wifi_promiscuous_pkt_type_t type) {
+  (void)buf;
+  if (g_instance == nullptr || type != WIFI_PKT_MGMT) return;
+  g_instance->overheard_.fetch_add(1u, std::memory_order_relaxed);
+}
+
+uint32_t EspNowTransport::take_overheard_frames() {
+  return overheard_.exchange(0u, std::memory_order_relaxed);
 }
 
 void EspNowTransport::on_send_cb(const esp_now_send_info_t* tx_info, esp_now_send_status_t status) {
@@ -52,8 +63,8 @@ bool EspNowTransport::init_wifi_and_espnow() {
     return false;
   }
 
-#if CONFIG_IDF_TARGET_ESP32C5
-  // Lock ESP32-C5 to 2.4 GHz so ESP-NOW stays compatible with S3/C6 fleets.
+#if SOC_WIFI_SUPPORT_5G
+  // Dual-band chips (C5, ...) stay on 2.4 GHz so every ESP32 can hear them.
   esp_err_t band_err = esp_wifi_set_band_mode(WIFI_BAND_MODE_2G_ONLY);
   if (band_err != ESP_OK) {
     ESP_LOGW(TAG, "esp_wifi_set_band_mode(2G_ONLY) returned %d", band_err);
@@ -61,6 +72,16 @@ bool EspNowTransport::init_wifi_and_espnow() {
 #endif
 
   esp_wifi_set_channel(current_channel_, WIFI_SECOND_CHAN_NONE);
+
+  // Radio weather: count management frames on our channel. Failure only means
+  // a calm forecast; ESP-NOW doesn't depend on it.
+  wifi_promiscuous_filter_t filter{};
+  filter.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT;
+  esp_wifi_set_promiscuous_filter(&filter);
+  esp_wifi_set_promiscuous_rx_cb(on_promiscuous_cb);
+  if (esp_wifi_set_promiscuous(true) != ESP_OK) {
+    ESP_LOGW(TAG, "promiscuous mode unavailable; radio weather stays calm");
+  }
 
   if (esp_now_init() != ESP_OK) {
     return false;

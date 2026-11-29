@@ -1,7 +1,6 @@
 #include <cstdint>
 #include <cstring>
 
-#include "driver/temperature_sensor.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -41,7 +40,6 @@ SemaphoreHandle_t g_state_mutex = nullptr;
 SemaphoreHandle_t g_tape_mutex = nullptr;
 TaskHandle_t g_sim_task_handle = nullptr;
 TaskHandle_t g_io_task_handle = nullptr;
-temperature_sensor_handle_t g_temp_sensor = nullptr;
 
 volatile uint32_t g_tick_ms = CONFIG_TINYCIV_TICK_MS;
 volatile bool g_req_snapshot = false;
@@ -57,8 +55,10 @@ bool g_flash_recovered = false;
 bool g_wifi_rf_ready = false;
 uint8_t g_reset_reason = 0u;
 
-int32_t g_temp_baseline_c = 0;
-bool g_temp_baseline_init = false;
+// Radio weather (tasks.md 2.2): baseline level and when the counting window opened.
+int32_t g_env_baseline = 0;
+bool g_env_baseline_init = false;
+int64_t g_env_window_start_us = 0;
 
 sim_core::WorldState g_checkpoint_copy{};
 sim_core::WorldState g_tx_snapshot_copy{};
@@ -103,7 +103,7 @@ void apply_replay_input(uint8_t type,
                           payload[4] == sim_core::EventType::LONG_NIGHT;
   if (type != transport::TapeRecordType::NOISE &&
       type != transport::TapeRecordType::PACKET &&
-      type != transport::TapeRecordType::TEMP && !long_night) {
+      type != transport::TapeRecordType::ENV && !long_night) {
     return;
   }
   while (g_engine.state.header.tick < tick) {
@@ -123,8 +123,11 @@ void apply_replay_input(uint8_t type,
     // Queue only: live packets are drained inside on_tick() at the end of the
     // next step, so draining here would apply them one step too early.
     if (node != nullptr) node->receive_packet(payload, len);
-  } else if (type == transport::TapeRecordType::TEMP && len >= 3u) {
+  } else if (type == transport::TapeRecordType::ENV && len >= 3u) {
     g_engine.set_external_temp_delta(static_cast<int8_t>(payload[2]));
+    // Keep the live baseline where it was, so a reboot doesn't reset the weather.
+    g_env_baseline = static_cast<int8_t>(payload[1]);
+    g_env_baseline_init = true;
   } else if (long_night) {
     const uint16_t count = static_cast<uint16_t>(payload[10] | (payload[11] << 8));
     const uint16_t reason = static_cast<uint16_t>(payload[12] | (payload[13] << 8));
@@ -282,29 +285,44 @@ void pump_tape_chunk_to_host() {
   }
 }
 
-void update_temp_sensor_if_due(uint32_t tick) {
-  if (g_temp_sensor == nullptr || (tick % 120u) != 0u) return;
-  float raw_c = 0.0f;
-  if (temperature_sensor_get_celsius(g_temp_sensor, &raw_c) != ESP_OK) {
-    return;
-  }
-  const int32_t temp_c = sim_core::clamp_int(static_cast<int32_t>(raw_c + 0.5f), -40, 100);
-  if (!g_temp_baseline_init) {
-    g_temp_baseline_c = temp_c;
-    g_temp_baseline_init = true;
-  } else {
-    g_temp_baseline_c = (g_temp_baseline_c * 7 + temp_c) / 8;
-  }
-  const int32_t delta_c = sim_core::clamp_int(temp_c - g_temp_baseline_c, -15, 15);
-  g_engine.set_external_temp_delta(delta_c);
+// 2 * log2(x + 1), in half steps: 0 frames -> 0, 1 -> 2, 3 -> 4, 1,000 -> 19.
+int32_t radio_level(uint32_t per_min) {
+  const uint32_t x = per_min + 1u;
+  const int32_t msb = 31 - __builtin_clz(x);
+  const int32_t half = (msb > 0 && ((x >> (msb - 1)) & 1u)) ? 1 : 0;
+  return 2 * msb + half;
+}
 
-  if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
-    g_chronicle_tape.append_temp(tick,
-                                 static_cast<int8_t>(temp_c),
-                                 static_cast<int8_t>(g_temp_baseline_c),
-                                 static_cast<int8_t>(delta_c));
-    xSemaphoreGive(g_tape_mutex);
+// Radio weather, once an hour (every 120 ticks at 30 s): Wi-Fi traffic overheard
+// on our channel against its own slow average. Busy airwaves (+4, 4x normal) push
+// the next season toward Drought, quiet ones (-4) toward Ice, through the same
+// delta the die temperature used to feed. Same on every Wi-Fi ESP32.
+void update_radio_weather_if_due(uint32_t tick) {
+  if (!g_wifi_rf_ready || (tick % 120u) != 0u) return;
+  const int64_t now_us = esp_timer_get_time();
+  const uint32_t frames = g_espnow.take_overheard_frames();
+  const int64_t window_us = now_us - g_env_window_start_us;
+  g_env_window_start_us = now_us;
+  if (window_us < 60LL * 1000000LL) return; // first window after boot is partial
+  const uint64_t per_min64 = (static_cast<uint64_t>(frames) * 60000000ULL) / static_cast<uint64_t>(window_us);
+  const uint32_t per_min = per_min64 > 0xFFFFFFFFULL ? 0xFFFFFFFFu : static_cast<uint32_t>(per_min64);
+  const int32_t level = radio_level(per_min);
+  if (!g_env_baseline_init) {
+    g_env_baseline = level;
+    g_env_baseline_init = true;
+  } else {
+    g_env_baseline = (g_env_baseline * 7 + level) / 8;
   }
+  const int32_t delta = sim_core::clamp_int(level - g_env_baseline, -15, 15);
+
+  // Record before applying (schemas.md tape rules); an unrecorded sample is skipped.
+  if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(20)) != pdTRUE) return;
+  const bool logged = g_chronicle_tape.append_env(tick,
+                                                  static_cast<int8_t>(level),
+                                                  static_cast<int8_t>(g_env_baseline),
+                                                  static_cast<int8_t>(delta));
+  xSemaphoreGive(g_tape_mutex);
+  if (logged) g_engine.set_external_temp_delta(delta);
 }
 
 void sim_task(void* arg) {
@@ -364,7 +382,7 @@ void sim_task(void* arg) {
         }
 #endif
 
-        update_temp_sensor_if_due(cur_tick);
+        update_radio_weather_if_due(cur_tick);
 
         const uint32_t ev_before = g_engine.events.total_written;
         g_engine.step();
@@ -523,12 +541,7 @@ extern "C" void app_main(void) {
     ESP_LOGE(TAG, "ESP-NOW init failed");
   }
 
-  temperature_sensor_config_t ts_cfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(10, 80);
-  if (temperature_sensor_install(&ts_cfg, &g_temp_sensor) == ESP_OK) {
-    temperature_sensor_enable(g_temp_sensor);
-  } else {
-    g_temp_sensor = nullptr;
-  }
+  g_env_window_start_us = esp_timer_get_time();
 
   uint8_t mac[6]{};
   esp_read_mac(mac, ESP_MAC_EFUSE_FACTORY);

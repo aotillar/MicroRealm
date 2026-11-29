@@ -1,0 +1,9 @@
+# Classic ESP32 (e.g. ESP32-WROOM-32 dev boards: 4 MB flash, USB through a CP210x/CH340 bridge)
+# No USB-Serial-JTAG: UART0 is the host link (COBS frames at 460800), so nothing else may
+# print on it. Console, logs, bootloader logs and panic output are all off. (tasks.md 2.2)
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESP_CONSOLE_NONE=y
+# CONFIG_ESP_CONSOLE_UART_DEFAULT is not set
+CONFIG_LOG_DEFAULT_LEVEL_NONE=y
+CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y
+CONFIG_ESP_SYSTEM_PANIC_SILENT_REBOOT=y

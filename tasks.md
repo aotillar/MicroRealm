@@ -17,15 +17,17 @@ Open work only. Finished phases live in `history.md`. Design background and the 
   - 2026-11-28 results so far (USB resets, not yet a real power cut): three mid-run recoveries (two at tick 120, one at 925 from checkpoint 840, 85 ticks replayed). All 170 non-Long-Night events on the tape match the JS replay of seed + tape. The WorldState differs in one byte, the Long Night counter (see 3.6). No duplicate input records, and `espnow_tx_ok` was 0 after boot (no radio sends during replay).
   - Real power cuts (reset_reason 1), same day: moving the cable from PC to battery bank (wake at tick 947), then pulling the bank 101 ticks after checkpoint 960 (wake at 1061). Both recovered, no duplicate events or inputs, and all 196 non-Long-Night events still match the JS replay. The timelapse builds 58 frames from the hardware tape and its final map matches the board in 48/48 provinces. The clock mapper anchors the last session. Not testable solo: duplicate `FOREIGN_FIRST_CONTACT` (needs a second board, covered by 3.3).
   - Opening or closing the serial port with default DTR/RTS reset the C5 (reset_reason 11), so every dock was a Long Night. Fixed in `hardware_burnin.py` (and `tape_dump.py`): hold DTR/RTS low. Verified over five opens and closes with no new wake.
-- [ ] **0.2 VERIFY: Pocket day on the battery bank, past the first day rollover** (replaces the 24 h desk burn-in, was T4.5)
+- [x] **0.2 VERIFY: Pocket day on the battery bank, past the first day rollover** (replaces the 24 h desk burn-in, was T4.5)
   - Flash the 0.4 + 0.5 build without erasing (`idf.py -p COM5 flash`; the world and tape survive). Carry the board on the battery bank through a normal day. Power interruptions are welcome: each one should wake with a `LONG_NIGHT` (reset reason 1) and carry on.
   - Keep it running past tick 2,880 (the first `Day 2` rollover).
   - Dock in the evening, then run `tape_dump.py` and `tape_report.mjs`. Pass if: `chunk_gaps=0`; all events identical and the WorldState CRC **MATCH**es; no duplicate events or inputs; one `LONG_NIGHT` per real wake, numbered in order; session numbers count up by one after the reflash (the repeat at tick 925 is 0.4 on the old firmware); `min_free_heap` near 88 KB; no watchdog or panic reset reasons (5, 6, 7, 4) in the sessions.
   - Why not 24 h on the desk: the overnight run already showed heap flat to the byte for 6.7 h, no watchdog resets and hourly checkpoints on time; two real power cuts recovered. The battery bank is known to hold (used for a wardriving rig). The checkpoint ring first wraps at ~64 h (64 × 4 KB sectors, one per hour); the wrap math is simple, so check it on a later multi-day pocket run instead of gating on it.
   - Desk overnight, 2026-11-28 (6.7 h, 01:56 to 08:38, ticks 120 to 923): `min_free_heap` flat at 88,668 B; sim stack HWM ≥ 6,884 B free, IO 7,276 B; no watchdog or panic resets; checkpoints 2 to 8 on schedule; tick period 30.0 s median; 0 ESP-NOW drops. Static RAM: 226 KB of 321 KB HP SRAM used.
   - Still unmeasured, nice to have: tick compute time (sets the catch-up chunk size against the 10 s watchdog).
+  - Passed 2026-11-28 (designer's call: the day ran 12:16 to 17:57, ticks 1,332 to 1,986, short of 2,880 because the board started the day at 1,332): `chunk_gaps=0`; all 430 events identical and the WorldState CRC MATCHes at tick 1,986; sessions #11 to #18 count up by one; one duplicate event, at tick 120 (old firmware); `min_free_heap` 88,684 B; resets only power-on (1) and USB (11). Five short power cuts in the pocket (wakes at ticks 1,351, 1,357, 1,560, 1,569, 1,944; ~15 min of world time lost in all): check the battery connector before 2.9. The day rollover and the checkpoint-ring wrap are left for a later multi-day run.
 - [ ] **0.3 VERIFY: Dashboard "Connect ESP32" and disconnect don't reset the board**
   - `WebSerialDriver` (`src/ui/driver.js`) uses Chrome's default line signals. Connect, disconnect, then download the tape and check that no new `LONG_NIGHT` session appeared. If one did, call `port.setSignals({ dataTerminalReady: false, requestToSend: false })` right after `open()` and test again.
+  - First try, 2026-11-28 18:15: the board reset (Long Night #12, reset reason 11 at tick 2,021). The connect's `SET_CLOCK` arrived before the wake, so the reset came on disconnect. Replay still MATCHes (441 events). Fix: `WebSerialDriver` now drops DTR and RTS together right after `open()` and again before `close()` (`_holdLinesLow`), and the port picker also lists CP210x and CH340 bridges (WROOM boards). Retest: reload the dashboard, connect, disconnect, dump.
 - [x] **0.4 BUILD: Keep session numbering across a tape sector rollover** (`chronicle_tape.cpp`)
   - `ChronicleTape::init()` rebuilt `session_count_` from the head sector only. A reboot after the tape rolled into a sector with no `SESSION` record restarted the numbering at 1. The hardware tape shows it: sessions #1–#3, then #1 again at tick 925.
   - Done 2026-11-28: the record scan is one helper (`scan_sector`); when the head sector has no `SESSION`, `init()` walks back through older sectors until one does. No schema change. `tape_report.mjs` now prints each session's number and the ticks where the numbering repeats or skips. C5 build clean.
@@ -71,26 +73,40 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 ## Phase 2. Base Station (Home Archive)
 **Goal:** An always-on ESP32 on a USB wall charger (in a printed case) that collects the pocket board's tape over ESP-NOW whenever it's in range, keeps a long-term archive, hands the board the time, and serves everything to the dashboard over USB. It runs **no world of its own**, so it never feeds the simulation. No more USB docking for the pocket board. Design background: `docs/civilization-interactions-overview.md` §16.
 
+**Two roles, nothing more** (designer, 2026-11-28): every board is either the **base** (one per home, always on, runs no world) or an **island** (runs a world). Firmware never knows which island it is or where the others are. Island #1 is the C5 that travels; any other island (a spare at home, a friend's) may or may not be in range on a given day, and when two islands hear each other they interact over the sea lanes. The same firmware runs on any ESP32 chip, set by build config, never by code edits.
+
 - [ ] **2.1 DECIDE: Base station hardware**
-  - A spare XIAO ESP32-C5 (same chip and build as the pocket board; 8 MB flash ≈ 6 MB archive ≈ a year of tape) or a LilyGO T-Dongle-S3 (plugs into a wall charger like a thumb drive; screen for the latest headline; SD card for a practically unlimited archive; needs the S3 target and a display driver). A C5 now and a dongle later is fine: the protocol is the same.
-- [ ] **2.2 DESIGN: Tape-sync protocol in `schemas.md`**
+  - An Elegoo ESP32-WROOM-32 (on hand, 3 of them; 4 MB flash ≈ 2.5 MB archive ≈ 4–6 months of tape at ~13–20 KB a day; needs 2.2), a spare XIAO ESP32-C5 (same chip and build as the pocket board; 8 MB flash ≈ 6 MB archive ≈ a year), or a LilyGO T-Dongle-S3 (plugs into a wall charger like a thumb drive; screen for the latest headline; SD card for a practically unlimited archive; needs a display driver). With 2.2 any of them is a config change, and the protocol is the same, so a WROOM now and a dongle later is fine.
+- [ ] **2.2 BUILD: One firmware for any ESP32 chip** (`firmware/`)
+  - Per-chip settings live in `sdkconfig.defaults.<target>` (flash size, PSRAM, band); code branches only on ESP-IDF capability macros (`SOC_USB_SERIAL_JTAG_SUPPORTED`, `SOC_TEMP_SENSOR_SUPPORTED`, `SOC_WIFI_SUPPORT_5G`), never on board names. The sim core is already chip-free (no floats, no heap).
+  - Host link: the USB-Serial-JTAG transport where the chip has one (C3, C5, C6, S3), else UART0 through the board's USB bridge (classic ESP32 like the WROOM, CP2102). Same COBS frames, same dashboard. On a UART0 board the ESP log is switched off so it can't corrupt frames.
+  - Environment input the same on every Wi-Fi ESP32 (designer, 2026-11-28: no feature only some chips have). Approved 2026-11-28: replace the die temperature with **radio weather**, a count of the Wi-Fi frames the board overhears on its own ESP-NOW channel (promiscuous mode, management + data frames, a counter in the callback; no scan, no channel change, no extra power since the radio already listens all day). Busy airwaves (town, an office) vs. quiet (home at night, outdoors).
+    - Keeps the existing mechanics: a log-scale level per sample, a slow baseline, a delta clamped to ±15; a delta of ≥ +4 tips the next season to Drought, ≤ −4 to Ice. The tape record keeps the 4-byte `TEMP` layout, renamed `ENV` (`schemas.md` first). It's a rules change, so it ships with a fresh world (1.10 decision).
+    - Randomness is already chip-free: `NOISE` comes from `esp_fill_random`, the hardware RNG every ESP32 has.
+  - Progress 2026-11-28 (on `main`: no world rules change, so the C5's tape still replays, CRC MATCH): host link picks USB-Serial-JTAG or UART0 by `SOC_USB_SERIAL_JTAG_SUPPORTED` (UART at 460800, `HOST_LINK_UART_BAUD`; `tape_dump.py`/`hardware_burnin.py` and the dashboard open at 460800, which native USB ignores); 5 GHz lock by `SOC_WIFI_SUPPORT_5G`; radio weather in `espnow_transport.cpp` (`take_overheard_frames`, re-armed after a Wi-Fi recovery) and `main.cpp` (`update_radio_weather_if_due`: rate per minute so partial windows don't skew it, recorded before applied, boot replay restores the baseline); temperature sensor and `esp_driver_tsens` removed; `TEMP` renamed `ENV` in C++ and `schemas.md` (JS keeps `TEMP` as an alias); `sdkconfig.defaults.esp32` turns off console, logs, bootloader log and panic output. Both builds clean: C5 app 0xE7260 B, ESP32 app 0xB9880 B; ESP32 static DRAM 117 KB of 181 KB. Next: flash a WROOM (human checkpoint), check free heap, `espnow_rx_ok` with the C5 nearby (promiscuous mode must not block ESP-NOW), and a docked tape replay.
+  - Pass: `idf.py set-target <chip>` + build is clean for `esp32c5` and `esp32`; a WROOM runs a world, docks, and its tape replays with a matching CRC (`tape_dump.py` + `tape_report.mjs`). Bonus: the same build serves the base app too (2.8).
+- [ ] **2.3 BUILD: `espciv flash`, one command for any board**
+  - Finds the board's port and chip (`esptool` chip detect), builds that target into its own `build_<chip>/` (so switching chips never needs a clean), and flashes it. `--base` flashes the base app instead of an island. `--fresh` erases the world first: use it whenever the rules change (1.10 decision: a rules change starts a fresh world). Wraps the ESP-IDF profile so nobody has to source it by hand.
+  - Windows first (that's where the boards are); USB bridge drivers (CP210x, CH340) are the user's one-time install.
+- [ ] **2.4 DESIGN: Tape-sync protocol in `schemas.md`**
   - Its own packet tag (`magic = 0x5442`, "TB") so it can never be mistaken for a sea-lane packet ("TC"). Messages: `BASE_HELLO` (base beacon: unix time, and per-board archive cursor), `TAPE_DATA` (a run of raw tape records, ≤ 230 B, with sector seq + offset), `TAPE_ACK` (new cursor), `SNAPSHOT_DATA` (the 3,648 B WorldState in 16 parts, once per sync, so the base knows the world seed and current state).
   - Rules: base frames are never written to the tape as `PACKET` and never reach `ArchipelagoNode`; resends are idempotent; the pocket board only frees tape the base has acknowledged.
-- [ ] **2.3 BUILD: Check the packet tag before recording a radio frame** (`firmware/main/main.cpp`)
+  - Home base: an island syncs its tape only with its home base, the first base it completes a sync with (saved in NVS; `espciv flash --fresh` clears it). A friend's island visiting your house meets your islands over the sea lanes, but its tape waits for its own base, so nothing is freed into an archive its owner never sees. Your base ignores islands that aren't its own (or keeps a copy without acking: decide in the protocol).
+- [ ] **2.5 BUILD: Check the packet tag before recording a radio frame** (`firmware/main/main.cpp`)
   - Today every received ESP-NOW frame is appended to the tape as `PACKET` before the archipelago checks `magic`/`proto_ver`. Frames from other ESP gear nearby waste tape. Record and queue only `TC` frames, route `TB` frames to the sync handler, drop the rest. No effect on the simulation: non-`TC` frames are already rejected as `rx_invalid`, and old tapes still replay.
-- [ ] **2.4 BUILD: Pocket-side sync sender in the radio task**
+- [ ] **2.6 BUILD: Island-side sync sender in the radio task**
   - `sim_task` reads radio frames once per 30 s tick, too slow for a back-and-forth. Handle `TB` frames in `io_radio_task`: on `BASE_HELLO`, stream unsent tape from the base's cursor through the one-in-flight TX FIFO, interleaved with sea-lane beacons, then send the snapshot. Never touch `WorldState`. Expect under 1 s of radio for a day of tape, about a minute for a full 1.5 MB tape.
-- [ ] **2.5 BUILD: Clock hand-off on arrival**
+- [ ] **2.7 BUILD: Clock hand-off on arrival**
   - On `BASE_HELLO` with a valid time, append a `SESSION` record with flag `0x01` (the same as a USB `SET_CLOCK`). Every homecoming then anchors real clock times; together with 1.8 this gives clock stamps for the whole day.
-- [ ] **2.6 BUILD: Base station firmware** (new ESP-IDF app, e.g. `firmware_base/`, reusing `components/transport`)
+- [ ] **2.8 BUILD: Base station firmware** (new ESP-IDF app, e.g. `firmware_base/`, reusing `components/transport`)
   - Fixed ESP-NOW channel (3.8); `BASE_HELLO` every few seconds; an append-only archive partition per board (`board_id`, world seed, tape records, latest snapshot); the PC clock set over USB (`SET_CLOCK`) and kept by the base between PC visits.
-  - Speak the existing USB protocol (`TAPE_CHUNK`, `WORLD_STATE`, telemetry) so the dashboard's "Connect ESP32" works on the base unchanged. Add a world/board picker later if more than one pocket board syncs.
-- [ ] **2.7 VERIFY: A week without docking**
+  - Speak the existing USB protocol (`TAPE_CHUNK`, `WORLD_STATE`, telemetry) so the dashboard's "Connect ESP32" works on the base unchanged. The base archives every island that calls it home (the C5 and the home WROOM islands from day one), so the dashboard needs a world/board picker from the start.
+- [ ] **2.9 VERIFY: A week without docking**
   - Carry the pocket board, come home, let it sync. Pass if each day reaches the base within a minute of arrival, the archive replays with a matching CRC (`tape_report.mjs`), and the Gazette shows clock times.
-- [ ] **2.8 BUILD (optional): Serve the Gazette from the base over home Wi-Fi**
+- [ ] **2.10 BUILD (optional): Serve the Gazette from the base over home Wi-Fi**
   - The whole dashboard is ~505 KB and fits in the base's flash; the browser does all the work, so a phone can read it with no PC. Joining a router fixes the base's channel to the router's, so set `TINYCIV_ESPNOW_CHANNEL` on every board to match.
   - The router is allowed to change its 2.4 GHz channel ("Auto"); nobody should have to pin it. Smallest firmware that copes: the base follows the router, and a pocket board that has heard the base before (channel saved in NVS) but not for a few hours listens on each channel 1–13 in turn, a minute each, until it hears `BASE_HELLO`, then saves and stays on that channel. A board that has never met a base never hops (keeps 3.8). Nothing else changes.
-- [ ] **2.9 DESIGN: Case and display**
+- [ ] **2.11 DESIGN: Case and display**
   - 3D-printed case for the wall-charger base as an art piece; on a T-Dongle-S3, show the latest headline and last-sync time.
 
 **Phase 2 Gate:** A week of pocket days reaches the base with no USB docking, the archive replays exactly, and the Gazette carries clock times.
@@ -98,7 +114,7 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 ---
 
 ## Phase 3. Networked Replay Parity
-**Goal:** Make "seed + tape replays the day exactly" true for boards with neighbors, not only solo boards. Today the PC timelapse replays `NOISE` and `TEMP` records but skips `PACKET` records.
+**Goal:** Make "seed + tape replays the day exactly" true for boards with neighbors, not only solo boards. Islands meeting is the normal case now (Phase 2, two roles): any day the pocket board spends near another island, a spare or a friend's, won't replay on the PC until this phase is done. Today the PC timelapse replays `NOISE` and `TEMP` records but skips `PACKET` records.
 
 - [ ] **3.1 BUILD: Mirror the C++ deferred, chunked Genesis catch-up in `src/sim/archipelago.js`**
   - C++ queues catch-up and runs it in 50-tick chunks *after* the current `on_tick()` finishes (beacons and missions go out first). JS runs it immediately inside `_handleBeacon()`. The two orders produce different histories.
@@ -119,7 +135,7 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 - [x] **3.8 BUILD: Put unpaired boards on one fixed ESP-NOW channel** (do before a second board arrives)
   - While a board has no neighbors, `pump_tx()` (`espnow_transport.cpp`) hops channel 1→13 every 5 s, and the beacon goes out every 24 ticks (12 min) on whatever channel it's on. Two lone boards hop in lockstep with a fixed offset set by when each one booted. Unless they booted within a few seconds of each other (mod the 65 s cycle), they're never on the same channel, so they may never meet. The virtual archipelago soak doesn't model channels, so it can't catch this.
   - With no router involved there's no reason to hop: use one fixed channel (Kconfig `TINYCIV_ESPNOW_CHANNEL`, default 1) on every board and the base station. Verify with two real boards booted a minute apart.
-  - Done 2026-11-28: the sweep is gone; `EspNowTransport::init(channel)` takes `CONFIG_TINYCIV_ESPNOW_CHANNEL` (1..13, default 1) and stays there. C5 build clean. The two-board check happens with the second board (3.3, 2.7).
+  - Done 2026-11-28: the sweep is gone; `EspNowTransport::init(channel)` takes `CONFIG_TINYCIV_ESPNOW_CHANNEL` (1..13, default 1) and stays there. C5 build clean. The two-board check happens with the second board (3.3, 2.9).
 
 **Phase 3 Gate:** A two-board scripted day replays bit-exact on the PC, and the C++ and JS sea-lane CRCs match.
 
@@ -130,4 +146,4 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 | Decision | Needed by | Options |
 | :--- | :--- | :--- |
 | 1.4 Target realm count | Phase 1 | keep ~8–9 · cap at 6–8 · let it float |
-| 2.1 Base station hardware | Phase 2 | spare XIAO ESP32-C5 now · LilyGO T-Dongle-S3 (screen + SD) |
+| 2.1 Base station hardware | Phase 2 | ESP32-WROOM-32 (on hand) · spare XIAO ESP32-C5 · LilyGO T-Dongle-S3 (screen + SD) |

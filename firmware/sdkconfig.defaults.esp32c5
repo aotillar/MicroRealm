@@ -1,2 +1,2 @@
-# ESP32-C5HR8 (8 MB Flash, 8 MB PSRAM, 2.4 GHz + 5 GHz Wi-Fi 6)
+# ESP32-C5HR8 (8 MB Flash, 8 MB PSRAM, 2.4 GHz + 5 GHz Wi-Fi 6). Host link: built-in USB-Serial-JTAG.
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y

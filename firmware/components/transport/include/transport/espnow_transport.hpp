@@ -1,9 +1,12 @@
 #pragma once
 
+#include <atomic>
+
 #include <cstddef>
 #include <cstdint>
 
 #include "esp_now.h"
+#include "esp_wifi_types.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "sim_core/constants.hpp"
@@ -38,12 +41,18 @@ class EspNowTransport {
 
   EspNowStats get_stats() const;
 
+  // Radio weather (tasks.md 2.2): Wi-Fi management frames (beacons, probes from
+  // phones, ...) overheard on this board's channel since the last call, in
+  // promiscuous mode. Every Wi-Fi ESP32 has it; no scan, no channel change.
+  uint32_t take_overheard_frames();
+
  private:
   bool init_wifi_and_espnow();
   void teardown_and_reinit();
 
   static void on_recv_cb(const esp_now_recv_info_t* info, const uint8_t* data, int data_len);
   static void on_send_cb(const esp_now_send_info_t* tx_info, esp_now_send_status_t status);
+  static void on_promiscuous_cb(void* buf, wifi_promiscuous_pkt_type_t type);
 
   QueueHandle_t rx_queue_ = nullptr;
   QueueHandle_t tx_queue_ = nullptr;
@@ -58,6 +67,7 @@ class EspNowTransport {
   uint32_t tx_drops_ = 0u;
   uint32_t rx_ok_ = 0u;
   uint16_t recoveries_ = 0u;
+  std::atomic<uint32_t> overheard_{0u};
 };
 
 } // namespace transport

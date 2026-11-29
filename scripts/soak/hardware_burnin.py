@@ -161,7 +161,9 @@ def parse_telemetry(payload: bytes):
     }
 
 
-def open_serial_with_retry(port: str, baud: int = 115200, timeout_sec: float = 15.0):
+# 460800 matches HOST_LINK_UART_BAUD (usb_serial_transport.hpp): classic ESP32 boards talk
+# through a USB-UART bridge at that rate; USB-Serial-JTAG boards ignore it.
+def open_serial_with_retry(port: str, baud: int = 460800, timeout_sec: float = 15.0):
     deadline = time.time() + timeout_sec
     last_err = None
     while time.time() < deadline:

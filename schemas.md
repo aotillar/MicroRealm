@@ -215,14 +215,14 @@ Saved with every hourly checkpoint, under the same lock as the `WorldState` copy
     - `2 = NOISE`: `4 B` (`uint32_t rf_word` stirred by T5.1)
     - `3 = PACKET`: `20..250 B` (received `ArchipelagoPacket`)
     - `4 = SESSION`: `12 B` (`[reason_boot: u8][flags: u8][reserved: u16][unix_epoch_sec: u32][session_index: u32]`)
-    - `5 = TEMP`: `4 B` (`[temp_c: int8][baseline_c: int8][delta_c: int8][reserved: u8]`)
+    - `5 = ENV`: `4 B` (`[level: int8][baseline: int8][delta: int8][reserved: u8]`). Radio weather (`tasks.md` 2.2), the same on every Wi-Fi ESP32: once an hour (every 120 ticks) `level = 2·log2(1 + f)`, where `f` is the Wi-Fi management frames per minute overheard on the board's ESP-NOW channel (promiscuous mode); `baseline = (7·baseline + level) / 8`, the first sample after boot (or the last `ENV` replayed) seeds it; `delta = clamp(level − baseline, −15, 15)` is what the engine gets (`set_external_temp_delta`; ±4 = 4× busier/quieter than usual tips the next season to Drought/Ice). Before 2.2 this record was `TEMP` (die temperature in °C, same layout and same `delta` use), so old tapes replay unchanged.
 
 ### 5.4 Input Recording & Replay Order (contract for firmware recovery and the PC timelapse)
-Every input that changes the simulation from outside (`PACKET`, `NOISE`, `TEMP`) is appended to the tape **before** it is applied, stamped with `cur_tick` = `WorldState.tick` *before* the step it affects. Within one live `sim_task` iteration the order is fixed:
+Every input that changes the simulation from outside (`PACKET`, `NOISE`, `ENV`) is appended to the tape **before** it is applied, stamped with `cur_tick` = `WorldState.tick` *before* the step it affects. Within one live `sim_task` iteration the order is fixed:
 
 1. Pop each received ESP-NOW frame → append `PACKET` → `ArchipelagoNode::receive_packet()` (queue only).
 2. If `cur_tick % CONFIG_TINYCIV_RF_ENTROPY_INTERVAL_TICKS == 0` → append `NOISE` → `mix_entropy()`.
-3. If a temperature sample is due → append `TEMP` → `set_external_temp_delta()`.
+3. If a radio-weather sample is due → append `ENV` → `set_external_temp_delta()` (skipped if the append fails).
 4. `step()`. Queued packets are drained inside `on_tick()` at the **end** of this step.
 5. Append each new `HistEvent` as an `EVENT` record.
 
@@ -236,6 +236,6 @@ A replay (firmware boot recovery, or the PC rebuilding a day from seed + tape) m
 - Mute radio TX: those packets were already sent live.
 - Re-apply `LONG_NIGHT` events as above. Skip every other `EVENT` record (`step()` re-creates it), and never re-append events to the tape.
 
-*Status 2026-11-28:* the firmware follows this. The PC timelapse (`src/ui/timelapse.js`) and `scripts/soak/tape_report.mjs` replay `NOISE`, `TEMP` and `LONG_NIGHT`. That's exact for solo boards: a hardware tape with 7 wakes rebuilds the board's WorldState with a matching CRC. Packet replay (networked parity) is `tasks.md` Phase 3.
+*Status 2026-11-28:* the firmware follows this. The PC timelapse (`src/ui/timelapse.js`) and `scripts/soak/tape_report.mjs` replay `NOISE`, `ENV` and `LONG_NIGHT`. That's exact for solo boards: a hardware tape with 7 wakes rebuilds the board's WorldState with a matching CRC. Packet replay (networked parity) is `tasks.md` Phase 3.
 
 **Tape files.** A dock download (`scripts/soak/tape_dump.py`) is JSON: `world_state_hex` (the 3,648 B snapshot) and `tape_chunks_hex` (`TAPE_CHUNK` payloads exactly as streamed over USB), plus `pc_epoch_sec` (dock time, belonging to the snapshot's tick). `npm run world` writes the same format for desktop worlds (`worlds/*.json`), with live noise on by default like a board. `src/ui/tape_file.js` reads and writes it; the dashboard opens any tape file with `?world=<path>` and rebuilds it with `LocalSimDriver.loadTapeWorld()` in this replay order.

@@ -21,6 +21,7 @@ import { namesAt } from './lineage.js';
 
 const TICKS_PER_DAY = 2880;
 const TAPE_REC_SESSION = 4;
+const TAPE_REC_EVENT = 1;
 
 function pad2(n) {
   return String(Math.max(0, n | 0)).padStart(2, '0');
@@ -61,7 +62,8 @@ function dayLabel(epochMs, nowEpochMs) {
  * the run (a `SESSION` carrying unix time, or "now" at the current tick) times
  * the whole run, before and after it. Across a boot the anchor is carried only
  * if the reset was instant (watchdog, software, USB); those times are marked
- * "~". Runs with no anchor keep the "Waking #n +Xm" label.
+ * "~". Runs with no anchor keep the "Waking #n +Xm" label, where n is the
+ * board's Long Night number for that wake (the LONG_NIGHT event's magA).
  */
 export function buildClockMapper(
   tapeRecords = [],
@@ -70,9 +72,14 @@ export function buildClockMapper(
   tickSeconds = 30
 ) {
   const sessions = [];
+  const longNightAt = new Map(); // tick -> the board's Long Night number
   if (Array.isArray(tapeRecords)) {
     for (let i = 0; i < tapeRecords.length; i++) {
       const r = tapeRecords[i];
+      if (r && r.type === TAPE_REC_EVENT && r.event?.eventType === EventType.LONG_NIGHT) {
+        const t = r.tick >>> 0;
+        longNightAt.set(t, Math.max(longNightAt.get(t) ?? 0, r.event.magA | 0));
+      }
       if (r && r.type === TAPE_REC_SESSION) {
         const flags = r.flags ?? 0;
         sessions.push({
@@ -167,7 +174,8 @@ export function buildClockMapper(
       const ms = wallMs(run, t);
       return `${run.anchor.estimated ? '~' : ''}${formatWallHm(ms)} (${dayLabel(ms, nowEpochMs)})`;
     }
-    return `Waking #${k + 1} ${formatDurationHm(t - run.start, tickSeconds)}`;
+    const wakeNo = longNightAt.get(run.start) || k + 1;
+    return `Waking #${wakeNo} ${formatDurationHm(t - run.start, tickSeconds)}`;
   }
 
   return {

@@ -8,8 +8,8 @@
 // Like a board: a random seed, a truly random noise word stirred into the world's dice
 // every 12 ticks, and every input and event written to a tape. The tape is saved to
 // worlds/ in the same format a board dock produces, so the Gazette, the timelapse and
-// `npm run tape` rebuild the world exactly. (A desk has a steady temperature, so there
-// are no TEMP records, the same as a board whose chip temperature never changes.)
+// `npm run tape` rebuild the world exactly. (A desktop world has no radio weather, so
+// there are no ENV records, the same as a board whose airwaves never change.)
 //
 // Options:
 //   --seed N      world seed (omit for a random one, like a fresh board)
