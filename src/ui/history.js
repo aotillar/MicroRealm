@@ -15,6 +15,7 @@ import { createGazetteState, compileMorningGazette } from '../chronicler/gazette
 import { computeMapDiff } from '../map/voronoi.js';
 import { TapeReplay } from './tape_file.js';
 import { peerSlotsFromNode } from '../chronicler/abroad.js';
+import { MechanicsProbe } from '../chronicler/probe.js';
 
 const TICKS_PER_DAY = 2880;
 const TICKS_PER_HOUR = 120;
@@ -39,6 +40,11 @@ export async function buildWorldHistory({
   islandLabels = null,
 }) {
   const engine = new SimEngine(config);
+  // Watch the mechanics while replaying (tasks.md 2.5): why cards and odds for every issue.
+  const probe = new MechanicsProbe();
+  engine.probe = probe;
+  // Every event of the world, oldest first (the pool's ring forgets the oldest; 2.8, 2.9 need all).
+  const allEvents = [];
   engine.init(seed >>> 0, boardId >>> 0);
   const st = engine.state;
   const ledger = new NameLedger();
@@ -59,7 +65,10 @@ export async function buildWorldHistory({
   const push = engine.events.pushEvent.bind(engine.events);
   engine.events.pushEvent = (...a) => {
     const slot = push(...a);
-    const [tick, type, , , A, B] = a;
+    const [tick, type, salience, causeTag, A, B, regionId, eraId, magA, magB, auxRef] = a;
+    if ((salience | 0) >= 2) {
+      allEvents.push({ tick, eventType: type, salience: Math.min(15, salience | 0), causeTag, actorA: A, actorB: B, regionId, eraId, magA, magB, auxRef, slot });
+    }
     if (A < FACTION_COUNT && B < FACTION_COUNT) {
       const pair = A < B ? `${A}-${B}` : `${B}-${A}`;
       if (type === EventType.WAR_DECLARED && !openWars.has(pair)) {
@@ -133,6 +142,8 @@ export async function buildWorldHistory({
           nameLedger: ledger,
           slotToBoard: peerSlotsFromNode(replay.node),
           islandLabels,
+          probe,
+          config,
         });
         editions.push({ tick: t, day: gazette.dayNumber, gazette });
         nextDay = (Math.floor(t / TICKS_PER_DAY) + 1) * TICKS_PER_DAY;
@@ -146,7 +157,11 @@ export async function buildWorldHistory({
   for (const w of openWars.values()) wars.push(w);
   wars.sort((x, y) => x.start - y.start);
 
-  return { power, realms: [...realms.values()], wars, editions, tick: replay.tick };
+  return {
+    power, realms: [...realms.values()], wars, editions, tick: replay.tick,
+    events: allEvents, ledger, probe, state: st, seed: seed >>> 0, nowEpochMs,
+    slotToBoard: peerSlotsFromNode(replay.node),
+  };
 }
 
 /** CSS color for a realm, matching the map's hue (src/map/voronoi.js). */

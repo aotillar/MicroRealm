@@ -28,6 +28,7 @@ const gz = await imp('src/chronicler/gazette.js');
 const { TapeReplay } = await imp('src/ui/tape_file.js');
 const { computeMapDiff } = await imp('src/map/voronoi.js');
 const { peerSlotsFromNode } = await imp('src/chronicler/abroad.js');
+const { MechanicsProbe } = await imp('src/chronicler/probe.js');
 // Your own names for other islands (islands.json at the repo root, optional).
 let islandLabels = null;
 try { islandLabels = JSON.parse(readFileSync(path.join(root, 'islands.json'), 'utf8')); } catch { /* none */ }
@@ -105,6 +106,8 @@ console.log(`== FOREIGN_FIRST_CONTACT events: ${fc.length}`);
 // ---- 2. replay ---------------------------------------------------------
 const config = await sim.loadBalanceConfig(pathToFileURL(path.join(root, 'balance.json')));
 const engine = new sim.SimEngine(config);
+const probe = new MechanicsProbe(); // why cards and odds (tasks.md 2.5-2.7); watches only
+engine.probe = probe;
 engine.init(seed, boardId);
 const replayed = [];
 const origPush = engine.events.pushEvent.bind(engine.events);
@@ -178,6 +181,8 @@ const g = gz.compileMorningGazette(engine.state, engine.events, {
   mapDiff: ownersThen ? computeMapDiff(ownersThen, engine.state) : null,
   slotToBoard: peerSlotsFromNode(replay.node),
   islandLabels,
+  probe,
+  config,
 });
 console.log('\n== Gazette (replayed world)\n');
 console.log(gz.formatGazetteText(g));

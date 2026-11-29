@@ -40,6 +40,10 @@ import { runFactionDecisionPulse } from './ai.js';
  */
 export class SimEngine {
   constructor(config, options = {}) {
+    // Mechanics probe (tasks.md 2.5): an optional observer the PC sets during a replay.
+    // It only watches: it never writes state or draws from the PRNG, so a world plays out
+    // identically with or without it (the C++ engine has no probe and needn't).
+    this.probe = options.probe ?? null;
     this.config = config;
     this.state = options.state ?? new WorldStateView();
     this.events = options.events ?? new HistEventPool();
@@ -772,6 +776,13 @@ export class SimEngine {
 
       const atkRoll = atkPower + prng.nextBounded(55);
       const defRoll = defPower + prng.nextBounded(55);
+      if (this.probe !== null) {
+        this.probe.onSiege({
+          tick: state.getTick(), atk, def: targetDef, region: targetN, atkPower, defPower, atkRoll, defRoll,
+          garrison: defGar, fort: defFort, terrainBonus, landmarkBonus, capitalBonus, homeBonus,
+          atkManpower, atkTech, defTech,
+        });
+      }
 
       if (atkRoll > defRoll) {
         const garDmg = clampInt(3 + ((atkRoll - defRoll) >> 3), 2, 10);
@@ -981,6 +992,12 @@ export class SimEngine {
       // A landmark's seat is held by its garrison: it only rises at the very edge of collapse.
       if (unrest < 230 && this.findLandmarkAt(r) >= 0) continue;
       if (prng.nextBounded(20) !== 0) continue;
+      if (this.probe !== null) {
+        this.probe.onRebellion({
+          tick: state.getTick(), owner, region: r, unrest, separatism: sep,
+          garrison: state.getRegionGarrison(r), ownerRegions: state.getFactionNumRegions(owner),
+        });
+      }
 
       const core = state.getRegionCoreOwnerId(r);
       let rebelSlot = FACTION_NONE;
@@ -1286,6 +1303,12 @@ export class SimEngine {
             weA >= 160 ||
             weB >= 160
           ) {
+            if (this.probe !== null) {
+              this.probe.onPeace({
+                tick: state.getTick(), a, b, pairWarTicks, exhaustionA: weA, exhaustionB: weB,
+                byExhaustion: weA >= 160 || weB >= 160,
+              });
+            }
             state.setDiplomacyTruceFlags(
               a,
               b,

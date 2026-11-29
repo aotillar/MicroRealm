@@ -680,6 +680,8 @@ export async function initDashboard() {
         followTarget: uiState.followTarget,
         nameLedger: typeof activeDriver.getNameLedger === 'function' ? activeDriver.getNameLedger() : null,
         islandLabels,
+        probe: activeDriver === localDriver ? localDriver.engine?.probe ?? null : null,
+        config: localDriver.engine?.config ?? null,
       });
       uiState.lastCompiledDay = currentGazette.dayNumber;
       if (meta) {
@@ -776,6 +778,24 @@ export async function initDashboard() {
         : '';
 
     const clockDateline = g.clockSummary?.datelineTime ? ` · ${escapeHtml(g.clockSummary.datelineTime)}` : '';
+    // Why it happened (2.6) and Questions to Watch (2.7), from the mechanics probe.
+    const whyHtml =
+      g.whyCards?.length > 0
+        ? `<h4 class="gazette-section-title">Why It Happened</h4>${g.whyCards
+            .map(
+              (c) =>
+                `<div class="why-card"><strong>${escapeHtml(c.title)}</strong> <span class="mono-meta">[${escapeHtml(c.timeLabel)}]</span><ul class="brief-list">${c.lines
+                  .map((l) => `<li>${escapeHtml(l)}</li>`)
+                  .join('')}</ul></div>`
+            )
+            .join('')}`
+        : '';
+    const questionsHtml =
+      g.odds?.questions?.length > 0
+        ? `<h4 class="gazette-section-title">Questions to Watch</h4><ul class="question-list">${g.odds.questions
+            .map((q) => `<li>${escapeHtml(q)}</li>`)
+            .join('')}</ul>`
+        : '';
     // News from abroad (tasks.md 2.10): what other islands' ships and ideas did here.
     const abroad = g.newsFromAbroad;
     const abroadHtml =
@@ -810,6 +830,7 @@ export async function initDashboard() {
       <div class="gazette-subhead">${escapeHtml(g.subhead)}</div>
       <p class="gazette-lead">${leadPrefix}${escapeHtml(g.leadStory)}</p>
       ${chainHtml}
+      ${whyHtml}
       <div class="gazette-columns">
         <div>
           <h4 class="gazette-section-title">Regional Briefs</h4>
@@ -827,6 +848,7 @@ export async function initDashboard() {
           ${obituariesHtml}
         </div>
       </div>
+      ${questionsHtml}
     `;
 
     if (isViewingArchive) {

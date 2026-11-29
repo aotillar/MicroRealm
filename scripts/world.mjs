@@ -69,6 +69,9 @@ if (opt('start')) {
 // ---- world ---------------------------------------------------------------
 const config = await sim.loadBalanceConfig(pathToFileURL(path.join(root, 'balance.json')));
 const engine = new sim.SimEngine(config);
+const { MechanicsProbe } = await imp('src/chronicler/probe.js');
+const probe = new MechanicsProbe(); // why cards and odds in the Gazette (tasks.md 2.5-2.7); watches only
+engine.probe = probe;
 engine.init(seed, boardId);
 const ledger = new NameLedger();
 ledger.observe(engine.state);
@@ -211,6 +214,8 @@ console.log(`       ${[...counts.values()].reduce((a, b) => a + b, 0)} events in
 
 if (!flag('no-gazette')) {
   const g = G.compileMorningGazette(st, engine.events, {
+    probe,
+    config,
     gazetteState: G.createGazetteState(),
     nameLedger: ledger,
     mapDiff: computeMapDiff(ownersThen, st),

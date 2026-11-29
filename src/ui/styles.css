@@ -740,3 +740,10 @@ body {
 .chain-list li::before { content: ""; position: absolute; left: -20px; top: 0.45em; width: 8px; height: 8px; border-radius: 50%; background: var(--bg-card); border: 2px solid var(--accent-teal); }
 .chain-list li:last-child::before { background: var(--accent-teal); }
 .chain-list .chain-cause { color: var(--ink-muted); font-family: var(--font-mono); font-size: 0.82em; }
+
+/* --- Why It Happened (2.6), Questions to Watch (2.7) --- */
+.why-card { margin: 4px 0 8px; padding: 6px 10px; background: var(--bg-inset); border-left: 3px solid var(--accent-gold); border-radius: 2px; }
+.why-card .brief-list { margin: 4px 0 0; }
+.question-list { margin: 4px 0 0; padding-left: 18px; }
+.question-list li { margin-bottom: 4px; font-style: italic; }
+.question-list li::marker { content: "? "; color: var(--accent-crimson); font-style: normal; font-weight: bold; }

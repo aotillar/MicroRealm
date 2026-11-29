@@ -558,6 +558,14 @@ export function runFactionDecisionPulse(engine, factionId) {
   );
 
   const arm = sampleSoftmax(scores, vetoMask, temp, prng);
+  if (engine.probe !== null) {
+    // Mechanics probe (tasks.md 2.5): watch only; copies, never writes.
+    engine.probe.onDecision({
+      tick: state.getTick(), faction: factionId, scores: Array.from(scores), causes: Array.from(causes),
+      vetoMask, temp, arm, treasury, manpower, numRegions, warExhaustion, peaceTicks, warTicks,
+      concurrentWars, boldness, greed, paranoia,
+    });
+  }
   if (arm < 0) {
     return;
   }

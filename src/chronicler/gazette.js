@@ -34,6 +34,8 @@ import {
 } from './sifter.js';
 import { namesAt } from './lineage.js';
 import { buildNewsFromAbroad, peerSlotsFromTape } from './abroad.js';
+import { explainEvent } from './why.js';
+import { computeOdds } from './odds.js';
 import {
   buildClockMapper,
   buildRulerChronicle,
@@ -817,6 +819,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       causeTagName: getCauseTagName(st.causeTag),
       timeLabel: clockMapper.formatTickTime(st.event.tick),
       text: briefText,
+      event: st.event,
     });
     if (st.event.slot !== undefined) usedSlots.add(st.event.slot);
     usedRegions.add(r);
@@ -851,6 +854,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       causeTagName: getCauseTagName(st.causeTag),
       timeLabel: clockMapper.formatTickTime(st.event.tick),
       text: briefText,
+      event: st.event,
     });
     if (st.event.slot !== undefined) usedSlots.add(st.event.slot);
     usedRegions.add(r);
@@ -884,6 +888,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       causeTagName: getCauseTagName(st.causeTag),
       timeLabel: clockMapper.formatTickTime(st.event.tick),
       text: briefText,
+      event: st.event,
     });
     if (st.event.slot !== undefined) usedSlots.add(st.event.slot);
     usedRegions.add(r);
@@ -953,6 +958,14 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     leadTimeLabel,
     leadChain: buildLeadChain(leadStoryObj, stateView, worldSeed, nameLedger, clockMapper),
     newsFromAbroad,
+    // Why cards (tasks.md 2.6): the lead and each brief explained from the mechanics probe.
+    whyCards: [leadStoryObj?.event, ...regionalBriefs.map((b) => b.event)]
+      .filter(Boolean)
+      .map((ev) => explainEvent(ev, { probe: options.probe ?? null, stateView, ledger: nameLedger, worldSeed }))
+      .filter(Boolean)
+      .map((c) => ({ ...c, timeLabel: clockMapper.formatTickTime(c.tick) })),
+    // Odds and stakes, Questions to Watch (tasks.md 2.7): needs the balance config.
+    odds: options.config ? computeOdds(stateView, options.config, options.probe ?? null, { worldSeed }) : null,
     clockSummary: {
       sessionCount: clockMapper.sessionCount,
       hasWallClock: clockMapper.hasWallClock,
@@ -1009,6 +1022,14 @@ export function formatGazetteText(gazette) {
     }
   }
 
+  if (gazette.whyCards?.length > 0) {
+    lines.push('', '--- WHY IT HAPPENED ---');
+    for (const c of gazette.whyCards) {
+      lines.push(`* ${c.title} [${c.timeLabel}]`);
+      for (const l of c.lines) lines.push(`    ${l}`);
+    }
+  }
+
   if (gazette.newsFromAbroad?.islands?.length > 0) {
     lines.push('', '--- NEWS FROM ABROAD ---');
     for (const isl of gazette.newsFromAbroad.islands) lines.push(`* ${isl.summary}`);
@@ -1057,6 +1078,11 @@ export function formatGazetteText(gazette) {
       const r = gazette.relicsAndLandmarks[i];
       lines.push(`- ${r.name} (${r.kind}, ${r.regionName}, Day ${r.day})`);
     }
+  }
+
+  if (gazette.odds?.questions?.length > 0) {
+    lines.push('', '--- QUESTIONS TO WATCH ---');
+    for (const q of gazette.odds.questions) lines.push(`? ${q}`);
   }
 
   return lines.join('\n');

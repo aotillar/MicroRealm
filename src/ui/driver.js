@@ -15,6 +15,7 @@ import { computeMapDiff } from '../map/voronoi.js';
 import { VirtualEspNow } from './virtual_espnow.js';
 import { TapeReplay } from './tape_file.js';
 import { NameLedger } from '../chronicler/lineage.js';
+import { MechanicsProbe } from '../chronicler/probe.js';
 import {
   AckFlags,
   CobsStreamDecoder,
@@ -316,6 +317,8 @@ export class LocalSimDriver extends SimDriver {
     this.seed = (seed >>> 0) || 1;
     this.clockAnchor = null; // { tick, epochMs } for a world loaded from a tape
     this.engine.init(this.seed, this.boardId);
+    // Watch the mechanics for the live edition's why cards and odds (tasks.md 2.5-2.7).
+    this.engine.probe = new MechanicsProbe();
     this.nameLedger.reset();
     this.nameLedger.observe(this.engine.state);
     this._ownerRing.fill(0xFF);
