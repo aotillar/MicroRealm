@@ -50,6 +50,8 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 - [x] **1.11 VERIFY: Read a 3-day Gazette on the new rules**
   - `npm run world -- --days 3` on the branch, then the dashboard link it prints. Does it read as a few storylines you can follow? This is the Phase 1 gate.
   - Passed 2026-11-28: the designer read a 3-day world (seed 1357758670) and it reads well. The terminal Gazette's "Borders held steady" was a bug (`tasks.md` 2.1), not calm. Merged to `main` the same evening.
+- [ ] **1.12 DECIDE: War exhaustion as a way to peace**
+  - Found by the mechanics probe (2.5): war adds 1 exhaustion per 16 ticks (halved in 1.1), while each AI turn spent fortifying takes 5 and a festival 8, on turns every 4 ticks. Exhaustion sits near 0, so the "exhausted into peace at 160" path never fires; every war ends by the 1-in-48 weariness roll past hour 12. Options: accept it (wars end by weariness only); make fortify/festival recovery smaller or peace-time only, so long wars wear realms down; or lower the 160 threshold. A balance change, so JS + C++ + goldens + soak, and a fresh world (1.10).
 
 **Phase 1 Gate:** 100-seed soak still passes, and a 3-day Gazette run reads as a few followable storylines.
 
@@ -94,6 +96,8 @@ Open work only. Finished phases live in `history.md`. Design background and the 
   - Experiment only, after 2.11: a small model on this PC (RTX 3050, 8 GB) rewrites an edition's facts into prose; facts and back issues stay deterministic, and the model may only rephrase what it's given. Keep it, or not, after reading a few.
 - [ ] **2.13 VERIFY: A week of back issues**
   - Read a week of a real world's editions with the new layers. Pass if the designer can follow a few realms' stories and wants to know what happens next.
+- [ ] **2.14 BUILD: Clock times across a Genesis catch-up**
+  - A young island that meets an older one runs its catch-up in minutes, but the clock mapper counts 30 s per tick within a powered run, so every event before the catch-up gets a time hours too early (a fresh WROOM's first contact read "05:00 yesterday"). The replay knows exactly when a catch-up ran (`TapeReplay` / `node.pendingCatchUpTicks`); pass those spans to `buildClockMapper` so ticks inside a catch-up share the real moment it happened. PC-only.
 
 **Phase 2 Gate:** A week of back issues, with charts, causes, why cards and realm pages, that the designer reads for pleasure.
 
@@ -147,6 +151,10 @@ Open work only. Finished phases live in `history.md`. Design background and the 
   - The router is allowed to change its 2.4 GHz channel ("Auto"); nobody should have to pin it. Smallest firmware that copes: the base follows the router, and a pocket board that has heard the base before (channel saved in NVS) but not for a few hours listens on each channel 1–13 in turn, a minute each, until it hears `BASE_HELLO`, then saves and stays on that channel. A board that has never met a base never hops (keeps `history.md` 3.8). Nothing else changes.
 - [ ] **3.11 DESIGN: Case and display**
   - 3D-printed case for the wall-charger base as an art piece; on a T-Dongle-S3, show the latest headline and last-sync time.
+- [ ] **3.12 BUILD: Pick an island when the dashboard connects to the base**
+  - "Connect ESP32" on the base serves only its first archived island (`board_index` 0). Read the `BASE_INDEX` frame and offer a picker (board id, label from `islands.json`, tick, last sync), then request that island's snapshot and tape. Dashboard only; `espciv pull` already covers every island.
+- [ ] **3.13 BUILD: The base keeps the time through a power cut**
+  - The base learns the time only from a PC pull and forgets it when unplugged, so islands get no clock from it until the next pull. Options: internet time with 3.10 (the base joins Wi-Fi anyway), or an island hands a known time back to the base when the base has none. Firmware, so the designer signs off first.
 
 **Phase 3 Gate:** A week of pocket days reaches the base with no USB docking, the archive replays exactly, and the Gazette carries clock times.
 
@@ -157,4 +165,5 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 | Decision | Needed by | Options |
 | :--- | :--- | :--- |
 | 1.4 Target realm count | Phase 1 | keep ~8–9 · cap at 6–8 · let it float (now 8.3) |
+| 1.12 War exhaustion as a way to peace | Phase 1 | accept weariness-only peace · slower recovery in war · lower the 160 threshold |
 | 2.12 Local language model storyteller | Phase 2 | keep as an option · drop |
