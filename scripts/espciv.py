@@ -225,4 +225,10 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except RuntimeError as err:
+        if "Access is denied" in str(err) or "PermissionError" in str(err):
+            sys.exit(f"{err}\n\nAnother program has that port open: usually the dashboard after "
+                     "\"Connect ESP32\". Disconnect it (or close the tab), then run this again.")
+        raise
