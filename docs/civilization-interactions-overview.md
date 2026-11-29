@@ -645,7 +645,7 @@ Radio noise has a better home **as weather, not as dice.** Measure real channel 
 *Added 2026-11-28. Design notes for the project's real use case: a world you carry all day and check in on later.*
 
 > [!NOTE]
-> **Status (`bb86640`):** built in software as Phase 6. The chronicle tape (1.5 MB, not the 2 MB proposed below), exact recovery, saved neighbors, Long Night, temperature seasons, the clock mapper and the seed + tape timelapse all exist. Not yet proven on hardware (`tasks.md` Phase 0). The timelapse is exact for solo boards only (`tasks.md` Phase 3).
+> **Status (`bb86640`):** built in software as Phase 6. The chronicle tape (1.5 MB, not the 2 MB proposed below), exact recovery, saved neighbors, Long Night, temperature seasons, the clock mapper and the seed + tape timelapse all exist. Not yet proven on hardware (`tasks.md` Phase 0). The timelapse was exact for solo boards only until Phase 3 (`tasks.md` 3.1–3.3); it now replays sea-lane packets and Genesis catch-up too.
 
 ### The idea
 The appeal isn't randomness. It's that **this world lived through your day**. You carry a board around, and in the evening (or a week later) you open the Gazette or a timelapse to see what unfolded in your pocket. The inspirations are the Rick and Morty microverse battery and the French project Microcontrôland.

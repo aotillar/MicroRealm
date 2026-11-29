@@ -9,6 +9,7 @@
 import { crc16Ccitt } from '../sim/math.js';
 import { WorldStateView } from '../sim/state.js';
 import { EventType } from '../sim/constants.js';
+import { ArchipelagoNode } from '../sim/archipelago.js';
 import { parseTapeChunkPayload, TapeRecordType } from './cobs.js';
 
 const CHUNK_HEADER = 8;
@@ -149,14 +150,99 @@ export function readTapeFile(json) {
 export function isReplayInput(rec) {
   return (
     rec.type === TapeRecordType.NOISE ||
-    rec.type === TapeRecordType.TEMP ||
+    rec.type === TapeRecordType.ENV ||
+    rec.type === TapeRecordType.PACKET ||
     (rec.type === TapeRecordType.EVENT && rec.event && rec.event.eventType === EventType.LONG_NIGHT)
   );
 }
 
-/** Apply one replay input to a SimEngine at the current tick. */
-export function applyReplayInput(engine, rec) {
+/**
+ * Apply one replay input to a SimEngine at the current tick. A PACKET goes to the
+ * sea-lanes node's inbox only (drained inside the next step, as live); without a
+ * node it's ignored.
+ */
+export function applyReplayInput(engine, rec, node = null) {
   if (rec.type === TapeRecordType.NOISE) engine.mixEntropy(rec.rfWord >>> 0);
-  else if (rec.type === TapeRecordType.TEMP) engine.setExternalTempDelta(rec.deltaC | 0);
-  else engine.applyLongNight(rec.event.magA, rec.event.magB);
+  else if (rec.type === TapeRecordType.ENV) engine.setExternalTempDelta(rec.deltaC | 0);
+  else if (rec.type === TapeRecordType.PACKET) {
+    if (node) node.receivePacket(rec.packetBytes);
+  } else engine.applyLongNight(rec.event.magA, rec.event.magB);
+}
+
+/** The board's sea-lanes node, as `app_main` builds it (firmware/main/main.cpp). */
+export const BOARD_NODE_OPTIONS = Object.freeze({
+  beaconInterval: 24,
+  missionInterval: 36,
+  allowCatchUp: true,
+  maxCatchUpTicks: 20000,
+  deferredCatchUp: true,
+});
+/** Ticks per Genesis catch-up chunk (`step_catch_up_chunk(50)` in sim_task and boot replay). */
+export const CATCH_UP_CHUNK_TICKS = 50;
+
+/**
+ * Rebuild a world from seed + tape exactly the way the board lived it (schemas.md
+ * §5.4, `apply_replay_input` / `replay_advance` in main.cpp): the engine gets the
+ * board's sea-lanes node with TX muted (those packets went out live), every input
+ * is applied at its tick before that tick's step, and a pending Genesis catch-up
+ * runs in 50-tick chunks instead of a regular step.
+ *
+ *   const replay = new TapeReplay(engine, records);
+ *   replay.advanceTo(boardTick);   // engine now matches the board's snapshot
+ */
+export class TapeReplay {
+  constructor(engine, records = [], { onStep = null } = {}) {
+    this.engine = engine;
+    this.node = new ArchipelagoNode(engine, { ...BOARD_NODE_OPTIONS, transport: { send() {} } });
+    engine.attachArchipelago(this.node);
+    // Only the current world: a GENESIS session (flags 0) starts a new one, and
+    // anything before the last of them belongs to an earlier world (tasks.md 3.4).
+    const recs = records ?? [];
+    let start = 0;
+    for (let k = 0; k < recs.length; k++) {
+      if (recs[k] && recs[k].type === TapeRecordType.SESSION && (recs[k].flags ?? 0) === 0) start = k;
+    }
+    this.inputs = recs.slice(start).filter(isReplayInput);
+    this.onStep = onStep;
+    this._i = 0;
+  }
+
+  get tick() {
+    return this.engine.state.getTick();
+  }
+
+  /** Apply the inputs recorded at the current tick (live, none are recorded while a catch-up is pending). */
+  applyDue() {
+    if (this.node.pendingCatchUpTicks > 0) return;
+    const inputs = this.inputs;
+    const t = this.tick;
+    while (this._i < inputs.length && inputs[this._i].tick < t) this._i++; // predates this run
+    while (this._i < inputs.length && inputs[this._i].tick === t) {
+      applyReplayInput(this.engine, inputs[this._i++], this.node);
+    }
+  }
+
+  /** Apply the inputs due at the current tick, then advance one step or one catch-up chunk. */
+  advanceOne() {
+    if (this.node.pendingCatchUpTicks > 0) {
+      this.node.stepCatchUpChunk(CATCH_UP_CHUNK_TICKS);
+    } else {
+      this.applyDue();
+      this.engine.step();
+    }
+    if (this.onStep) this.onStep(this.tick);
+    return this.tick;
+  }
+
+  /**
+   * Run until the engine reaches `target`, then apply that tick's inputs too: a
+   * board snapshot at a wake tick already holds its Long Night, and any other input
+   * stamped `target` only exists if the board went on to step past it.
+   */
+  advanceTo(target) {
+    const end = target >>> 0;
+    while (this.tick < end) this.advanceOne();
+    this.applyDue();
+    return this.tick;
+  }
 }

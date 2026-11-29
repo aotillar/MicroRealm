@@ -205,6 +205,19 @@ typedef struct __attribute__((packed)) {
 
 Saved with every hourly checkpoint, under the same lock as the `WorldState` copy, so the schedule matches the snapshot's tick. Older 332-byte tables fail the CRC check under this layout and are ignored on boot (peers re-pair via `BEACON`).
 
+### 5.2a `FlashCheckpointSector.reserved[340..387]` — `PersistedChronicleCursor` (48 B)
+Where the event log stood at the checkpoint, so events re-created during boot replay (and every event after it) get the same ring slots and causal links (`aux_ref`) as an uninterrupted run (`tasks.md` 3.7). Without it, each boot restarted the rolling ring at slot 0 and the causal-link table at 0, so every `aux_ref` after a wake pointed at the wrong event.
+```c
+typedef struct __attribute__((packed)) {
+    uint32_t magic;                    // 0..3   0x54434343 ("TCCC")
+    uint32_t rolling_head;             // 4..7   HistEventPool next rolling slot
+    uint32_t total_written;            // 8..11  events pushed since genesis
+    uint16_t last_faction_event[16];   // 12..43 SimEngine last_faction_event_ (aux_ref source)
+    uint32_t crc32;                    // 44..47 CRC32 over bytes 0..43
+} PersistedChronicleCursor;            // 48 bytes; 340 + 48 = 388 <= 432
+```
+Saved with the peer table under the same lock. On boot, a valid cursor sets `rolling_head`, `total_written`, `acked_total = total_written` (nothing to resend: those events are already on the tape), `rolling_count = 0` (the ring's contents aren't saved) and `last_faction_event_`, before the tape replay. A checkpoint from older firmware has no cursor (zeros, bad magic) and boots as before. Board-only: the PC always replays from genesis, so the JS engine needs no mirror.
+
 ### 5.3 `ChronicleTape` Append-Only Circular Sector & Record Format
 - **`TapeSectorHeader` (16 Bytes):** `magic=0x54435450 ("TCTP")`, `sector_seq: u32`, `start_tick: u32`, `header_crc32: u32` (CRC32 over bytes `0..11`).
 - **`TapeRecord` (8 B header + payload, padded to 4-byte alignment):**
@@ -236,6 +249,6 @@ A replay (firmware boot recovery, or the PC rebuilding a day from seed + tape) m
 - Mute radio TX: those packets were already sent live.
 - Re-apply `LONG_NIGHT` events as above. Skip every other `EVENT` record (`step()` re-creates it), and never re-append events to the tape.
 
-*Status 2026-11-28:* the firmware follows this. The PC timelapse (`src/ui/timelapse.js`) and `scripts/soak/tape_report.mjs` replay `NOISE`, `ENV` and `LONG_NIGHT`. That's exact for solo boards: a hardware tape with 7 wakes rebuilds the board's WorldState with a matching CRC. Packet replay (networked parity) is `tasks.md` Phase 3.
+*Status 2026-11-28:* the firmware follows this. Every PC replay (`TapeReplay` in `src/ui/tape_file.js`: `tape_report.mjs`, the timelapse, the dashboard's tape loader, `world.mjs`) follows it, `PACKET` and Genesis catch-up included. Exact on hardware: a solo C5 tape with 7 wakes, the C5's tape with packets from a WROOM island, and the WROOM's with a 2,040-tick catch-up all rebuild the board's WorldState with a matching CRC (`tasks.md` 3.2).
 
 **Tape files.** A dock download (`scripts/soak/tape_dump.py`) is JSON: `world_state_hex` (the 3,648 B snapshot) and `tape_chunks_hex` (`TAPE_CHUNK` payloads exactly as streamed over USB), plus `pc_epoch_sec` (dock time, belonging to the snapshot's tick). `npm run world` writes the same format for desktop worlds (`worlds/*.json`), with live noise on by default like a board. `src/ui/tape_file.js` reads and writes it; the dashboard opens any tape file with `?world=<path>` and rebuilds it with `LocalSimDriver.loadTapeWorld()` in this replay order.

@@ -231,12 +231,7 @@ if (!flag('no-save')) {
   const back = TF.readTapeFile(JSON.parse(readFileSync(file, 'utf8')));
   const check = new sim.SimEngine(config);
   check.init(back.seed, back.boardId);
-  const inputs = back.records.filter(TF.isReplayInput);
-  let i = 0;
-  while (check.state.getTick() < back.tick) {
-    while (i < inputs.length && inputs[i].tick === check.state.getTick()) TF.applyReplayInput(check, inputs[i++]);
-    check.step();
-  }
+  new TF.TapeReplay(check, back.records).advanceTo(back.tick);
   const exact = check.state.computeCrc32() === st.computeCrc32();
   const kb = (JSON.stringify(doc).length / 1024).toFixed(0);
   console.log(`\nTape saved: worlds/${name}.json (${back.records.length} records, ${kb} KB) · replay check: ${exact ? 'exact' : 'MISMATCH'}`);

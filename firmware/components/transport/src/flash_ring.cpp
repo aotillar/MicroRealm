@@ -29,7 +29,8 @@ bool FlashRing::init() {
 
 bool FlashRing::load_latest(sim_core::WorldState& out_state,
                             uint32_t* out_seq,
-                            PersistedPeerTable* out_peers) {
+                            PersistedPeerTable* out_peers,
+                            PersistedChronicleCursor* out_cursor) {
   if (part_ == nullptr) return false;
 
   bool found = false;
@@ -82,6 +83,18 @@ bool FlashRing::load_latest(sim_core::WorldState& out_state,
       } else {
         best_peers_valid_ = false;
       }
+
+      PersistedChronicleCursor candidate_cursor{};
+      std::memcpy(&candidate_cursor, sector_buf_.reserved + CHRONICLE_CURSOR_OFFSET,
+                  sizeof(PersistedChronicleCursor));
+      const uint32_t c_crc = sim_core::crc32(reinterpret_cast<const uint8_t*>(&candidate_cursor),
+                                             sizeof(PersistedChronicleCursor) - sizeof(uint32_t));
+      if (candidate_cursor.magic == CHRONICLE_CURSOR_MAGIC && c_crc == candidate_cursor.crc32 &&
+          candidate_cursor.rolling_head < sim_core::ROLLING_RING_CAPACITY) {
+        best_cursor_buf_ = candidate_cursor;
+      } else {
+        std::memset(&best_cursor_buf_, 0, sizeof(best_cursor_buf_));
+      }
     }
   }
 
@@ -91,6 +104,7 @@ bool FlashRing::load_latest(sim_core::WorldState& out_state,
     latest_seq_ = 0u;
     if (out_seq) *out_seq = 0u;
     if (out_peers) std::memset(out_peers, 0, sizeof(PersistedPeerTable));
+    if (out_cursor) std::memset(out_cursor, 0, sizeof(PersistedChronicleCursor));
     return false;
   }
 
@@ -102,6 +116,7 @@ bool FlashRing::load_latest(sim_core::WorldState& out_state,
       std::memset(out_peers, 0, sizeof(PersistedPeerTable));
     }
   }
+  if (out_cursor) *out_cursor = best_cursor_buf_;
   latest_seq_ = best_seq;
   next_seq_ = best_seq + 1u;
   next_sector_ = (best_idx + 1u) % FLASH_RING_SECTORS;
@@ -116,7 +131,8 @@ bool FlashRing::load_latest(sim_core::WorldState& out_state,
 }
 
 bool FlashRing::save_checkpoint(const sim_core::WorldState& state,
-                                const PersistedPeerTable* peers) {
+                                const PersistedPeerTable* peers,
+                                const PersistedChronicleCursor* cursor) {
   if (part_ == nullptr) return false;
 
   std::memset(&sector_buf_, 0, sizeof(sector_buf_));
@@ -135,6 +151,13 @@ bool FlashRing::save_checkpoint(const sim_core::WorldState& state,
     p_copy.crc32 = sim_core::crc32(reinterpret_cast<const uint8_t*>(&p_copy),
                                    sizeof(PersistedPeerTable) - sizeof(uint32_t));
     std::memcpy(sector_buf_.reserved, &p_copy, sizeof(PersistedPeerTable));
+  }
+  if (cursor != nullptr) {
+    PersistedChronicleCursor c_copy = *cursor;
+    c_copy.magic = CHRONICLE_CURSOR_MAGIC;
+    c_copy.crc32 = sim_core::crc32(reinterpret_cast<const uint8_t*>(&c_copy),
+                                   sizeof(PersistedChronicleCursor) - sizeof(uint32_t));
+    std::memcpy(sector_buf_.reserved + CHRONICLE_CURSOR_OFFSET, &c_copy, sizeof(c_copy));
   }
   sector_buf_.payload_crc32 = sim_core::crc32(
       reinterpret_cast<const uint8_t*>(&sector_buf_.state), sizeof(sim_core::WorldState));

@@ -64,6 +64,7 @@ sim_core::WorldState g_checkpoint_copy{};
 sim_core::WorldState g_tx_snapshot_copy{};
 sim_core::HistEvent g_event_batch[64]{};
 transport::PersistedPeerTable g_peer_table{};
+transport::PersistedChronicleCursor g_chronicle_cursor{};
 
 uint32_t g_tape_cursor_sec = 0u;
 uint32_t g_tape_cursor_off = transport::TAPE_SECTOR_HEADER_BYTES;
@@ -357,16 +358,18 @@ void sim_task(void* arg) {
       if (xSemaphoreTake(g_state_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
         const uint32_t cur_tick = g_engine.state.header.tick;
 
+        // Every input is recorded before it's applied, and one that can't be
+        // recorded isn't applied at all, so replay stays exact (tasks.md 3.5,
+        // sim-invariants rule 7): a packet is dropped, as if lost at sea.
         transport::EspNowPacketItem rx_item{};
         while (g_espnow.pop_rx(rx_item)) {
-          if (g_archipelago != nullptr) {
-            if (!g_archipelago->is_catching_up &&
-                xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
-              g_chronicle_tape.append_packet(cur_tick, rx_item.data, rx_item.len);
-              xSemaphoreGive(g_tape_mutex);
-            }
-            g_archipelago->receive_packet(rx_item.data, rx_item.len);
+          if (g_archipelago == nullptr) continue;
+          bool logged = false;
+          if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
+            logged = g_chronicle_tape.append_packet(cur_tick, rx_item.data, rx_item.len);
+            xSemaphoreGive(g_tape_mutex);
           }
+          if (logged) g_archipelago->receive_packet(rx_item.data, rx_item.len);
         }
 
 #if CONFIG_TINYCIV_LIVE_RF_ENTROPY
@@ -374,11 +377,12 @@ void sim_task(void* arg) {
             (cur_tick % static_cast<uint32_t>(CONFIG_TINYCIV_RF_ENTROPY_INTERVAL_TICKS)) == 0u) {
           uint32_t rf_word = 0u;
           esp_fill_random(&rf_word, sizeof(rf_word));
+          bool logged = false;
           if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
-            g_chronicle_tape.append_noise(cur_tick, rf_word);
+            logged = g_chronicle_tape.append_noise(cur_tick, rf_word);
             xSemaphoreGive(g_tape_mutex);
           }
-          g_engine.mix_entropy(rf_word);
+          if (logged) g_engine.mix_entropy(rf_word);  // unrecorded: skip this stir
         }
 #endif
 
@@ -402,6 +406,10 @@ void sim_task(void* arg) {
       g_req_checkpoint = false;
       if (xSemaphoreTake(g_state_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
         std::memcpy(&g_checkpoint_copy, &g_engine.state, sizeof(sim_core::WorldState));
+        g_chronicle_cursor.rolling_head = g_engine.events.rolling_head;
+        g_chronicle_cursor.total_written = g_engine.events.total_written;
+        std::memcpy(g_chronicle_cursor.last_faction_event, g_engine.last_faction_event_,
+                    sizeof(g_chronicle_cursor.last_faction_event));
         std::memset(&g_peer_table, 0, sizeof(g_peer_table));
         if (g_archipelago != nullptr) {
           g_peer_table.count = g_archipelago->export_peers(
@@ -409,7 +417,7 @@ void sim_task(void* arg) {
           g_peer_table.schedule = g_archipelago->export_schedule();
         }
         xSemaphoreGive(g_state_mutex);
-        g_flash_ring.save_checkpoint(g_checkpoint_copy, &g_peer_table);
+        g_flash_ring.save_checkpoint(g_checkpoint_copy, &g_peer_table, &g_chronicle_cursor);
         g_req_telemetry = true;
       }
     }
@@ -559,8 +567,17 @@ extern "C" void app_main(void) {
   g_engine.attach_archipelago(g_archipelago);
 
   uint32_t recovered_seq = 0u;
-  if (g_flash_ring.load_latest(g_checkpoint_copy, &recovered_seq, &g_peer_table)) {
+  if (g_flash_ring.load_latest(g_checkpoint_copy, &recovered_seq, &g_peer_table, &g_chronicle_cursor)) {
     g_engine.load_state(g_checkpoint_copy);
+    if (g_chronicle_cursor.magic == transport::CHRONICLE_CURSOR_MAGIC) {
+      // Same ring slots and causal links as an uninterrupted run (tasks.md 3.7).
+      g_engine.events.rolling_head = g_chronicle_cursor.rolling_head;
+      g_engine.events.rolling_count = 0u;
+      g_engine.events.total_written = g_chronicle_cursor.total_written;
+      g_engine.events.acked_total = g_chronicle_cursor.total_written;
+      std::memcpy(g_engine.last_faction_event_, g_chronicle_cursor.last_faction_event,
+                  sizeof(g_engine.last_faction_event_));
+    }
     if (g_peer_table.magic == transport::PEER_TABLE_MAGIC) {
       if (g_peer_table.count > 0u) {
         archipelago_node.import_peers(g_peer_table.entries, g_peer_table.count);
@@ -604,6 +621,11 @@ extern "C" void app_main(void) {
     if (seed == 0u) seed = 0x54431337u;
     g_engine.init(seed, board_id);
     g_flash_recovered = false;
+    // A new world gets a new tape: records left by a previous world would
+    // replay into this one (tasks.md 3.4). Cheap on a fresh board (only
+    // written sectors are erased); after a lost checkpoint the old world can't
+    // be resumed anyway.
+    g_chronicle_tape.clear_all();
     g_chronicle_tape.append_session(0u, g_reset_reason, 0x00u, 0u);
   }
 

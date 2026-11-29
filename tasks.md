@@ -120,28 +120,36 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 ## Phase 3. Networked Replay Parity
 **Goal:** Make "seed + tape replays the day exactly" true for boards with neighbors, not only solo boards. Islands meeting is the normal case now (Phase 2, two roles): any day the pocket board spends near another island, a spare or a friend's, won't replay on the PC until this phase is done. Today the PC timelapse replays `NOISE` and `TEMP` records but skips `PACKET` records.
 
-- [ ] **3.1 BUILD: Mirror the C++ deferred, chunked Genesis catch-up in `src/sim/archipelago.js`**
+- [x] **3.1 BUILD: Mirror the C++ deferred, chunked Genesis catch-up in `src/sim/archipelago.js`**
   - C++ queues catch-up and runs it in 50-tick chunks *after* the current `on_tick()` finishes (beacons and missions go out first). JS runs it immediately inside `_handleBeacon()`. The two orders produce different histories.
-- [ ] **3.2 BUILD: Replay `PACKET` records in the PC timelapse** (`src/ui/timelapse.js`)
+  - Done 2026-11-28: `ArchipelagoNode` takes `deferredCatchUp` (the firmware's mode) with `pendingCatchUpTicks` and `stepCatchUpChunk(n)`, the same as C++. The virtual archipelago soak keeps inline catch-up (default off), 10/10.
+- [x] **3.2 BUILD: Replay `PACKET` records in the PC timelapse** (`src/ui/timelapse.js`)
   - Attach an `ArchipelagoNode` with a muted transport. Queue each packet with `receivePacket()` only, because it's drained inside `onTick()` at the end of the next step, matching `apply_replay_input()` in `firmware/main/main.cpp`. Run pending catch-up chunks before each regular step.
-- [ ] **3.3 VERIFY: Extend the C++ parity runner to the sea lanes**
+  - Done 2026-11-28: one replay for every tool, `TapeReplay` (`src/ui/tape_file.js`): the board's node options (`BOARD_NODE_OPTIONS`), TX muted, inputs at their tick before that tick's step, PACKET into the inbox only, a pending catch-up in 50-tick chunks instead of a step, and only records after the last `GENESIS`. Used by `tape_report.mjs`, the timelapse, the dashboard's tape loader and `world.mjs`. Hardware: the C5 tape with 6 packets from the WROOM (465 events) and the WROOM's with a 2,040-tick catch-up (672 events) replay with every event, every `aux_ref` and the WorldState CRC exact; solo tapes still MATCH. Tests: `tests/networked_replay.test.js`.
+- [x] **3.3 VERIFY: Extend the C++ parity runner to the sea lanes**
   - Drive `ArchipelagoNode` in both `tests/cpp_parity_runner.cpp` and JS with the same scripted packet tape (beacons, a catch-up, trade fleets, expeditions, a storm and a reunion) and assert matching `WorldState` CRC32s.
-- [ ] **3.4 BUILD: Guard tape replay against records from a previous world**
+  - Done 2026-11-28: `tests/sea_lane_scenario.js` and `run_sea_lane_scenario()` in `cpp_parity_runner.cpp` run the same two-board day the way `sim_task` does (elder alone 10 h, then paired: beacons, a 1,200-tick catch-up, 25 missions each way, trade fleets, expeditions, culture plagues, reverse engineering; then 200 ticks apart, a storm on each side; then a reunion). Both islands' tick, CRC32 and sea-lane stats match between C++ and JS, and each replays exactly from its own seed + tape.
+- [x] **3.4 BUILD: Guard tape replay against records from a previous world**
   - A fresh genesis (no valid snapshot) appends a session marker but doesn't clear old tape records, so a later recovery could replay old-world inputs whose ticks overlap the new world. Tag sessions with the world seed and skip foreign records, or clear the tape after the PC acknowledges it.
-- [ ] **3.5 BUILD: Never apply an input that wasn't recorded** (`firmware/main/main.cpp`)
+  - Done 2026-11-28: a genesis (no valid checkpoint) clears the tape first (`clear_all()`, one call in `app_main`): a new world gets a new tape. `TapeReplay` also skips everything before the last `GENESIS` session, for tapes from older firmware (the WROOM's test boots left 8 geneses on one tape). On hardware with the next flash.
+- [x] **3.5 BUILD: Never apply an input that wasn't recorded** (`firmware/main/main.cpp`)
   - `sim_task` takes the tape lock with a 20 ms timeout. If that times out (e.g. while the IO task streams `TAPE_CHUNK`s), the packet, noise word or temperature is still applied but not recorded, which breaks replay. On a failed append: drop the packet, skip that noise stir, or keep the previous temperature (`.agents/rules/sim-invariants.md` rule 7).
+  - Done 2026-11-28: a packet or noise word is applied only if its tape append succeeded (a dropped packet reads as lost at sea); radio weather already worked this way (2.2). On hardware with the next flash.
 
 - [x] **3.6 BUILD: Replay Long Night wakes during boot recovery and in the PC timelapse**
   - The boot `LONG_NIGHT` bumps `long_night_count` (header reserved[17]) and emits an event, but `apply_replay_input()` skips `SESSION` records. A second reboot before the next checkpoint therefore loses the earlier wake. On hardware, two boots at tick 120 both logged "Long Night #1", and the board reports 2 Long Nights after 3 wakes.
   - Done 2026-11-28: `apply_long_night(count, reason)` in both engines sets the counter to `max(current, count)` and emits the event. Boot uses it live; `apply_replay_input()`, the timelapse and `tape_report.mjs` re-apply every `LONG_NIGHT` event on the tape. The existing hardware tape now replays with a matching WorldState CRC. Test: `tests/pocket_storytelling.test.js` #5. Hardware, same day: flashed without erase (world kept, tick 1,272), then reset again before the next checkpoint; the wakes read #4 then #5 (the old firmware repeated the number) and the replay still matches the board's CRC.
-- [ ] **3.7 BUILD: Keep causal links across a reboot**
+- [x] **3.7 BUILD: Keep causal links across a reboot**
   - `last_faction_event_` isn't checkpointed, so the first events after each boot carry `auxRef = 0` on hardware where the uninterrupted replay links them to earlier events. Gazette "because" chains break at every wake. Rebuild the table from the tape on recovery, or store it with the checkpoint (`schemas.md` first).
+  - Found 2026-11-28: worse than the first event after a boot. The rolling ring restarted at slot 0 at every boot, so every later `aux_ref` pointed at the wrong event (C5 tape: 64 of 465 links equal; the WROOM, never rebooted: 672 of 672). Done: `PersistedChronicleCursor` (48 B after the peer table in the checkpoint sector, `schemas.md` 5.2a) saves `rolling_head`, `total_written` and `last_faction_event_`; boot restores them before the tape replay. Older checkpoints have none and boot as before. C++ test: resuming a run from snapshot + cursor gives the same ring slots and events, byte for byte, as never stopping (`chronicleCursorOk`). On hardware with the next flash (a reboot of the WROOM, then `tape_report.mjs` should count every link equal).
 - [x] **3.8 BUILD: Put unpaired boards on one fixed ESP-NOW channel** (do before a second board arrives)
   - While a board has no neighbors, `pump_tx()` (`espnow_transport.cpp`) hops channel 1→13 every 5 s, and the beacon goes out every 24 ticks (12 min) on whatever channel it's on. Two lone boards hop in lockstep with a fixed offset set by when each one booted. Unless they booted within a few seconds of each other (mod the 65 s cycle), they're never on the same channel, so they may never meet. The virtual archipelago soak doesn't model channels, so it can't catch this.
   - With no router involved there's no reason to hop: use one fixed channel (Kconfig `TINYCIV_ESPNOW_CHANNEL`, default 1) on every board and the base station. Verify with two real boards booted a minute apart.
   - Done 2026-11-28: the sweep is gone; `EspNowTransport::init(channel)` takes `CONFIG_TINYCIV_ESPNOW_CHANNEL` (1..13, default 1) and stays there. C5 build clean. The two-board check happens with the second board (3.3, 2.9).
+- [ ] **3.9 VERIFY: The Phase 3 firmware on real boards**
+  - Flash the WROOM island without erasing (its world and tape stay), let it reach an hourly checkpoint, reset it, dock. Pass if `tape_report.mjs` shows every event, every causal link (`aux_ref`) and the WorldState CRC equal across the wake, with the C5 nearby (packets on the tape). The C5 gets the same firmware with its fresh world at the Phase 1 merge.
 
-**Phase 3 Gate:** A two-board scripted day replays bit-exact on the PC, and the C++ and JS sea-lane CRCs match.
+**Phase 3 Gate:** A two-board scripted day replays bit-exact on the PC, and the C++ and JS sea-lane CRCs match. Met in software 2026-11-28 (3.3), and on real boards for the C5 + WROOM meeting (3.2); 3.4, 3.5 and 3.7 still need a flash and a reboot on hardware (3.9).
 
 ---
 

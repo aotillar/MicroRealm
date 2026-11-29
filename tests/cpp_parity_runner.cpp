@@ -35,6 +35,41 @@ bool verify_snapshot_resume_parity(uint32_t seed) {
          std::memcmp(&a.state, &b2.state, sizeof(WorldState)) == 0;
 }
 
+// A board resuming from a checkpoint restores the chronicle cursor (rolling_head,
+// total_written, last_faction_event_; schemas.md 5.2a, tasks.md 3.7). Then every
+// later event lands in the same ring slot with the same aux_ref as a run that
+// never stopped.
+bool verify_chronicle_cursor_resume(uint32_t seed) {
+  static SimEngine a;
+  a.init(seed, 0x54430001u);
+  a.run_ticks(600u);
+  const uint32_t mark = a.events.total_written;
+  a.run_ticks(400u);
+
+  static SimEngine b;
+  b.init(seed, 0x54430001u);
+  b.run_ticks(600u);
+  static SimEngine c;
+  c.load_state(b.state);
+  c.events.rolling_head = b.events.rolling_head;
+  c.events.rolling_count = 0u;
+  c.events.total_written = b.events.total_written;
+  c.events.acked_total = b.events.total_written;
+  std::memcpy(c.last_faction_event_, b.last_faction_event_, sizeof(c.last_faction_event_));
+  c.run_ticks(400u);
+
+  if (c.events.total_written != a.events.total_written || a.events.total_written - mark < 50u) return false;
+  const uint32_t n = a.events.total_written - mark;
+  if (n > ROLLING_RING_CAPACITY) return false;
+  for (uint32_t k = 0; k < n; k++) {
+    const uint32_t slot = (a.events.rolling_head + ROLLING_RING_CAPACITY - 1u - k) % ROLLING_RING_CAPACITY;
+    if (std::memcmp(&a.events.rolling_ptr()[slot], &c.events.rolling_ptr()[slot], sizeof(HistEvent)) != 0) {
+      return false;
+    }
+  }
+  return std::memcmp(&a.state, &c.state, sizeof(WorldState)) == 0;
+}
+
 bool verify_archipelago_smoke() {
   SimEngine eng_a;
   eng_a.init(1001u, 0x5443000Au);
@@ -67,6 +102,91 @@ bool verify_archipelago_smoke() {
          eng_b.state.header.tick == 120u;
 }
 
+// A scripted two-island day, run the way firmware/main/main.cpp's sim_task runs a
+// board (tasks.md 3.3). tests/sea_lane_scenario.js runs the identical scenario in JS;
+// cpp_parity.test.js compares the two islands' final CRCs and stats.
+struct Board {
+  static constexpr uint32_t RADIO_CAP = 64;
+  SimEngine engine;
+  ArchipelagoNode node;
+  Board* peer = nullptr;
+  uint32_t noise = 0;
+  uint8_t radio[RADIO_CAP][ARCHIPELAGO_PACKET_MAX_SIZE]{};
+  size_t radio_len[RADIO_CAP]{};
+  uint32_t radio_count = 0;
+  uint32_t packets_recorded = 0;
+
+  static bool tx(const uint8_t* data, size_t len, void* ctx) {
+    auto* self = static_cast<Board*>(ctx);
+    Board* to = self->peer;
+    if (to == nullptr) return true;  // nobody in range: the radio still sends
+    if (to->radio_count >= RADIO_CAP || len > ARCHIPELAGO_PACKET_MAX_SIZE) return true;
+    std::memcpy(to->radio[to->radio_count], data, len);
+    to->radio_len[to->radio_count] = len;
+    to->radio_count++;
+    return true;
+  }
+
+  Board(uint32_t seed, uint32_t board_id)
+      : node(engine, &Board::tx, this, 24u, 36u, true, 20000u) {
+    engine.init(seed, board_id);
+    node.deferred_catch_up = true;
+    engine.attach_archipelago(&node);
+    noise = seed;
+  }
+
+  void iteration() {
+    if (node.pending_catch_up_ticks() > 0u) {
+      node.step_catch_up_chunk(50u);
+      return;
+    }
+    const uint32_t cur = engine.state.header.tick;
+    for (uint32_t i = 0; i < radio_count; i++) {
+      packets_recorded++;
+      node.receive_packet(radio[i], radio_len[i]);
+    }
+    radio_count = 0;
+    if (cur % 12u == 0u) {
+      noise = noise * 1664525u + 1013904223u;
+      engine.mix_entropy(noise);
+    }
+    engine.step();
+  }
+};
+
+Board g_elder(0xC0FFEE01u, 0xA3CD0E20u);
+Board g_young(0x0BADF00Du, 0xD8CDDD3Cu);
+
+void run_sea_lane_scenario() {
+  for (int i = 0; i < 1200; i++) g_elder.iteration();
+  g_elder.peer = &g_young;
+  g_young.peer = &g_elder;
+  auto both = [](int n) {
+    for (int i = 0; i < n; i++) {
+      g_elder.iteration();
+      g_young.iteration();
+    }
+  };
+  both(900);
+  g_elder.peer = nullptr;  // out of range long enough for a sea-lane storm
+  g_young.peer = nullptr;
+  both(200);
+  g_elder.peer = &g_young;  // reunion
+  g_young.peer = &g_elder;
+  both(300);
+}
+
+void print_board(const char* name, Board& b, bool comma) {
+  const uint32_t crc = b.engine.update_crc32();
+  std::printf(
+      "    \"%s\": {\"tick\": %u, \"crc32\": \"0x%08X\", \"packets\": %u, \"catchUps\": %u, "
+      "\"catchUpTicks\": %u, \"missionsSent\": %u, \"beaconsReceived\": %u, \"storms\": %u, "
+      "\"totalWritten\": %u}%s\n",
+      name, b.engine.state.header.tick, crc, b.packets_recorded, b.node.stats.catch_up_count,
+      b.node.stats.catch_up_ticks_applied, b.node.stats.missions_sent, b.node.stats.beacons_received,
+      b.node.stats.storms_triggered, b.engine.events.total_written, comma ? "," : "");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -81,6 +201,10 @@ int main(int argc, char** argv) {
   if (!verify_archipelago_smoke()) {
     std::fprintf(stderr, "Archipelago smoke failed\n");
     return 4;
+  }
+  if (!verify_chronicle_cursor_resume(1001u)) {
+    std::fprintf(stderr, "Chronicle cursor resume failed\n");
+    return 5;
   }
 
   SimEngine mix_eng;
@@ -105,7 +229,7 @@ int main(int argc, char** argv) {
     }
   }
 
-  std::printf("{\n  \"crcVectorsOk\": true,\n  \"snapshotParityOk\": true,\n  \"archipelagoSmokeOk\": true,\n  \"mixEntropyCrc32\": \"0x%08X\",\n  \"results\": [\n", mix_crc);
+  std::printf("{\n  \"crcVectorsOk\": true,\n  \"snapshotParityOk\": true,\n  \"archipelagoSmokeOk\": true,\n  \"chronicleCursorOk\": true,\n  \"mixEntropyCrc32\": \"0x%08X\",\n  \"results\": [\n", mix_crc);
   for (size_t i = 0; i < seed_count; i++) {
     const uint32_t seed = seeds[i];
     SimEngine eng;
@@ -127,6 +251,10 @@ int main(int argc, char** argv) {
         eng.state.header.world_age_hr,
         (i + 1 < seed_count) ? "," : "");
   }
-  std::printf("  ]\n}\n");
+  std::printf("  ],\n  \"seaLanes\": {\n");
+  run_sea_lane_scenario();
+  print_board("elder", g_elder, true);
+  print_board("young", g_young, false);
+  std::printf("  }\n}\n");
   return 0;
 }

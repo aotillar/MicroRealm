@@ -50,6 +50,14 @@ export class ArchipelagoNode {
     this.isCatchingUp = false;
     this.portsOpen = options.portsOpen !== false;
 
+    // Deferred catch-up (the firmware's mode, `deferred_catch_up = true` in main.cpp):
+    // a beacon only queues the Genesis catch-up; the caller runs it afterwards in
+    // chunks with stepCatchUpChunk(), so the rest of this on_tick (and its inbox)
+    // finishes first. Off by default: the virtual archipelago soak runs it inline.
+    this.deferredCatchUp = options.deferredCatchUp === true;
+    this._pendingCatchUpTicks = 0;
+    this._pendingCatchUpSlot = 0;
+
     this._txSeq = 1;
     this._tickCounter = 0;
     this._missionPeerCursor = 0;
@@ -630,7 +638,11 @@ export class ArchipelagoNode {
       const catchUpTicks = rawTicks > this.maxCatchUpTicks ? this.maxCatchUpTicks : rawTicks;
       this._peerCatchUpDone[slot] = 1;
 
-      if (catchUpTicks > 0) {
+      if (catchUpTicks > 0 && this.deferredCatchUp) {
+        this._pendingCatchUpTicks = catchUpTicks;
+        this._pendingCatchUpSlot = slot;
+        this.isCatchingUp = true;
+      } else if (catchUpTicks > 0) {
         this.isCatchingUp = true;
         for (let t = 0; t < catchUpTicks; t++) {
           this.engine.step();
@@ -859,6 +871,36 @@ export class ArchipelagoNode {
         );
       }
     }
+  }
+
+  /** Ticks of deferred Genesis catch-up still to run (0 when none is pending). */
+  get pendingCatchUpTicks() {
+    return this._pendingCatchUpTicks;
+  }
+
+  /**
+   * Run up to maxTicks of a pending deferred catch-up, mirroring
+   * ArchipelagoNode::step_catch_up_chunk() (the firmware runs 50 per call).
+   * Returns the ticks run.
+   */
+  stepCatchUpChunk(maxTicks) {
+    if (this._pendingCatchUpTicks === 0) return 0;
+    const chunk = this._pendingCatchUpTicks > maxTicks ? maxTicks : this._pendingCatchUpTicks;
+    this.isCatchingUp = true;
+    for (let t = 0; t < chunk; t++) {
+      this.engine.step();
+    }
+    this._pendingCatchUpTicks -= chunk;
+    this.stats.catchUpTicksApplied += chunk;
+    if (this._pendingCatchUpTicks === 0) {
+      this.isCatchingUp = false;
+      this.stats.catchUpCount++;
+      if (this._pendingCatchUpSlot < MAX_PEERS) {
+        this._peerTicksSinceRx[this._pendingCatchUpSlot] = 0;
+      }
+      this.portsOpen = true;
+    }
+    return chunk;
   }
 
   onTick() {

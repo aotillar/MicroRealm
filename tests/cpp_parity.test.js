@@ -5,6 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadBalanceConfig, SimEngine } from '../src/sim/index.js';
+import { runSeaLaneScenario } from './sea_lane_scenario.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -104,6 +105,7 @@ test('2. C++17 sim_core bit-exact CRC32 parity against all 5 Golden Replay Seeds
     assert.equal(parsed.crcVectorsOk, true);
     assert.equal(parsed.snapshotParityOk, true);
     assert.equal(parsed.archipelagoSmokeOk, true);
+    assert.equal(parsed.chronicleCursorOk, true, 'resume with the chronicle cursor keeps ring slots and aux_refs (3.7)');
     assert.equal(parsed.results.length, golden.seeds.length);
 
     // Verify mixEntropy() parity between JS and C++17 (T5.1)
@@ -113,6 +115,28 @@ test('2. C++17 sim_core bit-exact CRC32 parity against all 5 Golden Replay Seeds
     jsMix.mixEntropy(0xDEADBEEF);
     const jsMixHex = `0x${jsMix.runTicks(200).toString(16).toUpperCase().padStart(8, '0')}`;
     assert.equal(parsed.mixEntropyCrc32, jsMixHex, 'mixEntropy JS/C++ CRC32 mismatch');
+
+    // Sea lanes (tasks.md 3.3): the same scripted two-island day in both engines.
+    const sea = runSeaLaneScenario(cfg);
+    for (const name of ['elder', 'young']) {
+      const b = sea[name];
+      const cpp = parsed.seaLanes[name];
+      const crcHex = `0x${(b.engine.state.computeCrc32() >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
+      const js = {
+        tick: b.engine.state.getTick(),
+        crc32: crcHex,
+        packets: b.tape.filter((r) => r.packetBytes).length,
+        catchUps: b.node.stats.catchUpCount,
+        catchUpTicks: b.node.stats.catchUpTicksApplied,
+        missionsSent: b.node.stats.missionsSent,
+        beaconsReceived: b.node.stats.beaconsReceived,
+        storms: b.node.stats.stormsTriggered,
+        totalWritten: b.engine.events.totalWritten,
+      };
+      assert.deepEqual(cpp, js, `sea-lane ${name}: C++ vs JS`);
+    }
+    assert.ok(parsed.seaLanes.young.catchUps >= 1 && parsed.seaLanes.elder.missionsSent > 0, 'scenario exercises catch-up and missions');
+    assert.ok(parsed.seaLanes.elder.storms >= 1 && parsed.seaLanes.young.storms >= 1, 'scenario exercises a storm and a reunion');
 
     for (let i = 0; i < golden.seeds.length; i++) {
       const exp = golden.seeds[i];

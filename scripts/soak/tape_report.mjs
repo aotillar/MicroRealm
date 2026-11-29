@@ -11,8 +11,9 @@
 // Usage:
 //   node scripts/soak/tape_report.mjs <dump.json> [--burnin <log.jsonl>]
 //
-// Inputs replayed: NOISE, TEMP and LONG_NIGHT events (engine.applyLongNight),
-// in tape order, the same as firmware boot recovery (schemas.md §5.4).
+// Inputs replayed: NOISE, ENV, PACKET (into the board's sea-lanes node, TX muted,
+// Genesis catch-up in 50-tick chunks) and LONG_NIGHT events (engine.applyLongNight),
+// in tape order, the same as firmware boot recovery (schemas.md §5.4, TapeReplay).
 
 import { readFileSync } from 'node:fs';
 import { NameLedger } from '../../src/chronicler/lineage.js';
@@ -24,6 +25,7 @@ const imp = (p) => import(pathToFileURL(path.join(root, p)).href);
 const sim = await imp('src/sim/index.js');
 const { parseTapeChunkPayload, TapeRecordType: T } = await imp('src/ui/cobs.js');
 const gz = await imp('src/chronicler/gazette.js');
+const { TapeReplay } = await imp('src/ui/tape_file.js');
 const names = await imp('src/chronicler/names.js');
 
 const args = process.argv.slice(2);
@@ -86,7 +88,7 @@ console.log(`== Duplicate EVENT records: ${dups.length}`);
 for (const [s, n] of dups.slice(0, 10)) console.log(`   x${n} ${s}`);
 const inputKey = (r) => `${r.type}:${r.tick}:${r.rfWord ?? ''}:${r.deltaC ?? ''}`;
 const inSeen = new Map();
-for (const r of records.filter((x) => x.type === T.NOISE || x.type === T.TEMP)) {
+for (const r of records.filter((x) => x.type === T.NOISE || x.type === T.ENV)) {
   inSeen.set(inputKey(r), (inSeen.get(inputKey(r)) ?? 0) + 1);
 }
 console.log(`== Duplicate input records: ${[...inSeen].filter(([, n]) => n > 1).length}`);
@@ -107,24 +109,11 @@ engine.events.pushEvent = (...a) => {
   return origPush(...a);
 };
 
-const LN = sim.EventType.LONG_NIGHT;
-const inputs = records.filter(
-  (r) => r.type === T.NOISE || r.type === T.TEMP || (r.type === T.EVENT && r.event.eventType === LN)
-);
 const ledger = new NameLedger();
 ledger.observe(engine.state);
-const step = () => {
-  engine.step();
-  ledger.observe(engine.state);
-};
-for (const r of inputs) {
-  while (engine.state.getTick() < r.tick) step();
-  if (engine.state.getTick() !== r.tick) continue;
-  if (r.type === T.NOISE) engine.mixEntropy(r.rfWord >>> 0);
-  else if (r.type === T.TEMP) engine.setExternalTempDelta(r.deltaC | 0);
-  else engine.applyLongNight(r.event.magA, r.event.magB);
-}
-while (engine.state.getTick() < boardTick) step();
+const replay = new TapeReplay(engine, records, { onStep: () => ledger.observe(engine.state) });
+replay.advanceTo(boardTick);
+const packets = records.filter((r) => r.type === T.PACKET).length;
 
 // auxRef (causal link) is compared separately: it resets on the board at every wake (tasks.md 3.7).
 const sigNoAux = (e) => [e.tick, e.eventType, e.salience, e.causeTag, e.actorA, e.actorB, e.regionId, e.eraId, e.magA, e.magB].join(':');
@@ -134,7 +123,8 @@ let match = 0;
 while (match < tapeSigs.length && match < replaySigs.length && tapeSigs[match] === replaySigs[match]) match++;
 const auxSame = evRecs.filter((e, i) => replayed[i] && e.auxRef === replayed[i].auxRef).length;
 const all = match === tapeSigs.length && match === replaySigs.length;
-console.log('== Replay (JS engine, seed + NOISE/TEMP/LONG_NIGHT)');
+console.log(`== Replay (JS engine, seed + NOISE/ENV/LONG_NIGHT + ${packets} PACKET)`);
+if (replay.node.stats.catchUpCount) console.log(`   Genesis catch-up: ${replay.node.stats.catchUpTicksApplied} ticks`);
 console.log(`   events: tape ${tapeSigs.length}, replay ${replaySigs.length}, identical ${match}${all ? ' (ALL)' : ''}`);
 console.log(`   causal links (auxRef) equal: ${auxSame}/${tapeSigs.length}`);
 if (!all) {

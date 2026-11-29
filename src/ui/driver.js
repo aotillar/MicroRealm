@@ -13,7 +13,7 @@ import { SimEngine } from '../sim/engine.js';
 import { ArchipelagoNode } from '../sim/archipelago.js';
 import { computeMapDiff } from '../map/voronoi.js';
 import { VirtualEspNow } from './virtual_espnow.js';
-import { isReplayInput, applyReplayInput } from './tape_file.js';
+import { TapeReplay } from './tape_file.js';
 import { NameLedger } from '../chronicler/lineage.js';
 import {
   AckFlags,
@@ -391,19 +391,17 @@ export class LocalSimDriver extends SimDriver {
     const live = this.liveNoise;
     this.liveNoise = false;
     this.reset(seed);
-    const inputs = (records ?? []).filter(isReplayInput);
+    // The board's sea-lanes node (TX muted) replaces any virtual-archipelago node,
+    // so recorded packets and Genesis catch-up replay as they were lived.
+    const replay = new TapeReplay(this.engine, records ?? []);
     const end = targetTick >>> 0;
-    let i = 0;
-    const applyDue = () => {
-      const t = this.engine.state.getTick();
-      while (i < inputs.length && inputs[i].tick < t) i++;
-      while (i < inputs.length && inputs[i].tick === t) applyReplayInput(this.engine, inputs[i++]);
-    };
     await new Promise((resolve) => {
       const pump = () => {
         for (let n = 0; n < chunkSize && this.engine.state.getTick() < end; n++) {
-          applyDue();
-          const tick = this._advanceOne();
+          replay.advanceOne();
+          this.nameLedger.observe(this.engine.state);
+          const tick = this.engine.state.getTick();
+          this._recordOwnerSnapshot(tick);
           if (tick % 24 === 0) this._recordTelemetrySample(true);
         }
         if (this.engine.state.getTick() < end) {
@@ -415,7 +413,7 @@ export class LocalSimDriver extends SimDriver {
       };
       pump();
     });
-    applyDue(); // inputs stamped with the final tick (e.g. a Long Night at dock time)
+    replay.applyDue(); // inputs stamped with the final tick (e.g. a Long Night at dock time)
     this._tapeRecords = (records ?? []).slice();
     // The tape's dock time belongs to its last tick, so clock stamps match the day it was lived.
     this.clockAnchor = epochSec > 0 ? { tick: this.engine.state.getTick(), epochMs: epochSec * 1000 } : null;
