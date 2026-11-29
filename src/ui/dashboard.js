@@ -31,7 +31,10 @@ import {
 import { loadBalanceConfig } from '../sim/config.js';
 import { LocalSimDriver, WebSerialDriver } from './driver.js';
 import { readTapeFile } from './tape_file.js';
-import { buildWorldHistory, renderPowerSvg, renderWarsSvg } from './history.js';
+import { buildWorldHistory, renderPowerSvg, renderWarsSvg, realmColor } from './history.js';
+import { buildLineage } from '../chronicler/lineage_tree.js';
+import { buildBiography } from '../chronicler/biography.js';
+import { buildClockMapper } from '../chronicler/chronicle.js';
 import { buildTimelapseFrames, createTimelapseStateProxy } from './timelapse.js';
 import { renderDashboardSparklines } from './sparklines.js';
 import {
@@ -211,6 +214,8 @@ export async function initDashboard() {
   let currentGazette = null;
   // Back issues and charts rebuilt from seed + tape (tasks.md 2.2, 2.3); null until built.
   let worldHistory = null;
+  let worldLineage = null; // realm families and dynasties (tasks.md 2.8)
+  let selectedRealmKey = null;
   // Your own names for other islands (islands.json next to index.html, optional; tasks.md 2.10).
   let islandLabels = null;
   fetch(new URL('../../islands.json', import.meta.url)).then((r) => (r.ok ? r.json() : null)).then((j) => { islandLabels = j; }).catch(() => {});
@@ -592,6 +597,12 @@ export async function initDashboard() {
 
   function clearHistory() {
     worldHistory = null;
+    worldLineage = null;
+    selectedRealmKey = null;
+    const rs = getEl('realm-bio-select');
+    if (rs) rs.innerHTML = '';
+    const rb = getEl('realm-bio-body');
+    if (rb) rb.innerHTML = '<span class="mono-meta">Build from the tape (Across the Days) to read every realm\'s story, its rulers and its family tree.</span>';
     uiState.backIssue = -1;
     const st = getEl('history-status');
     if (st) st.textContent = 'Rebuilt from seed + tape, the way the board lived it';
@@ -599,6 +610,76 @@ export async function initDashboard() {
     if (pw) pw.innerHTML = '<span class="mono-meta">Build from the tape to see each realm\'s provinces, hour by hour.</span>';
     const wr = getEl('history-wars');
     if (wr) wr.innerHTML = '<span class="mono-meta">Every war as a bar in both sides\' colors.</span>';
+  }
+
+  // Realms & Dynasties (tasks.md 2.8, 2.9): a picker over every realm the world has known.
+  function renderRealmPicker() {
+    const sel = getEl('realm-bio-select');
+    if (!sel || !worldLineage) return;
+    const opts = [];
+    const walk = (key, depth) => {
+      const r = worldLineage.realms.get(key);
+      if (!r) return;
+      opts.push(`<option value="${escapeHtml(key)}">${'\u00a0\u00a0'.repeat(depth)}${depth ? '└ ' : ''}${escapeHtml(r.name)}${r.diedTick !== null ? ' †' : ''}</option>`);
+      for (const c of r.children) walk(c, depth + 1);
+    };
+    for (const k of worldLineage.roots) walk(k, 0);
+    sel.innerHTML = opts.join('');
+    if (!selectedRealmKey || !worldLineage.realms.has(selectedRealmKey)) {
+      const living = [...worldLineage.realms.values()].filter((r) => r.diedTick === null);
+      selectedRealmKey = (living[0] ?? [...worldLineage.realms.values()][0])?.key ?? null;
+    }
+    if (selectedRealmKey) sel.value = selectedRealmKey;
+    renderRealmBio();
+  }
+
+  function renderRealmBio() {
+    const body = getEl('realm-bio-body');
+    if (!body || !worldHistory || !worldLineage || !selectedRealmKey) return;
+    const clock = buildClockMapper(
+      typeof activeDriver.getTapeRecords === 'function' ? activeDriver.getTapeRecords() ?? [] : [],
+      worldHistory.tick,
+      worldHistory.nowEpochMs
+    );
+    const fmt = (t) => clock.formatTickTime(t);
+    const b = buildBiography(selectedRealmKey, worldHistory, worldLineage, { fmtTick: fmt });
+    if (!b) return;
+    const realm = worldHistory.realms.find((r) => r.key === b.key);
+    const color = realmColor(realm);
+    const W = 260, Hh = 40, n = Math.max(1, b.series.length - 1), top = Math.max(1, b.stats.peakProvinces);
+    const pts = b.series.map((p, i) => `${((i * W) / n).toFixed(1)},${(Hh - 2 - (p.n / top) * (Hh - 6)).toFixed(1)}`).join(' ');
+    const spark = b.series.length > 1
+      ? `<svg class="realm-spark" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Provinces over time"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2"/></svg>`
+      : '';
+    const s = b.stats;
+    const rulers = b.rulers
+      .map((r) => `<li>${escapeHtml(r.name)} <span class="mono-meta">${escapeHtml(fmt(r.fromTick))}, ${r.reignHours} h${r.ageAtDeath !== null ? `, died at ${r.ageAtDeath}` : r.toTick === null && b.diedTick === null ? ', reigning' : ''}</span></li>`)
+      .join('');
+    const moments = b.moments
+      .map(
+        (m) => `<li><span class="mono-meta">[${escapeHtml(m.when)}]</span> <strong>${escapeHtml(m.text)}</strong>${
+          m.chain.length
+            ? `<details class="realm-chain"><summary>How it came to this (${m.chain.length})</summary><ol class="chain-list">${m.chain
+                .map((c) => `<li><span class="mono-meta">[${escapeHtml(c.when)}]</span> ${escapeHtml(c.text)}</li>`)
+                .join('')}</ol></details>`
+            : ''
+        }${m.why ? `<div class="why-card"><ul class="brief-list">${m.why.lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>` : ''}</li>`
+      )
+      .join('');
+    const family = [b.parent ? `born out of <strong>${escapeHtml(b.parent)}</strong>` : '', b.children?.length ? `parent of <strong>${b.children.map(escapeHtml).join('</strong>, <strong>')}</strong>` : '']
+      .filter(Boolean)
+      .join(' · ');
+    body.innerHTML = `
+      <h3 class="realm-bio-name" style="color:${color}">${escapeHtml(b.name)}${b.diedTick !== null ? ' <span class="mono-meta">(fallen)</span>' : ''}</h3>
+      ${family ? `<div class="mono-meta">${family}</div>` : ''}
+      ${spark}
+      <p class="gazette-lead">${escapeHtml(b.story.join(' '))}</p>
+      <div class="realm-stats mono-meta">peak ${s.peakProvinces} prov · now ${s.provincesNow} · ${s.wars} wars · took ${s.took} · lost ${s.lost} · ${s.risings} risings · ${s.relics} relics · ${s.landmarks} landmarks</div>
+      <h4 class="gazette-section-title">The Dynasty (${b.rulers.length} rulers)</h4>
+      <ol class="ranking-list">${rulers}</ol>
+      <h4 class="gazette-section-title">Its Biggest Moments</h4>
+      <ul class="brief-list">${moments || '<li class="mono-meta">Nothing yet the chroniclers would call big.</li>'}</ul>
+    `;
   }
 
   function renderHistoryCharts() {
@@ -643,6 +724,8 @@ export async function initDashboard() {
       }
       renderHistoryCharts();
       syncArchiveControls();
+      worldLineage = buildLineage({ ledger: h.ledger, events: h.events, stateView: h.state });
+      renderRealmPicker();
     } catch (err) {
       if (st) st.textContent = `Could not rebuild the history: ${err?.message || err}`;
       console.error('[TinyCiv] history build failed', err);
@@ -1279,6 +1362,10 @@ export async function initDashboard() {
   }
 
   getEl('btn-build-history')?.addEventListener('click', () => buildHistoryFromTape());
+  getEl('realm-bio-select')?.addEventListener('change', (ev) => {
+    selectedRealmKey = ev.target.value;
+    renderRealmBio();
+  });
 
   if (gazetteArchiveSelect) {
     gazetteArchiveSelect.addEventListener('change', () => {

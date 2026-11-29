@@ -31,7 +31,7 @@ Mandatory engineering invariants for all roles: `.agents/rules/sim-invariants.md
 2. **Contract First:** any change to struct layouts, enums, packet fields, tape records or replay order is made in @schemas.md first and approved before downstream agents change parsers or firmware.
 3. **Verify Before Merging:**
    - Simulation changes pass `npm test` AND `npm run soak` (100 seeds × 20,000 ticks) with zero invariant violations. Sea-lane changes also pass `npm run soak:archipelago`.
-   - Every rule change lands in **both** JS and C++. `tests/cpp_parity.test.js` must match all 5 golden seeds at tick 10,000. Regenerate `scripts/soak/golden_seeds.json` only as part of a deliberate, schema-approved batch.
+   - Every rule change lands in **both** JS and C++. `tests/cpp_parity.test.js` must match all 5 golden seeds at tick 10,000. (The one JS-only exception is the observe-only mechanics probe, `engine.probe`: it may watch but must never write state or draw from the PRNG.) Regenerate `scripts/soak/golden_seeds.json` only as part of a deliberate, schema-approved batch.
    - Firmware changes build cleanly for every supported chip (at least `esp32c5` and `esp32`, ESP-IDF v5.5) before any flash. Flash with `espciv flash` (repo root): it detects the chip and builds that target into `firmware/build_<target>/`; `--fresh` erases the world first.
 4. **Bookkeeping:** after any change to code or tasks, update `.ai_state.json` and run `python "F:\AI Projects\dashboard\pm.py" check ESPCiv` until it reports `FORMAT OK`.
 5. **Human Checkpoints:** pause for human review at the end of each phase in @tasks.md, and always before tuning balance curves or flashing hardware.

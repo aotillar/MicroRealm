@@ -53,7 +53,7 @@ All math is integer / fixed-point with saturating helpers.
 0. **Before each tick (firmware `sim_task`):** drain received packets into the sea-lane inbox, stir RF noise (every 12 ticks), sample radio weather (hourly). Each is recorded on the tape first (`schemas.md` §5.4). A pending Genesis catch-up runs in 50-tick chunks instead of a regular tick, so the 10 s watchdog is never held.
 1. **Every tick:**
    - province yields, growth, proportional upkeep, depletion
-   - border sieges: each held province has a 1-in-15 roll to attack an adjacent enemy province; terrain, tech gap, decadence, home turf, a +12 Grand Citadel defense bonus and guerrilla attrition apply
+   - border sieges: each held province has a 1-in-24 roll to attack an adjacent enemy province (one assault per realm per tick); each side adds 0–54 to its power; a won assault strips 2–10 garrison; terrain, tech gap, decadence, home turf, +45 at a landmark (+60 Grand Citadel), +30 at a capital and guerrilla attrition apply
    - plague spread
    - season clock; with a radio-weather delta ≥ +4 / ≤ −4 (4× busier / quieter airwaves than usual) the next season jumps to Drought / Ice
    - sea-lane `on_tick()`: drains the inbox at the end of the step, then sends beacons and missions
@@ -82,10 +82,10 @@ All math is integer / fixed-point with saturating helpers.
 | :--- | :--- |
 | Governing cap & overextension | cap = `8` + rationality bonus (0–5); excess provinces add decadence and drain legitimacy; non-core provinces build separatism |
 | Realm count | 6–8 founding realms. Rebellions only found a new realm while < 8 are alive, or resurrect a dead core nation while < 9; otherwise the province is razed (25-tick lockout) |
-| Rebellion trigger | unrest ≥ 145 or unrest + separatism ≥ 210; 1-in-10 per pulse; 120-tick uprising cooldown |
+| Rebellion trigger | unrest ≥ 145 or unrest + separatism ≥ 210 (a landmark province only at unrest ≥ 230); 1-in-20 per pulse; 240-tick uprising cooldown; realms under 3 provinces and capitals never rise |
 | Confederate Partition | on a ruler's death with ≥ 10 provinces and legitimacy ≤ 165 (or ≥ 18 provinces), while slots allow |
 | Hegemon coalition (3 lives) | ≥ 38% of provinces, or AE > 55 with ≥ 8 provinces; neighbors gang up; 3 coalitions or ≥ 30 provinces fractures the empire |
-| War & peace clocks | per-pair war age in `truce_flags` bits 0–5 (hours, 0–63); after `480` ticks (4 h), 1-in-18 chance of white peace per pulse; exhaustion ≥ 160 forces peace; truce `120` ticks; global peace > 160 ticks forces a war |
+| War & peace clocks | per-pair war age in `truce_flags` bits 0–5 (hours, 0–63); after `1440` ticks (12 h), 1-in-48 chance of white peace per pulse; exhaustion ≥ 160 forces peace (in practice exhaustion stays near 0: war adds 1 per 16 ticks while fortify/festival turns take 5–8, so wars end by weariness; `tasks.md` 2.5 finding); truce `120` ticks; global peace > 160 ticks forces a war |
 | Decadence | up to −66% economy and −25% combat |
 | Dark → Heroic / Golden ages | era-score thresholds scale with realm size |
 | Global seasons | Plenty → Drought → Ash/Plague → Ice → Zeal every 400 ticks, biased by radio weather |
@@ -95,7 +95,7 @@ All math is integer / fixed-point with saturating helpers.
 
 ## 8. Persistence, Transport & the Pocket World
 - **Snapshot ring (no NVS):** hourly erase-then-write around 64 sectors. Boot loads the highest valid sequence + CRC32.
-- **Chronicle tape:** an append-only circular log of `EVENT`, `NOISE`, `PACKET`, `SESSION` and `TEMP` records (`schemas.md` §5.3). Sectors are erased once on opening, then records are appended into erased flash. The PC downloads it (`REQ_TAPE` → `TAPE_CHUNK` frames) and clears it after acknowledging (`CLEAR_TAPE`).
+- **Chronicle tape:** an append-only circular log of `EVENT`, `NOISE`, `PACKET`, `SESSION` and `ENV` (radio weather) records (`schemas.md` §5.3). Sectors are erased once on opening, then records are appended into erased flash. The PC downloads it (`REQ_TAPE` → `TAPE_CHUNK` frames) and clears it after acknowledging (`CLEAR_TAPE`).
 - **Exact power-cut recovery:**
   1. Load the latest snapshot, peer table and sea-lane schedule.
   2. Stream the tape since the snapshot tick in live order with radio TX muted (`schemas.md` §5.4).
@@ -125,6 +125,8 @@ All math is integer / fixed-point with saturating helpers.
    - a Follow Realm spotlight that tracks lineage by `name_seed` across slot reuse
    - names old events as of their tick (`src/chronicler/lineage.js` name ledger), so a reused slot never renames history; epithets come from each reign's own rarest deeds (`tasks.md` 1.5–1.6)
 5. **Archive & timelapse:** editions, telemetry and events persist in browser `localStorage` (`src/ui/archive.js`). `src/ui/timelapse.js` rebuilds frames from seed + tape.
+6. **Reading the world (`tasks.md` Phase 2), all rebuilt from seed + tape on the PC:** back issues and the Across the Days charts (`src/ui/history.js`); the lead's chain of causes; News from Abroad (`src/chronicler/abroad.js`); why cards and odds with Questions to Watch (`why.js`, `odds.js`) from the **mechanics probe** (`probe.js`); realm families, dynasties and biographies (`lineage_tree.js`, `biography.js`; `npm run realms`).
+   - The probe is the one deliberate JS-only part of the engine: `engine.probe` (null unless the PC attaches one) is called at AI decisions, siege assaults, risings and peace, and only copies values; it never writes state or draws from the PRNG. A probed replay is bit-identical (`tests/reading_world.test.js`), so it needs no C++ twin.
 
 ## 10. Verification
 

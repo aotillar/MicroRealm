@@ -159,3 +159,90 @@ test('2.7 odds and questions follow the mechanics', () => {
   for (const u of o.unrest) if (engine.state.getFactionNumRegions(u.owner) < 3) assert.equal(u.ready, false);
   assert.ok(o.questions.length >= 1 && o.questions.every((q) => q.startsWith('W')));
 });
+
+// ---- 2.8 lineage trees, 2.9 realm biographies ----------------------------------
+import { FactionAliveFlags, FACTION_COUNT, REGION_COUNT } from '../src/sim/index.js';
+import { buildWorldHistory } from '../src/ui/history.js';
+import { buildLineage, formatLineageText, realmKeyOf } from '../src/chronicler/lineage_tree.js';
+import { buildBiography, chainOf, formatBiographyText } from '../src/chronicler/biography.js';
+import { buildCausalChain } from '../src/chronicler/sifter.js';
+
+const hist = await buildWorldHistory({ config, seed: 1357758670, boardId: 0x54430001, records: [], targetTick: 2 * 2880 });
+const lin = buildLineage({ ledger: hist.ledger, events: hist.events, stateView: hist.state });
+
+test('2.8 the family tree holds every realm: living ones standing, extinct ones fallen, risings under their parents', () => {
+  const st = hist.state;
+  for (let f = 0; f < FACTION_COUNT; f++) {
+    if ((st.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) === 0) continue;
+    const r = lin.realms.get(realmKeyOf(f, st.getFactionNameSeed(f)));
+    assert.ok(r, `living slot ${f} has a realm`);
+    assert.equal(r.diedTick, null);
+  }
+  for (const e of hist.events.filter((x) => x.eventType === EventType.DYNASTY_EXTINCT)) {
+    const fell = [...lin.realms.values()].find((r) => r.slot === e.actorA && r.diedTick === e.tick);
+    assert.ok(fell, `extinction at ${e.tick} recorded`);
+  }
+  const risings = hist.events.filter((x) => x.eventType === EventType.REBELLION_ERUPTED && x.actorA < FACTION_COUNT && x.actorB < FACTION_COUNT);
+  assert.ok(risings.length > 0);
+  const born = [...lin.realms.values()].filter((r) => r.bornHow === 'rebellion');
+  assert.ok(born.length > 0 && born.every((r) => r.parentKey && lin.realms.get(r.parentKey).children.includes(r.key)));
+  const text = formatLineageText(lin);
+  for (const r of lin.realms.values()) assert.ok(text.includes(r.name));
+});
+
+test('2.8 dynasties are in order, generations without gaps, ages at death from the events', () => {
+  let matched = 0;
+  for (const r of lin.realms.values()) {
+    for (let i = 1; i < r.rulers.length; i++) {
+      assert.ok(r.rulers[i].fromTick >= r.rulers[i - 1].fromTick);
+      assert.ok(r.rulers[i].gen === r.rulers[i - 1].gen + 1, `${r.name} gen ${r.rulers[i - 1].gen} -> ${r.rulers[i].gen}`);
+    }
+    matched += r.rulers.filter((x) => x.ageAtDeath !== null).length;
+  }
+  const deaths = hist.events.filter((x) => x.eventType === EventType.MONARCH_DEATH).length;
+  assert.ok(matched >= deaths * 0.9, `${matched} of ${deaths} deaths matched to a ruler`);
+});
+
+test('2.9 biographies agree with the events and the map', () => {
+  const st = hist.state;
+  for (const r of lin.realms.values()) {
+    const b = buildBiography(r.key, hist, lin);
+    assert.ok(b.story.length >= 2 && b.story[0].includes(r.name));
+    assert.equal(b.stats.peakProvinces, Math.max(0, ...b.series.map((p) => p.n)));
+    if (r.diedTick === null) {
+      let n = 0;
+      for (let reg = 0; reg < REGION_COUNT; reg++) if (st.getRegionOwnerId(reg) === r.slot) n++;
+      assert.equal(b.stats.provincesNow, n, `${r.name} provinces now`);
+    }
+    const inLife = (e) => e.tick >= r.bornTick && e.tick <= (r.diedTick ?? hist.tick);
+    const took = hist.events.filter((e) => inLife(e) && e.actorA === r.slot && (e.eventType === EventType.PROVINCE_CAPTURED || e.eventType === EventType.CAPITAL_SACKED)).length;
+    assert.equal(b.stats.took, took);
+    assert.ok(b.moments.length <= 6);
+    const kinds = {};
+    for (const m of b.moments) {
+      kinds[m.typeName] = (kinds[m.typeName] ?? 0) + 1;
+      for (const c of m.chain) assert.ok(c.when);
+    }
+    assert.ok(Object.values(kinds).every((n) => n <= 2));
+    assert.ok(formatBiographyText(b).startsWith(`=== ${r.name.toUpperCase()}`));
+  }
+});
+
+test('2.9 the chain of causes from all events matches the Gazette\'s chain from the event ring', () => {
+  // Recent events are still in the ring, so both ways of following aux_ref must agree.
+  const engine = new SimEngine(config);
+  engine.init(1357758670, 0x54430001);
+  engine.runTicks(2 * 2880);
+  const ring = extractEventsFromPool(engine.events, 0);
+  const recent = hist.events.filter((e) => e.tick > 2 * 2880 - 600 && e.actorA < FACTION_COUNT).slice(-20);
+  let compared = 0;
+  for (const e of recent) {
+    const ringEv = ring.find((x) => x.slot === e.slot && x.tick === e.tick && x.eventType === e.eventType);
+    if (!ringEv) continue;
+    const a = chainOf(e, hist.events, 4).map((x) => `${x.tick}:${x.eventType}`);
+    const b = buildCausalChain(engine.events, ringEv, 4).reverse().map((x) => `${x.tick}:${x.eventType}`);
+    assert.deepEqual(a, b);
+    compared++;
+  }
+  assert.ok(compared > 5);
+});

@@ -8,6 +8,7 @@
     "soak": "node scripts/soak/run_soak.js",
     "soak:archipelago": "node scripts/soak/run_archipelago_soak.js",
     "diagnostics": "node scripts/soak/run_diagnostics.js",
-    "tape": "node scripts/soak/tape_report.mjs"
+    "tape": "node scripts/soak/tape_report.mjs",
+    "realms": "node scripts/realms.mjs"
   }
 }
