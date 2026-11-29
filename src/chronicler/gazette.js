@@ -33,6 +33,7 @@ import {
   siftMicrostories,
 } from './sifter.js';
 import { namesAt } from './lineage.js';
+import { buildNewsFromAbroad, peerSlotsFromTape } from './abroad.js';
 import {
   buildClockMapper,
   buildRulerChronicle,
@@ -691,6 +692,19 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
   const allPoolEvents = extractEventsFromPool(eventPool, 0);
   const sinceTick = Math.max(0, tick - windowTicks);
   const windowEvents = allPoolEvents.filter((ev) => ev.tick >= sinceTick);
+  // News from abroad (tasks.md 2.10): other islands' fleets, ideas, storms, reunions.
+  const newsFromAbroad = buildNewsFromAbroad({
+    events: windowEvents,
+    records: tapeRecords,
+    sinceTick,
+    untilTick: tick,
+    slotToBoard: options.slotToBoard ?? peerSlotsFromTape(tapeRecords, stateView.getBoardId()),
+    labels: options.islandLabels ?? null,
+    stateView,
+    ledger: nameLedger,
+    worldSeed,
+    clockMapper,
+  });
   const sifted = siftMicrostories(windowEvents, stateView, eventPool);
   const stories = sifted.stories;
 
@@ -938,6 +952,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     leadStory,
     leadTimeLabel,
     leadChain: buildLeadChain(leadStoryObj, stateView, worldSeed, nameLedger, clockMapper),
+    newsFromAbroad,
     clockSummary: {
       sessionCount: clockMapper.sessionCount,
       hasWallClock: clockMapper.hasWallClock,
@@ -992,6 +1007,12 @@ export function formatGazetteText(gazette) {
     for (let i = 0; i < gazette.ongoingStorylines.length; i++) {
       lines.push(`- ${gazette.ongoingStorylines[i].text}`);
     }
+  }
+
+  if (gazette.newsFromAbroad?.islands?.length > 0) {
+    lines.push('', '--- NEWS FROM ABROAD ---');
+    for (const isl of gazette.newsFromAbroad.islands) lines.push(`* ${isl.summary}`);
+    for (const it of gazette.newsFromAbroad.items.slice(-8)) lines.push(`  [${it.timeLabel}] ${it.text}`);
   }
 
   lines.push(

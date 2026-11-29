@@ -14,6 +14,7 @@ import { getFactionName } from '../chronicler/names.js';
 import { createGazetteState, compileMorningGazette } from '../chronicler/gazette.js';
 import { computeMapDiff } from '../map/voronoi.js';
 import { TapeReplay } from './tape_file.js';
+import { peerSlotsFromNode } from '../chronicler/abroad.js';
 
 const TICKS_PER_DAY = 2880;
 const TICKS_PER_HOUR = 120;
@@ -35,6 +36,7 @@ export async function buildWorldHistory({
   nowEpochMs = Date.now(),
   chunkTicks = 1440,
   onProgress = null,
+  islandLabels = null,
 }) {
   const engine = new SimEngine(config);
   engine.init(seed >>> 0, boardId >>> 0);
@@ -129,6 +131,8 @@ export async function buildWorldHistory({
           tapeRecords: records,
           nowEpochMs: epochAt(t),
           nameLedger: ledger,
+          slotToBoard: peerSlotsFromNode(replay.node),
+          islandLabels,
         });
         editions.push({ tick: t, day: gazette.dayNumber, gazette });
         nextDay = (Math.floor(t / TICKS_PER_DAY) + 1) * TICKS_PER_DAY;

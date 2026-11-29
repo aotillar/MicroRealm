@@ -211,6 +211,9 @@ export async function initDashboard() {
   let currentGazette = null;
   // Back issues and charts rebuilt from seed + tape (tasks.md 2.2, 2.3); null until built.
   let worldHistory = null;
+  // Your own names for other islands (islands.json next to index.html, optional; tasks.md 2.10).
+  let islandLabels = null;
+  fetch(new URL('../../islands.json', import.meta.url)).then((r) => (r.ok ? r.json() : null)).then((j) => { islandLabels = j; }).catch(() => {});
   let historyBusy = false;
 
   const uiState = {
@@ -629,6 +632,7 @@ export async function initDashboard() {
         records,
         targetTick: target,
         nowEpochMs: gazetteNowMs(sv, driver),
+        islandLabels,
         onProgress: (f) => { if (st) st.textContent = `Replaying the tape… ${Math.round(f * 100)}%`; },
       });
       if (driver !== activeDriver) return;
@@ -675,6 +679,7 @@ export async function initDashboard() {
         nowEpochMs: gazetteNowMs(stateView, activeDriver),
         followTarget: uiState.followTarget,
         nameLedger: typeof activeDriver.getNameLedger === 'function' ? activeDriver.getNameLedger() : null,
+        islandLabels,
       });
       uiState.lastCompiledDay = currentGazette.dayNumber;
       if (meta) {
@@ -771,6 +776,17 @@ export async function initDashboard() {
         : '';
 
     const clockDateline = g.clockSummary?.datelineTime ? ` · ${escapeHtml(g.clockSummary.datelineTime)}` : '';
+    // News from abroad (tasks.md 2.10): what other islands' ships and ideas did here.
+    const abroad = g.newsFromAbroad;
+    const abroadHtml =
+      abroad?.islands?.length > 0
+        ? `<h4 class="gazette-section-title">News from Abroad</h4><ul class="brief-list">${abroad.islands
+            .map((i) => `<li><strong>${escapeHtml(i.name)}</strong> <span class="mono-meta">board ${escapeHtml(i.id)}</span>: ${escapeHtml(i.summary.slice(i.summary.indexOf(':') + 2))}</li>`)
+            .join('')}${abroad.items
+            .slice(-6)
+            .map((it) => `<li><span class="mono-meta">[${escapeHtml(it.timeLabel)}]</span> ${escapeHtml(it.text)}</li>`)
+            .join('')}</ul>`
+        : '';
     // How it came to this (tasks.md 2.4): the lead's chain of causes, oldest first.
     const chainHtml =
       g.leadChain?.length > 1
@@ -799,6 +815,7 @@ export async function initDashboard() {
           <h4 class="gazette-section-title">Regional Briefs</h4>
           <ul class="brief-list">${briefsHtml}</ul>
           ${storylinesHtml}
+          ${abroadHtml}
           <h4 class="gazette-section-title">24-Hour Cartographic Diff</h4>
           <div class="diff-box">${escapeHtml(g.mapDiffSummary.summaryLine)}</div>
         </div>

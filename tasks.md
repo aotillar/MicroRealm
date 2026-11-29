@@ -80,8 +80,9 @@ Open work only. Finished phases live in `history.md`. Design background and the 
   - Dynasties (every ruler, generation, epithet, reign length, cause of death) and realm families (which realm split from, rebelled out of or absorbed which), from the name ledger and the events.
 - [ ] **2.9 BUILD: Realm biographies**
   - A page per realm: its story so far, provinces over time, rulers, wars, landmarks, relics, its biggest moments, and the chain of causes behind each.
-- [ ] **2.10 BUILD: News from abroad**
+- [x] **2.10 BUILD: News from abroad**
   - What other islands did to this world, from the `PACKET` records: first contacts, trade fleets, expeditions, culture plagues, reverse-engineered tech, storms, reunions, each named by island (board id). Ready for friends' islands.
+  - Done 2026-11-29: `src/chronicler/abroad.js`. Each foreign event names its island by sea-lane slot; the slot -> board id map comes from the replay's node (exact) or the tape (order of first BEACON; a test checks the two agree). Packets are counted by type per island. The Gazette gains `newsFromAbroad` (per-island summary plus dated items: first contact, expeditions with strengths, copied tech, foreign plagues and schisms, storms, reunions), shown in the dashboard and as --- NEWS FROM ABROAD ---. Islands get generated names ("the Isle of Norel") unless `islands.json` names them (`islands.example.json`). Found on the way: after a Genesis catch-up the clock mapper still counts 30 s per tick, so events from before the catch-up are stamped hours too early; the replay knows when catch-up ran, so this is fixable PC-side.
 - [ ] **2.11 BUILD: A richer story grammar, fed the mechanics**
   - The current grammar (`expandGrammar`, templates with slots filled from the event) reads stiff because its slots only get vague cause tags. Give templates the probe's facts (garrison sizes, war hours, scores, odds) so wording follows the actual situation.
 - [ ] **2.12 DECIDE: A local language model as an optional storyteller**

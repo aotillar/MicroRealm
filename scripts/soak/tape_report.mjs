@@ -27,6 +27,10 @@ const { parseTapeChunkPayload, TapeRecordType: T } = await imp('src/ui/cobs.js')
 const gz = await imp('src/chronicler/gazette.js');
 const { TapeReplay } = await imp('src/ui/tape_file.js');
 const { computeMapDiff } = await imp('src/map/voronoi.js');
+const { peerSlotsFromNode } = await imp('src/chronicler/abroad.js');
+// Your own names for other islands (islands.json at the repo root, optional).
+let islandLabels = null;
+try { islandLabels = JSON.parse(readFileSync(path.join(root, 'islands.json'), 'utf8')); } catch { /* none */ }
 const names = await imp('src/chronicler/names.js');
 
 const args = process.argv.slice(2);
@@ -172,6 +176,8 @@ const g = gz.compileMorningGazette(engine.state, engine.events, {
   tapeRecords: records,
   nameLedger: ledger,
   mapDiff: ownersThen ? computeMapDiff(ownersThen, engine.state) : null,
+  slotToBoard: peerSlotsFromNode(replay.node),
+  islandLabels,
 });
 console.log('\n== Gazette (replayed world)\n');
 console.log(gz.formatGazetteText(g));
