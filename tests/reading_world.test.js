@@ -246,3 +246,41 @@ test('2.9 the chain of causes from all events matches the Gazette\'s chain from 
   }
   assert.ok(compared > 5);
 });
+
+// ---- 2.11 a richer story grammar, fed the mechanics ------------------------------
+import { gatherFacts, factSentences } from '../src/chronicler/facts.js';
+import { compileMorningGazette, createGazetteState } from '../src/chronicler/gazette.js';
+
+test('2.11 fact sentences only say what is true', () => {
+  const st = world.engine.state;
+  const outnumbered = { type: EventType.WAR_DECLARED, actorA: 'A', actorB: 'B', monarchA: 'King A', armyA: 100, armyB: 300 };
+  const many = { ...outnumbered, armyA: 700, armyB: 300 };
+  for (let seed = 1; seed < 40; seed++) {
+    const a = factSentences(outnumbered, seed, 5).join(' ');
+    assert.match(a, /Outnumbered 300 to 100/);
+    assert.doesNotMatch(a, /twice their number|close in size/);
+    const b = factSentences(many, seed, 5).join(' ');
+    assert.match(b, /more than twice their number/);
+    assert.doesNotMatch(b, /Outnumbered/);
+  }
+  assert.deepEqual(factSentences({ type: EventType.PEACE_SIGNED }, 7, 2), [], 'no facts, no sentences');
+  // With the probe, a capture knows its siege; without it, it doesn't.
+  const cap = world.events.find((e) => e.eventType === EventType.PROVINCE_CAPTURED);
+  const withProbe = gatherFacts(cap, { probe: world.probe, stateView: st });
+  const without = gatherFacts(cap, { stateView: st });
+  assert.ok(withProbe.assaults >= 1 && withProbe.chance >= 0 && withProbe.chance <= 1);
+  assert.equal(without.assaults, undefined);
+  const s1 = factSentences(withProbe, 123, 2);
+  assert.deepEqual(factSentences(withProbe, 123, 2), s1, 'same seed, same sentences');
+});
+
+test('2.11 the Gazette carries the facts, and a rebuilt back issue reads exactly the same', async () => {
+  const opts = { config, probe: world.probe, windowTicks: 2880 };
+  const g = compileMorningGazette(world.engine.state, world.engine.events, { ...opts, gazetteState: createGazetteState() });
+  const g2 = compileMorningGazette(world.engine.state, world.engine.events, { ...opts, gazetteState: createGazetteState() });
+  assert.equal(g.leadStory, g2.leadStory);
+  assert.deepEqual(g.regionalBriefs.map((b) => b.text), g2.regionalBriefs.map((b) => b.text));
+  const again = await buildWorldHistory({ config, seed: 1357758670, boardId: 0x54430001, records: [], targetTick: 2 * 2880 });
+  assert.deepEqual(again.editions.map((e) => e.gazette.leadStory), hist.editions.map((e) => e.gazette.leadStory));
+  assert.ok(hist.editions.length >= 1);
+});

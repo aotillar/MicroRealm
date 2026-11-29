@@ -36,6 +36,7 @@ import { namesAt } from './lineage.js';
 import { buildNewsFromAbroad, peerSlotsFromTape } from './abroad.js';
 import { explainEvent } from './why.js';
 import { computeOdds } from './odds.js';
+import { gatherFacts, factSentences } from './facts.js';
 import {
   buildClockMapper,
   buildRulerChronicle,
@@ -739,7 +740,13 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     );
     const causalNote = formatCausalLine(leadStoryObj, stateView, worldSeed, nameLedger);
     subhead = `${leadStoryObj.archetype} — ${getCauseTagName(leadStoryObj.causeTag)} (Salience ${leadStoryObj.salience}, Unexpectedness ${leadStoryObj.unexpectedness}x)`;
-    leadStory = `${body} ${causalNote}`;
+    // Hard facts about it, true by construction (tasks.md 2.11).
+    const leadFacts = factSentences(
+      gatherFacts(leadStoryObj.event, { probe: options.probe ?? null, stateView, ledger: nameLedger, worldSeed }),
+      editionSeed,
+      2
+    );
+    leadStory = [body, ...leadFacts, causalNote].join(' ');
   } else {
     const peacefulGrammar = {
       era: [eraName],
@@ -818,7 +825,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       archetype: st.archetype,
       causeTagName: getCauseTagName(st.causeTag),
       timeLabel: clockMapper.formatTickTime(st.event.tick),
-      text: briefText,
+      text: [briefText, ...factSentences(gatherFacts(st.event, { probe: options.probe ?? null, stateView, ledger: nameLedger, worldSeed }), hashCombine(editionSeed, st.event.tick), 1)].join(' '),
       event: st.event,
     });
     if (st.event.slot !== undefined) usedSlots.add(st.event.slot);
@@ -853,7 +860,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       archetype: st.archetype,
       causeTagName: getCauseTagName(st.causeTag),
       timeLabel: clockMapper.formatTickTime(st.event.tick),
-      text: briefText,
+      text: [briefText, ...factSentences(gatherFacts(st.event, { probe: options.probe ?? null, stateView, ledger: nameLedger, worldSeed }), hashCombine(editionSeed, st.event.tick), 1)].join(' '),
       event: st.event,
     });
     if (st.event.slot !== undefined) usedSlots.add(st.event.slot);
@@ -887,7 +894,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       archetype: st.archetype,
       causeTagName: getCauseTagName(st.causeTag),
       timeLabel: clockMapper.formatTickTime(st.event.tick),
-      text: briefText,
+      text: [briefText, ...factSentences(gatherFacts(st.event, { probe: options.probe ?? null, stateView, ledger: nameLedger, worldSeed }), hashCombine(editionSeed, st.event.tick), 1)].join(' '),
       event: st.event,
     });
     if (st.event.slot !== undefined) usedSlots.add(st.event.slot);
