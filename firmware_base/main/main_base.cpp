@@ -32,8 +32,8 @@ using namespace transport;
 
 constexpr uint8_t FRAME_BASE_INDEX = 0x07;
 constexpr uint32_t SECTOR = 4096u;
-constexpr uint32_t SNAP_SECTORS = 16u;
-constexpr uint32_t MAX_SLOTS = 8u;
+constexpr uint32_t MAX_SLOTS = 16u;
+constexpr uint32_t SNAP_SECTORS = MAX_SLOTS * 2u;  // two per slot, written alternately
 constexpr uint32_t SNAP_MAGIC = 0x4E534254u;  // "TBSN"
 constexpr uint16_t LOG_MAGIC = 0xA51Cu;
 constexpr uint32_t LOG_START = SNAP_SECTORS * SECTOR;
@@ -137,16 +137,32 @@ int find_slot(uint32_t board_id, uint32_t world_seed) {
 int find_or_add_slot(uint32_t board_id, uint32_t world_seed) {
   const int s = find_slot(board_id, world_seed);
   if (s >= 0) return s;
-  for (uint32_t i = 0; i < MAX_SLOTS; i++) {
-    if (!g_slots[i].used) {
-      g_slots[i] = Slot{};
-      g_slots[i].used = true;
-      g_slots[i].board_id = board_id;
-      g_slots[i].world_seed = world_seed;
-      return static_cast<int>(i);
-    }
+  int pick = -1;
+  for (uint32_t i = 0; i < MAX_SLOTS && pick < 0; i++) {
+    if (!g_slots[i].used) pick = static_cast<int>(i);
   }
-  return -1;
+  if (pick < 0) {
+    // Full: give up the stalest world, preferring this board's own older worlds
+    // (a board that restarted its world leaves the old one behind).
+    for (int pass = 0; pass < 2 && pick < 0; pass++) {
+      uint32_t oldest = 0xFFFFFFFFu;
+      for (uint32_t i = 0; i < MAX_SLOTS; i++) {
+        if (pass == 0 && g_slots[i].board_id != board_id) continue;
+        if (g_slots[i].last_sync_unix <= oldest) {
+          oldest = g_slots[i].last_sync_unix;
+          pick = static_cast<int>(i);
+        }
+      }
+    }
+    // Forget the old world's snapshots so a reboot can't bring its identity back.
+    esp_partition_erase_range(g_arch, static_cast<uint32_t>(pick) * 2u * SECTOR, 2u * SECTOR);
+  }
+  g_slots[pick] = Slot{};
+  g_slots[pick].used = true;
+  g_slots[pick].board_id = board_id;
+  g_slots[pick].world_seed = world_seed;
+  g_rx_snap[pick] = RxSnap{};
+  return pick;
 }
 
 // ---- archive: boot scan --------------------------------------------------------
@@ -201,6 +217,8 @@ void scan_log() {
       s.board_id = t.board_id;
       s.world_seed = t.world_seed;
     }
+    // A reused slot keeps the old world's entries in the log: only the slot's current
+    // world (set by its snapshot, or the first entry seen) counts.
     if (s.board_id == t.board_id && s.world_seed == t.world_seed) {
       s.next_seq = t.next_seq;
       s.next_off = t.next_off;
@@ -458,6 +476,10 @@ void send_tape(int slot) {
           sim_core::crc16_ccitt(g_entry_buf, h.len) == h.crc16) {
         LogTape t{};
         std::memcpy(&t, g_entry_buf, sizeof(t));
+        if (t.board_id != g_slots[slot].board_id || t.world_seed != g_slots[slot].world_seed) {
+          off += total;
+          continue;  // an earlier world that used this slot
+        }
         const size_t n = h.len - sizeof(LogTape);
         if (fill + n > sizeof(g_chunk)) flush(false);
         std::memcpy(g_chunk + fill, g_entry_buf + sizeof(LogTape), n);

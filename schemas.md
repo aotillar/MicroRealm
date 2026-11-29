@@ -186,8 +186,9 @@ Flow, stop-and-wait, every step idempotent:
 5. No reply in 1.5 s: resend the last packet, up to 5 times, then give up until the next `HELLO`. The island never frees tape for the base: the tape is a ring that overwrites its oldest sector anyway.
 
 ### 3b. Base archive (`firmware_base/`, partition `archive`, subtype `0x42`)
-- Sectors 0..15 (64 KB): snapshot slots, two 4 KB sectors per board slot (8 slots), written alternately: `[magic:u32 "TBSN"][seq:u32][board_id:u32][world_seed:u32][tick:u32][unix:u32][crc32:u32][WorldState 3,648 B]`. The higher valid `seq` wins.
-- Sector 16 on: an append-only log of tape entries, never rewritten: `[magic:u16 0xA51C][slot:u8][pad:u8][len:u16][crc16:u16]` + `[board_id:u32][world_seed:u32][seq:u32][off:u32][next_seq:u32][next_off:u32][count:u16][pad:u16][records...]`. The log ends at the first erased header. At boot the base rebuilds each slot's cursor from its last entry. A full log stops archiving (`CURSOR` flag bit0); about 2.8 MB, ~200 board-days at today's ~12 KB per day.
+- Sectors 0..31 (128 KB): snapshot slots, two 4 KB sectors per board slot (16 slots, one per (board, world)), written alternately: `[magic:u32 "TBSN"][seq:u32][board_id:u32][world_seed:u32][tick:u32][unix:u32][crc32:u32][WorldState 3,648 B]`. The higher valid `seq` wins.
+- When all 16 slots are taken, a new world takes the stalest slot, the same board's older worlds first; that slot's snapshot sectors are erased, and its old log entries stay but no longer count (entries are matched by board and world seed).
+- Sector 32 on: an append-only log of tape entries, never rewritten: `[magic:u16 0xA51C][slot:u8][pad:u8][len:u16][crc16:u16]` + `[board_id:u32][world_seed:u32][seq:u32][off:u32][next_seq:u32][next_off:u32][count:u16][pad:u16][records...]`. The log ends at the first erased header. At boot the base rebuilds each slot's cursor from its last entry. A full log stops archiving (`CURSOR` flag bit0); about 2.8 MB, ~200 board-days at today's ~12 KB per day.
 - Serving: `REQ_TAPE` with `board_index` streams that slot's records as ordinary `TAPE_CHUNK` frames, `REQ_SNAPSHOT` its latest snapshot as `WORLD_STATE`, so `tape_dump.py --board N`, `tape_report.mjs` and the dashboard read a base like a docked board.
 
 ## 4. USB-Serial-JTAG Wire Framing (COBS + CRC-16)
