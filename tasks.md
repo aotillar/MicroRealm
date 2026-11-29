@@ -158,4 +158,3 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 | :--- | :--- | :--- |
 | 1.4 Target realm count | Phase 1 | keep ~8–9 · cap at 6–8 · let it float (now 8.3) |
 | 2.12 Local language model storyteller | Phase 2 | keep as an option · drop |
-| 3.1 Base station hardware | Phase 3 | ESP32-WROOM-32 (on hand) · spare XIAO ESP32-C5 · LilyGO T-Dongle-S3 (screen + SD) |
