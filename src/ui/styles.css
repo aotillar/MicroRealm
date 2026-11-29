@@ -237,9 +237,10 @@ body {
 
 /* --- Map Frame --- */
 .map-frame {
-  padding: 10px;
-  background: #141c24;
-  border: 2px solid var(--border-dark);
+  padding: 12px 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-ink);
+  box-shadow: 0 2px 6px rgba(40, 28, 16, 0.08);
   border-radius: 4px;
 }
 
@@ -248,7 +249,7 @@ body {
   width: 100%;
   aspect-ratio: 1 / 1;
   background: var(--ocean-deep);
-  border: 1px solid #354b5e;
+  border: 1px solid var(--border-ink);
   overflow: hidden;
 }
 
@@ -266,7 +267,7 @@ body {
   justify-content: space-between;
   gap: 8px;
   margin-top: 8px;
-  color: #d6cbb3;
+  color: var(--ink-muted);
   font-family: var(--font-mono);
   font-size: 0.72rem;
 }
@@ -704,7 +705,7 @@ body {
   gap: 8px;
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid #2b3c4b;
+  border-top: 1px solid var(--border-ink);
 }
 
 .timelapse-scrubber {
