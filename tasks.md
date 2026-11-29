@@ -61,12 +61,15 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 - [x] **2.1 BUILD: Map changes in the terminal Gazettes**
   - `scripts/world.mjs` and `tape_report.mjs` never pass a `mapDiff`, so every terminal edition says "Borders held steady". The 3-day pacing world's Day 4 edition really had 6 provinces change hands. Compute the 24 h diff from the replay (owners now vs 2,880 ticks ago).
   - Done 2026-11-28: both keep the owners from 2,880 ticks before the end (the first state at or after it, since a catch-up chunk can step past) and pass `computeMapDiff` (`src/map/voronoi.js`, the dashboard's helper). Seed 1357758670 over 3 days: "6 provinces changed hands: Saltfen (Empire of Solethland -> Dominion of Myrethmark)…".
-- [ ] **2.2 BUILD: Back issues rebuilt from the tape** (dashboard)
+- [x] **2.2 BUILD: Back issues rebuilt from the tape** (dashboard)
   - One edition per day of the world (and per real day once clock times are known), compiled by replaying seed + tape to that morning, so every past edition exists whether or not the page was open. Replaces the 60-edition browser cache as the source; keep the archive drop-down.
-- [ ] **2.3 BUILD: Charts across the days** (dashboard)
+  - Done 2026-11-28: `src/ui/history.js` `buildWorldHistory` replays seed + tape once (`TapeReplay`) and compiles each day's morning paper with its own 24 h window and map diff (3 days in ~0.4 s). The dashboard's archive drop-down lists them under "Back issues, rebuilt from the tape"; built automatically when a `?world=` tape opens, or with Build from Tape. Designer: the old page's style with the new parts works.
+- [x] **2.3 BUILD: Charts across the days** (dashboard)
   - Provinces per realm over time (stacked) and every war as a bar on the time axis in both sides' colors, with the selected edition marked.
-- [ ] **2.4 BUILD: The lead story's chain of causes**
+  - Done 2026-11-28: the Across the Days card under the map: Who Holds the Island (stacked provinces per realm, hourly, map colors) and Wars (both sides' colors, hover for hours and captures), the selected back issue marked on both.
+- [x] **2.4 BUILD: The lead story's chain of causes**
   - "How it came to this": follow `aux_ref` back from the lead event and show each step with time, realms, place and cause. In the dashboard and the text Gazette. Expose the lead event from `compileMorningGazette` (today it returns only prose).
+  - Done 2026-11-28: `compileMorningGazette` returns `leadChain` (oldest first, named as of each step); shown as How It Came to This under the lead in the dashboard and as --- HOW IT CAME TO THIS --- in the text Gazette.
 - [ ] **2.5 BUILD: Mechanics probe (instrumented replay)**
   - Record the why during the PC replay, without changing the sim: the faction AI's action scores at each decision (the brain inspector's numbers, per decision), siege rolls and garrison before and after, unrest against its thresholds, war exhaustion, peace and rebellion rolls. A side table keyed by event, so the Gazette and the dashboard can ask "why did this happen?"
 - [ ] **2.6 BUILD: Why cards**

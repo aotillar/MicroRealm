@@ -166,6 +166,29 @@ export function createGazetteState() {
   };
 }
 
+/**
+ * The lead story's chain of causes, oldest first, ending with the lead event itself
+ * (tasks.md 2.4: "How it came to this"). Each step is named as of its own tick.
+ */
+function buildLeadChain(story, stateView, worldSeed, ledger, clockMapper) {
+  if (!story) return [];
+  const steps = [...(story.causalChain ?? [])].reverse();
+  steps.push(story.event);
+  return steps.map((e) => {
+    const view = namesAt(ledger, stateView, e.tick);
+    return {
+      tick: e.tick,
+      timeLabel: clockMapper ? clockMapper.formatTickTime(e.tick) : `Day ${tickToDay(e.tick)}`,
+      eventType: e.eventType,
+      typeName: getEventTypeName(e.eventType),
+      actorA: getActorName(view, e.actorA, e.eventType),
+      actorB: e.actorB < FACTION_COUNT ? getFactionName(view, e.actorB) : '',
+      regionName: e.regionId < REGION_COUNT ? getRegionName(worldSeed, e.regionId) : '',
+      causeName: getCauseTagName(e.causeTag),
+    };
+  });
+}
+
 function tickToDay(tick) {
   return Math.floor((tick >>> 0) / TICKS_PER_DAY) + 1;
 }
@@ -914,6 +937,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
     subhead,
     leadStory,
     leadTimeLabel,
+    leadChain: buildLeadChain(leadStoryObj, stateView, worldSeed, nameLedger, clockMapper),
     clockSummary: {
       sessionCount: clockMapper.sessionCount,
       hasWallClock: clockMapper.hasWallClock,
@@ -946,6 +970,14 @@ export function formatGazetteText(gazette) {
     '',
     gazette.leadStory,
   ];
+
+  if (gazette.leadChain?.length > 1) {
+    lines.push('', '--- HOW IT CAME TO THIS ---');
+    for (const c of gazette.leadChain) {
+      const who = `${c.actorA}${c.actorB ? ` vs ${c.actorB}` : ''}${c.regionName ? ` at ${c.regionName}` : ''}`;
+      lines.push(`  [${c.timeLabel}] ${c.typeName}: ${who} (${c.causeName})`);
+    }
+  }
 
   if (gazette.followedSpotlight) {
     lines.push('', `--- FOLLOWED REALM: ${gazette.followedSpotlight.name} ---`);

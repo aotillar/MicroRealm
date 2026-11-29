@@ -31,6 +31,7 @@ import {
 import { loadBalanceConfig } from '../sim/config.js';
 import { LocalSimDriver, WebSerialDriver } from './driver.js';
 import { readTapeFile } from './tape_file.js';
+import { buildWorldHistory, renderPowerSvg, renderWarsSvg } from './history.js';
 import { buildTimelapseFrames, createTimelapseStateProxy } from './timelapse.js';
 import { renderDashboardSparklines } from './sparklines.js';
 import {
@@ -208,6 +209,9 @@ export async function initDashboard() {
   let mesh = buildIslandMesh(localDriver.getStateView());
   let gazetteState = createGazetteState();
   let currentGazette = null;
+  // Back issues and charts rebuilt from seed + tape (tasks.md 2.2, 2.3); null until built.
+  let worldHistory = null;
+  let historyBusy = false;
 
   const uiState = {
     selectedRegionId: 0,
@@ -217,6 +221,7 @@ export async function initDashboard() {
     speedMultiplier: 1,
     fastForwardBusy: false,
     selectedArchiveIndex: -1,
+    backIssue: -1,
     lastCompiledDay: -1,
     followTarget: null,
     followWorldKey: null,
@@ -531,9 +536,20 @@ export async function initDashboard() {
           `<option value="${i}" ${selected}>Ed #${ed.editionNumber} · Day ${ed.dayNumber} · t=${ed.tick}${shortHead ? ` — ${escapeHtml(shortHead)}` : ''}</option>`
         );
       }
+      if (worldHistory && worldHistory.editions.length > 0) {
+        opts.push('<optgroup label="Back issues, rebuilt from the tape">');
+        for (let i = worldHistory.editions.length - 1; i >= 0; i--) {
+          const bi = worldHistory.editions[i];
+          const head = String(bi.gazette.headline || '');
+          const short = head.length > 36 ? `${head.slice(0, 35)}…` : head;
+          opts.push(`<option value="tape:${i}">Day ${bi.day} · ${escapeHtml(bi.gazette.clockSummary?.datelineTime || `t=${bi.tick}`)} — ${escapeHtml(short)}</option>`);
+        }
+        opts.push('</optgroup>');
+      }
       gazetteArchiveSelect.innerHTML = opts.join('');
       gazetteArchiveSelect.value =
-        uiState.selectedArchiveIndex >= 0 ? String(uiState.selectedArchiveIndex) : 'live';
+        uiState.backIssue >= 0 ? `tape:${uiState.backIssue}`
+          : uiState.selectedArchiveIndex >= 0 ? String(uiState.selectedArchiveIndex) : 'live';
     }
 
     if (archiveStatsEl) {
@@ -568,6 +584,67 @@ export async function initDashboard() {
     }
     if (driver === activeDriver) {
       syncArchiveControls();
+    }
+  }
+
+  function clearHistory() {
+    worldHistory = null;
+    uiState.backIssue = -1;
+    const st = getEl('history-status');
+    if (st) st.textContent = 'Rebuilt from seed + tape, the way the board lived it';
+    const pw = getEl('history-power');
+    if (pw) pw.innerHTML = '<span class="mono-meta">Build from the tape to see each realm\'s provinces, hour by hour.</span>';
+    const wr = getEl('history-wars');
+    if (wr) wr.innerHTML = '<span class="mono-meta">Every war as a bar in both sides\' colors.</span>';
+  }
+
+  function renderHistoryCharts() {
+    if (!worldHistory) return;
+    const sel = uiState.backIssue >= 0 ? worldHistory.editions[uiState.backIssue] : null;
+    const markTick = sel ? sel.tick : worldHistory.tick;
+    const pw = getEl('history-power');
+    if (pw) pw.innerHTML = renderPowerSvg(worldHistory, { markTick });
+    const wr = getEl('history-wars');
+    if (wr) wr.innerHTML = renderWarsSvg(worldHistory, { markTick });
+  }
+
+  // One replay of seed + tape (as the board lived it): every day's morning paper and the charts.
+  async function buildHistoryFromTape() {
+    if (historyBusy) return;
+    const driver = activeDriver;
+    const sv = driver.getStateView();
+    const config = localDriver.engine?.config;
+    if (!sv || !config) return;
+    const records = typeof driver.getTapeRecords === 'function' ? driver.getTapeRecords() ?? [] : [];
+    const st = getEl('history-status');
+    const btn = getEl('btn-build-history');
+    historyBusy = true;
+    if (btn) btn.disabled = true;
+    try {
+      const target = sv.getTick();
+      const h = await buildWorldHistory({
+        config,
+        seed: sv.getWorldSeed(),
+        boardId: sv.getBoardId(),
+        records,
+        targetTick: target,
+        nowEpochMs: gazetteNowMs(sv, driver),
+        onProgress: (f) => { if (st) st.textContent = `Replaying the tape… ${Math.round(f * 100)}%`; },
+      });
+      if (driver !== activeDriver) return;
+      worldHistory = h;
+      uiState.backIssue = -1;
+      if (st) {
+        st.textContent = `${h.editions.length} back issue${h.editions.length === 1 ? '' : 's'} · ${h.wars.length} wars · ${h.realms.length} realms · replayed to tick ${h.tick}${h.tick === target ? '' : ` (board at ${target})`}`;
+      }
+      renderHistoryCharts();
+      syncArchiveControls();
+    } catch (err) {
+      if (st) st.textContent = `Could not rebuild the history: ${err?.message || err}`;
+      console.error('[TinyCiv] history build failed', err);
+    } finally {
+      historyBusy = false;
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -611,11 +688,21 @@ export async function initDashboard() {
     syncArchiveControls();
 
     const archived = meta ? archiveStore.listGazettes(meta) : [];
+    const backIssue =
+      worldHistory && uiState.backIssue >= 0 ? worldHistory.editions[uiState.backIssue] ?? null : null;
     const isViewingArchive =
-      uiState.selectedArchiveIndex >= 0 && uiState.selectedArchiveIndex < archived.length;
-    const g = isViewingArchive ? archived[uiState.selectedArchiveIndex] : currentGazette;
+      backIssue !== null ||
+      (uiState.selectedArchiveIndex >= 0 && uiState.selectedArchiveIndex < archived.length);
+    const g = backIssue ? backIssue.gazette : isViewingArchive ? archived[uiState.selectedArchiveIndex] : currentGazette;
 
-    const archiveBannerHtml = isViewingArchive
+    const archiveBannerHtml = backIssue
+      ? `
+      <div class="archive-viewing-banner">
+        <span>Back issue: the morning paper of Day ${backIssue.day}${g.clockSummary?.datelineTime ? ` (${escapeHtml(g.clockSummary.datelineTime)})` : ''}, rebuilt from the tape</span>
+        <button id="btn-return-live" class="btn btn-parchment" type="button">Return to Live</button>
+      </div>
+    `
+      : isViewingArchive
       ? `
       <div class="archive-viewing-banner">
         <span>Viewing Archived Edition #${g.editionNumber} (Day ${g.dayNumber}, Tick ${g.tick}${g.savedAtIso ? ` · saved ${escapeHtml(g.savedAtIso.slice(11, 19))}Z` : ''})</span>
@@ -684,6 +771,16 @@ export async function initDashboard() {
         : '';
 
     const clockDateline = g.clockSummary?.datelineTime ? ` · ${escapeHtml(g.clockSummary.datelineTime)}` : '';
+    // How it came to this (tasks.md 2.4): the lead's chain of causes, oldest first.
+    const chainHtml =
+      g.leadChain?.length > 1
+        ? `<h4 class="gazette-section-title">How It Came to This</h4><ol class="chain-list">${g.leadChain
+            .map(
+              (c) =>
+                `<li><span class="mono-meta">[${escapeHtml(c.timeLabel)}]</span> <strong>${escapeHtml(c.typeName)}</strong> · ${escapeHtml(c.actorA)}${c.actorB ? ` vs ${escapeHtml(c.actorB)}` : ''}${c.regionName ? ` at ${escapeHtml(c.regionName)}` : ''} <span class="chain-cause">${escapeHtml(c.causeName)}</span></li>`
+            )
+            .join('')}</ol>`
+        : '';
     const leadPrefix = g.leadTimeLabel ? `<span class="mono-meta">[${escapeHtml(g.leadTimeLabel)}]</span> ` : '';
 
     container.innerHTML = `
@@ -696,6 +793,7 @@ export async function initDashboard() {
       <h3 class="gazette-headline">${escapeHtml(g.headline)}</h3>
       <div class="gazette-subhead">${escapeHtml(g.subhead)}</div>
       <p class="gazette-lead">${leadPrefix}${escapeHtml(g.leadStory)}</p>
+      ${chainHtml}
       <div class="gazette-columns">
         <div>
           <h4 class="gazette-section-title">Regional Briefs</h4>
@@ -719,6 +817,8 @@ export async function initDashboard() {
       if (btnReturnLive) {
         btnReturnLive.addEventListener('click', () => {
           uiState.selectedArchiveIndex = -1;
+          uiState.backIssue = -1;
+          renderHistoryCharts();
           renderGazette(false);
         });
       }
@@ -937,6 +1037,7 @@ export async function initDashboard() {
       uiState.lastCompiledDay = -1;
       uiState.followWorldKey = null;
       gazetteState = createGazetteState();
+      clearHistory();
       currentGazette = null;
       restoreGazetteCounter(getWorldMeta(localDriver));
       archiveDriverTick(localDriver, { forceTelemetry: true });
@@ -976,6 +1077,7 @@ export async function initDashboard() {
         uiState.lastCompiledDay = -1;
         uiState.followWorldKey = null;
         gazetteState = createGazetteState();
+        clearHistory();
         currentGazette = null;
         ensureValidSelectedFaction(st);
         restoreGazetteCounter(getWorldMeta(serialDriver));
@@ -1077,6 +1179,7 @@ export async function initDashboard() {
       uiState.lastCompiledDay = -1;
       uiState.followWorldKey = null;
       gazetteState = createGazetteState();
+      clearHistory();
       currentGazette = null;
       if (driverSelect.value === 'serial') {
         localDriver.pause();
@@ -1136,9 +1239,19 @@ export async function initDashboard() {
     });
   }
 
+  getEl('btn-build-history')?.addEventListener('click', () => buildHistoryFromTape());
+
   if (gazetteArchiveSelect) {
     gazetteArchiveSelect.addEventListener('change', () => {
       const val = gazetteArchiveSelect.value;
+      if (val.startsWith('tape:')) {
+        uiState.backIssue = parseInt(val.slice(5), 10);
+        uiState.selectedArchiveIndex = -1;
+        renderHistoryCharts();
+        renderGazette(false);
+        return;
+      }
+      uiState.backIssue = -1;
       uiState.selectedArchiveIndex = val === 'live' ? -1 : parseInt(val, 10);
       if (Number.isNaN(uiState.selectedArchiveIndex)) {
         uiState.selectedArchiveIndex = -1;
@@ -1366,6 +1479,7 @@ export async function initDashboard() {
     }
     renderAll(true);
     getEl('btn-compile-gazette')?.click();
+    buildHistoryFromTape();
   } else if (urlHours > 0) {
     uiState.fastForwardBusy = true;
     if (btnFastForward) btnFastForward.disabled = true;

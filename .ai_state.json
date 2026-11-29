@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 1: Pacing (branch phase1-pacing, ready to merge apart from 1.4) then Phase 2: Reading the World",
-  "next_action": "Phase 3, 3.9: a week without docking starts tomorrow: an 8-10 h pocket day with the C5, home to WROOM 1 (base), espciv pull, read it in the dashboard. Before that: flash WROOM 3 as an island; Phase 2, 2.2-2.4 (back issues from the tape, charts, chain of causes) in the dashboard for reading the day.",
+  "next_action": "Phase 3, 3.9: a week without docking, day 1 tomorrow: carry the C5 8-10 h, come home, espciv pull with WROOM 1 on the PC, read the C5's world (back issue appears after ~20:00 world Day 2). Then Phase 2, 2.5: the mechanics probe.",
   "blocked_by": null,
   "milestones": [
     {
@@ -45,11 +45,11 @@
     }
   ],
   "recent_changes": [
+    "Dashboard: back issues rebuilt from the tape, Across the Days charts (power, wars), and How It Came to This (lead's chain of causes) in the existing style (2.2-2.4); base slots raised to 16 with eviction; three islands + base running.",
     "Base station built and working: TB sync protocol (schemas.md 3a/3b), island sync sender + clock hand-off, frame sorting, firmware_base/ archive on WROOM 1, espciv flash --base and espciv pull; first over-the-air sync archived the C5 and WROOM 2 and both pulled worlds replay exactly.",
     "Phase 3 (networked parity) passed on the WROOM across a reboot; archived hardware validation and parity to history.md; added Phase 2 Reading the World (back issues from the tape, charts, chain of causes, mechanics probe, why cards, odds, lineage trees, realm biographies, news from abroad, richer grammar, optional local model) ahead of the base station (now Phase 3); espciv list/flash (3.3) written; mock-up at claude.ai/artifact/A1CmZmyJJwkhDicfoPqDhz.",
     "Phase 3 in software: TapeReplay (one replay for every tool, packets + deferred chunked catch-up) makes the C5+WROOM networked tapes replay exactly; C++/JS sea-lane parity scenario with catch-up, missions, storm and reunion; genesis clears the tape; unrecorded packets/noise dropped; chronicle cursor in the checkpoint keeps aux_refs across reboots; 58/58 tests, soaks pass, both chips build.",
     "Phase 0 done: 0.3 passed after a hard reload (dashboard connect/disconnect no longer resets the C5); WROOM island running (UART0 pins routed explicitly, 120 KB free heap) and already in first contact with the C5 over ESP-NOW.",
-    "2.2 any-chip firmware built: USB-JTAG or UART0 host link by chip capability (460800 baud on hosts), radio weather (overheard Wi-Fi management frames) replaces the die temperature as ENV records, classic-ESP32 config silences UART0; C5 and ESP32 builds clean; board tape still replays (CRC MATCH); 54/54 tests.",
-    "Designer approved radio weather (overheard Wi-Fi frame count) in place of die temperature; the base archives every home island, so the dashboard needs a board picker (2.8)."
+    "2.2 any-chip firmware built: USB-JTAG or UART0 host link by chip capability (460800 baud on hosts), radio weather (overheard Wi-Fi management frames) replaces the die temperature as ENV records, classic-ESP32 config silences UART0; C5 and ESP32 builds clean; board tape still replays (CRC MATCH); 54/54 tests."
   ]
 }

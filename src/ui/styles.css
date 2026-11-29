@@ -727,3 +727,15 @@ body {
   padding-left: 16px;
   font-size: 0.76rem;
 }
+
+/* --- Across the Days (tasks.md 2.3) and How It Came to This (2.4) --- */
+.history-chart { overflow-x: auto; margin-bottom: 8px; }
+.history-svg { display: block; width: 100%; min-width: 420px; height: auto; }
+.history-svg .hist-grid { stroke: var(--border-ink); stroke-width: 0.6; opacity: 0.6; }
+.history-svg .hist-label { font: 10px var(--font-mono); fill: var(--ink-muted); }
+.history-svg .hist-mark { stroke: var(--ink-primary); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.chain-list { list-style: none; margin: 6px 0 10px; padding: 0 0 0 14px; border-left: 2px solid var(--border-ink); }
+.chain-list li { position: relative; margin: 0 0 6px; font-size: 0.95em; }
+.chain-list li::before { content: ""; position: absolute; left: -20px; top: 0.45em; width: 8px; height: 8px; border-radius: 50%; background: var(--bg-card); border: 2px solid var(--accent-teal); }
+.chain-list li:last-child::before { background: var(--accent-teal); }
+.chain-list .chain-cause { color: var(--ink-muted); font-family: var(--font-mono); font-size: 0.82em; }
