@@ -11,6 +11,9 @@ Run through espciv.cmd at the repo root, which loads the ESP-IDF environment
                                      world rules change, tasks.md 1.10)
   espciv flash --port COM6           pick the board when several are plugged in
   espciv flash --dry-run             detect and show what would run, flash nothing
+  espciv flash --base --fresh        make this board the base station (home archive)
+  espciv pull                        from the base: every island's world into worlds/,
+                                     ready for the dashboard (?world=worlds/NAME.json)
 
 Each chip builds into its own firmware/build_<target>/ (with its own sdkconfig),
 so switching between a C5 and a WROOM never needs a clean build. Per-chip
@@ -25,6 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FIRMWARE = ROOT / "firmware"
+FIRMWARE_BASE = ROOT / "firmware_base"
 
 # USB IDs of ESP32 boards: Espressif's built-in USB, and the bridge chips
 # classic-ESP32 boards use (Silicon Labs CP210x, WCH CH340/CH343, FTDI).
@@ -93,12 +97,12 @@ def detect_chip(port):
     return chip, (detail.group(1).strip() if detail else chip)
 
 
-def idf(args_list, dry_run):
+def idf(args_list, dry_run, project=FIRMWARE):
     cmd = ["idf.py", *args_list]
     print("  $ " + " ".join(f'"{a}"' if " " in a else a for a in cmd))
     if dry_run:
         return 0
-    return subprocess.run(cmd, cwd=FIRMWARE, shell=(sys.platform == "win32")).returncode
+    return subprocess.run(cmd, cwd=project, shell=(sys.platform == "win32")).returncode
 
 
 def check_board_talks(port, timeout=20.0):
@@ -129,8 +133,8 @@ def check_board_talks(port, timeout=20.0):
 
 
 def cmd_flash(args):
-    if args.base:
-        sys.exit("The base station firmware isn't built yet (tasks.md 3.8). Only islands can be flashed for now.")
+    project = FIRMWARE_BASE if args.base else FIRMWARE
+    role = "base station" if args.base else "island"
     port = pick_port(args)
     print(f"Board on {port}: detecting the chip...")
     chip, detail = detect_chip(port)
@@ -138,20 +142,24 @@ def cmd_flash(args):
     if target is None:
         sys.exit(f"{detail}: not a Wi-Fi ESP32 this project supports ({', '.join(CHIP_TARGETS)}).")
     print(f"  {detail} -> target {target}")
-    if not (FIRMWARE / f"sdkconfig.defaults.{target}").exists():
+    print(f"  flashing the {role} firmware ({project.name}/)")
+    if not (project / f"sdkconfig.defaults.{target}").exists():
         print(f"  note: no sdkconfig.defaults.{target}; building with the shared defaults only.")
 
     build_dir = f"build_{target}"
     base = ["-B", build_dir, f"-DIDF_TARGET={target}", f"-DSDKCONFIG={build_dir}/sdkconfig", "-p", port]
     steps = ["erase-flash", "flash"] if args.fresh else ["flash"]
     print("Fresh world: erasing the board first." if args.fresh else "Keeping the board's world and tape.")
-    rc = idf(base + steps, args.dry_run)
+    rc = idf(base + steps, args.dry_run, project)
     if rc != 0:
         return rc
     if args.dry_run:
         print("Dry run: nothing was flashed.")
         return 0
 
+    if args.base:
+        print("Base station flashed. Islands in range sync to it within a minute (espciv pull reads it).")
+        return 0
     print("Checking that the board answers...")
     tel = check_board_talks(port)
     if tel is None:
@@ -162,6 +170,37 @@ def cmd_flash(args):
     return 0
 
 
+def cmd_pull(args):
+    """Every island archived on the base, as tape files the dashboard and tape_report open."""
+    sys.path.insert(0, str(ROOT / "scripts" / "soak"))
+    from tape_dump import dump
+    port = pick_port(args)
+    print(f"Base on {port}: reading its index...")
+    first = dump(port, None, board=0, timeout_sec=args.timeout, quiet=True)
+    index = first.get("base_index")
+    if index is None:
+        sys.exit(f"{port} answered like an island, not a base. Use scripts/soak/tape_dump.py for a docked island.")
+    if not index:
+        print("The base has no islands yet.")
+        return 0
+    out_dir = ROOT / "worlds"
+    out_dir.mkdir(exist_ok=True)
+    ok = True
+    for i, e in enumerate(index):
+        name = f"island-{e['board_id']:08x}-{e['world_seed']:08x}"
+        res = first if i == 0 else dump(port, None, board=i, timeout_sec=args.timeout, quiet=True)
+        path = out_dir / f"{name}.json"
+        import json
+        path.write_text(json.dumps(res))
+        good = res["tape_eof"] and res["world_state_hex"] and not res["chunk_gaps"]
+        ok = ok and good
+        when = time.strftime("%a %H:%M", time.localtime(e["last_sync_unix"])) if e["last_sync_unix"] else "no clock"
+        print(f"  {name}: tick {e['snapshot_tick']}, {e['tape_bytes']:,} B of tape, last sync {when} "
+              f"-> worlds/{path.name}{'' if good else '  (incomplete: pull again)'}")
+        print(f"      dashboard: http://localhost:8000/?world=worlds/{path.name}")
+    return 0 if ok else 1
+
+
 def main():
     ap = argparse.ArgumentParser(prog="espciv", description="Tiny Civilizations board tool")
     sub = ap.add_subparsers(dest="cmd")
@@ -169,11 +208,16 @@ def main():
     fl = sub.add_parser("flash", help="detect the chip, build and flash the island firmware")
     fl.add_argument("--port", help="serial port (needed only when several boards are plugged in)")
     fl.add_argument("--fresh", action="store_true", help="erase first: a new world")
-    fl.add_argument("--base", action="store_true", help="flash the base station (not built yet, task 2.8)")
+    fl.add_argument("--base", action="store_true", help="flash the base station firmware instead of an island")
     fl.add_argument("--dry-run", action="store_true", help="detect and show the commands, flash nothing")
+    pl = sub.add_parser("pull", help="from the base station: every island's world into worlds/")
+    pl.add_argument("--port", help="serial port of the base")
+    pl.add_argument("--timeout", type=float, default=180.0)
     args = ap.parse_args()
     if args.cmd == "list":
         return cmd_list(args)
+    if args.cmd == "pull":
+        return cmd_pull(args)
     if args.cmd == "flash":
         return cmd_flash(args)
     ap.print_help()

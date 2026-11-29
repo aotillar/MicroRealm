@@ -88,6 +88,19 @@ class ChronicleTape {
                     bool& out_eof,
                     uint16_t& out_rec_count);
 
+  // Tape sync (schemas.md 3a): read packed records from the position (seq, off),
+  // where seq is a sector's sector_seq and off the byte offset in it; (0, 0) or a
+  // position older than the oldest sector starts at the oldest record. Returns the
+  // bytes written and the position just past them; eof when that is the head.
+  size_t read_from(uint32_t seq,
+                   uint32_t off,
+                   uint8_t* out_buf,
+                   size_t max_bytes,
+                   uint32_t& next_seq,
+                   uint32_t& next_off,
+                   uint16_t& out_rec_count,
+                   bool& out_eof);
+
   bool clear_all();
 
   bool is_ready() const { return part_ != nullptr; }

@@ -39,6 +39,7 @@ struct HostAckCommand {
   bool valid = false;
   uint32_t ack_events_count = 0u;
   uint8_t flags = 0u;
+  uint8_t board_index = 0u;  // base station: which archived board REQ_SNAPSHOT/REQ_TAPE serve
   uint16_t tick_ms_override = 0u;
   uint32_t unix_epoch_sec = 0u;
 };

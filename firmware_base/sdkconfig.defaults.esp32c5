@@ -1,0 +1,2 @@
+# ESP32-C5 as a base: 8 MB flash (the archive partition still ends at 4 MB for now)
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y

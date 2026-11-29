@@ -444,6 +444,71 @@ size_t ChronicleTape::read_chunk(uint32_t& cursor_sector,
   return written;
 }
 
+size_t ChronicleTape::read_from(uint32_t seq,
+                                uint32_t off,
+                                uint8_t* out_buf,
+                                size_t max_bytes,
+                                uint32_t& next_seq,
+                                uint32_t& next_off,
+                                uint16_t& out_rec_count,
+                                bool& out_eof) {
+  out_rec_count = 0u;
+  out_eof = true;
+  next_seq = seq;
+  next_off = off;
+  if (part_ == nullptr || num_sectors_ == 0u) return 0u;
+
+  TapeSectorHeader head_hdr{};
+  if (!read_sector_header(head_sector_, head_hdr)) return 0u;
+  const uint32_t head_seq = head_hdr.sector_seq;
+
+  // Find the sector holding seq, walking from the oldest towards the head.
+  uint32_t sector = oldest_sector_;
+  uint32_t offset = TAPE_SECTOR_HEADER_BYTES;
+  uint32_t remaining = 0u;
+  uint32_t first_remaining = 0u;
+  reset_read_cursor(nullptr, nullptr, &first_remaining);
+  bool found = false;
+  {
+    uint32_t s = oldest_sector_;
+    for (uint32_t k = 0; k < first_remaining; k++) {
+      TapeSectorHeader h{};
+      if (read_sector_header(s, h) && h.sector_seq == seq && seq != 0u) {
+        sector = s;
+        offset = off < TAPE_SECTOR_HEADER_BYTES ? TAPE_SECTOR_HEADER_BYTES : off;
+        remaining = first_remaining - k;
+        found = true;
+        break;
+      }
+      s = (s + 1u) % num_sectors_;
+      if ((k & 15u) == 15u) vTaskDelay(1);
+    }
+  }
+  if (!found) {
+    if (seq != 0u && seq >= head_seq) {  // already at (or past) the head: nothing new
+      next_seq = head_seq;
+      next_off = seq == head_seq ? off : head_offset_;
+      return 0u;
+    }
+    sector = oldest_sector_;  // older than the tape holds, or a new world: from the start
+    offset = TAPE_SECTOR_HEADER_BYTES;
+    remaining = first_remaining;
+  }
+
+  bool eof = false;
+  const size_t n = read_chunk(sector, offset, remaining, out_buf, max_bytes, eof, out_rec_count);
+  if (eof) {
+    next_seq = head_seq;
+    next_off = head_offset_;
+  } else {
+    TapeSectorHeader h{};
+    next_seq = read_sector_header(sector, h) ? h.sector_seq : head_seq;
+    next_off = offset;
+  }
+  out_eof = eof || (next_seq == head_seq && next_off >= head_offset_);
+  return n;
+}
+
 bool ChronicleTape::clear_all() {
   if (part_ == nullptr || num_sectors_ == 0u) return false;
   uint32_t erased = 0u;

@@ -154,15 +154,52 @@ typedef struct __attribute__((packed)) {
 
 ---
 
+## 3a. Tape Sync (`TB` packets, island ↔ base station, `tasks.md` 3.4)
+ESP-NOW broadcast frames on the islands' fixed channel, told apart by `magic`: `0x5443` ("TC") is a sea-lane `ArchipelagoPacket`, `0x5442` ("TB") is tape sync, anything else is dropped before it reaches the tape (`tasks.md` 3.5). `TB` frames never reach `ArchipelagoNode` and are never recorded, so the simulation can't tell a base exists.
+
+Header (12 B), then a message body:
+```c
+typedef struct __attribute__((packed)) {
+    uint16_t magic;      // 0x5442 "TB"
+    uint8_t  ver;        // 1
+    uint8_t  type;       // TbType
+    uint32_t src_id;     // sender's board id (MAC bytes 2..5, like WorldHeader.board_id)
+    uint32_t dst_id;     // 0 = everyone
+} TbHeader;
+```
+| `type` | From | Body | Meaning |
+| :--- | :--- | :--- | :--- |
+| 1 `HELLO` | base | `[unix_sec:u32]` (0 = base has no clock) | every 2 s; "a base is here" |
+| 2 `OFFER` | island | `[world_seed:u32][tick:u32]` | "I have tape for you" |
+| 3 `CURSOR` | base | `[world_seed:u32][seq:u32][off:u32][flags:u8]` | where the base's copy ends; send from here. `flags` bit0 = archive full |
+| 4 `DATA` | island | `[world_seed:u32][seq:u32][off:u32][next_seq:u32][next_off:u32][count:u16][len:u8][eof:u8][records: len ≤ 200]` | packed `TapeRecord`s (exactly as in `TAPE_CHUNK`) from `(seq, off)` up to `(next_seq, next_off)` |
+| 5 `SNAP` | island | `[world_seed:u32][tick:u32][part:u8][parts:u8][len:u8][pad:u8][bytes: len ≤ 200]` | `WorldState` in 19 parts of ≤ 200 B |
+| 6 `SNAP_ACK` | base | `[world_seed:u32][part:u8]` | next part please |
+
+A tape position is `(seq, off)`: `seq` is the tape sector's `sector_seq` (it only grows), `off` the byte offset in that sector (16 = first record). It survives wrap-around: a cursor older than the island's oldest sector starts at the oldest.
+
+Flow, stop-and-wait, every step idempotent:
+1. The island hears `HELLO`. If it has a home base (NVS `home_base`) and this isn't it, it ignores it. If `unix_sec > 0` and the island hasn't had a clock for 30 min, it appends a `SESSION` with flag `0x01` (the clock hand-off, `tasks.md` 3.7). If it hasn't synced in 10 min, it sends `OFFER`.
+2. The base answers `CURSOR` with the end of its copy of `(board, world_seed)` (`(0, 0)` for a new world: start at the island's oldest record). The first `CURSOR` makes this base the island's home (NVS).
+3. The island sends `DATA` from the cursor. The base appends it only if `(seq, off)` equals its cursor, then answers `CURSOR(next)`. Anything else gets the current `CURSOR` again, so a lost or repeated packet just resends.
+4. When `DATA` has `eof` and nothing new, the island sends `SNAP` parts 0..18, each answered by `SNAP_ACK`. The base keeps the complete snapshot.
+5. No reply in 1.5 s: resend the last packet, up to 5 times, then give up until the next `HELLO`. The island never frees tape for the base: the tape is a ring that overwrites its oldest sector anyway.
+
+### 3b. Base archive (`firmware_base/`, partition `archive`, subtype `0x42`)
+- Sectors 0..15 (64 KB): snapshot slots, two 4 KB sectors per board slot (8 slots), written alternately: `[magic:u32 "TBSN"][seq:u32][board_id:u32][world_seed:u32][tick:u32][unix:u32][crc32:u32][WorldState 3,648 B]`. The higher valid `seq` wins.
+- Sector 16 on: an append-only log of tape entries, never rewritten: `[magic:u16 0xA51C][slot:u8][pad:u8][len:u16][crc16:u16]` + `[board_id:u32][world_seed:u32][seq:u32][off:u32][next_seq:u32][next_off:u32][count:u16][pad:u16][records...]`. The log ends at the first erased header. At boot the base rebuilds each slot's cursor from its last entry. A full log stops archiving (`CURSOR` flag bit0); about 2.8 MB, ~200 board-days at today's ~12 KB per day.
+- Serving: `REQ_TAPE` with `board_index` streams that slot's records as ordinary `TAPE_CHUNK` frames, `REQ_SNAPSHOT` its latest snapshot as `WORLD_STATE`, so `tape_dump.py --board N`, `tape_report.mjs` and the dashboard read a base like a docked board.
+
 ## 4. USB-Serial-JTAG Wire Framing (COBS + CRC-16)
 Every binary frame sent between ESP32 and PC Chronicler is encoded with **Consistent Overhead Byte Stuffing (COBS)** delimited by a single `0x00` byte:
 `[FrameType: 1 B][PayloadLen: 2 B LE][Payload: N B][CRC16-CCITT: 2 B LE]` -> COBS encode -> append `0x00`.
 - `0x01`: Full `WorldState` snapshot (3,648 B)
 - `0x02`: `HistEvent` batch (1..64 × 16 B)
 - `0x03`: `Annals` dump (1..128 × 16 B)
-- `0x04`: `ACK` (`[ack_events_count:u32][flags:u8][pad:u8][tick_ms_override:u16]` + optional `[unix_epoch_sec:u32]` when `SET_CLOCK=0x80`). Flags: `0x01=REQ_SNAPSHOT`, `0x02=REQ_ANNALS`, `0x04=REQ_TELEMETRY`, `0x08=REQ_CHECKPOINT`, `0x10=SET_TICK_MS`, `0x20=REQ_TAPE`, `0x40=CLEAR_TAPE`, `0x80=SET_CLOCK`
+- `0x04`: `ACK` (`[ack_events_count:u32][flags:u8][board_index:u8][tick_ms_override:u16]` + optional `[unix_epoch_sec:u32]` when `SET_CLOCK=0x80`). Flags: `0x01=REQ_SNAPSHOT`, `0x02=REQ_ANNALS`, `0x04=REQ_TELEMETRY`, `0x08=REQ_CHECKPOINT`, `0x10=SET_TICK_MS`, `0x20=REQ_TAPE`, `0x40=CLEAR_TAPE`, `0x80=SET_CLOCK`
 - `0x05`: Telemetry/Health (`min_free_heap`, `stack_hwm`, `espnow_tx_drops`)
 - `0x06`: `TAPE_CHUNK` (`[chunk_seq:u32][flags:u16 (bit0=EOF)][count:u16][packed TapeRecords...]`)
+- `0x07`: `BASE_INDEX` (base station only, sent with telemetry): `[count:u8][pad:3]` then `count` × 24 B `[board_id:u32][world_seed:u32][snapshot_tick:u32][snapshot_unix:u32][tape_bytes:u32][last_sync_unix:u32]`. `board_index` in an `ACK` picks which entry `REQ_SNAPSHOT` and `REQ_TAPE` serve (islands ignore it; it was padding).
 
 ---
 

@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <cstddef>
 #include <cstring>
 
 #include "esp_event.h"
@@ -12,6 +13,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "nvs.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
@@ -22,6 +24,7 @@
 #include "sim_core/math.hpp"
 #include "transport/chronicle_tape.hpp"
 #include "transport/espnow_transport.hpp"
+#include "transport/tape_sync.hpp"
 #include "transport/flash_ring.hpp"
 #include "transport/usb_serial_transport.hpp"
 
@@ -431,6 +434,201 @@ void sim_task(void* arg) {
   }
 }
 
+
+// ---- Tape sync with the home base station (schemas.md 3a, tasks.md 3.4-3.7) ----------
+// Runs in io_radio_task, never touches WorldState except to copy a snapshot, and is
+// never recorded: the world can't tell a base exists.
+namespace island_sync {
+
+constexpr int64_t RESEND_US = 1500000LL;
+constexpr uint8_t MAX_RETRIES = 5u;
+constexpr int64_t RESYNC_US = 10LL * 60LL * 1000000LL;  // while home, sync every 10 min
+constexpr int64_t CLOCK_EVERY_US = 30LL * 60LL * 1000000LL;
+constexpr uint8_t SNAP_PARTS =
+    static_cast<uint8_t>((sizeof(sim_core::WorldState) + transport::TB_SNAP_PART_BYTES - 1u) /
+                         transport::TB_SNAP_PART_BYTES);
+
+enum class State : uint8_t { IDLE, OFFERED, SENDING, SNAP };
+
+State state = State::IDLE;
+uint32_t home_base = 0u;
+uint32_t base_id = 0u;
+bool clock_set = false;
+int64_t last_clock_us = 0;
+bool ever_done = false;
+int64_t last_done_us = 0;
+int64_t last_tx_us = 0;
+uint8_t retries = 0u;
+uint8_t snap_part = 0u;
+uint8_t last_pkt[sim_core::ARCHIPELAGO_PACKET_MAX_SIZE]{};
+size_t last_len = 0u;
+sim_core::WorldState snapshot{};
+transport::TbData data_buf{};
+
+void load_home() {
+  nvs_handle_t h;
+  if (nvs_open("tinyciv", NVS_READONLY, &h) == ESP_OK) {
+    nvs_get_u32(h, "home_base", &home_base);
+    nvs_close(h);
+  }
+}
+
+void save_home(uint32_t id) {
+  home_base = id;
+  nvs_handle_t h;
+  if (nvs_open("tinyciv", NVS_READWRITE, &h) == ESP_OK) {
+    nvs_set_u32(h, "home_base", id);
+    nvs_commit(h);
+    nvs_close(h);
+  }
+}
+
+void send(const void* pkt, size_t len) {
+  std::memcpy(last_pkt, pkt, len);
+  last_len = len;
+  retries = 0u;
+  last_tx_us = esp_timer_get_time();
+  g_espnow.enqueue_tx(last_pkt, last_len);
+}
+
+uint32_t my_id() { return g_engine.state.header.board_id; }
+uint32_t my_seed() { return g_engine.state.header.world_seed; }
+
+void send_snap_part() {
+  transport::TbSnap m{};
+  transport::tb_header(m.h, transport::TbType::SNAP, my_id(), base_id);
+  m.world_seed = snapshot.header.world_seed;
+  m.tick = snapshot.header.tick;
+  m.part = snap_part;
+  m.parts = SNAP_PARTS;
+  const size_t start = static_cast<size_t>(snap_part) * transport::TB_SNAP_PART_BYTES;
+  const size_t left = sizeof(sim_core::WorldState) - start;
+  m.len = static_cast<uint8_t>(left < transport::TB_SNAP_PART_BYTES ? left : transport::TB_SNAP_PART_BYTES);
+  std::memcpy(m.bytes, reinterpret_cast<const uint8_t*>(&snapshot) + start, m.len);
+  send(&m, offsetof(transport::TbSnap, bytes) + m.len);
+}
+
+void finish() {
+  state = State::IDLE;
+  ever_done = true;
+  last_done_us = esp_timer_get_time();
+}
+
+void on_hello(const transport::TbHello& m) {
+  if (home_base != 0u && m.h.src_id != home_base) return;  // someone else's base
+  const int64_t now = esp_timer_get_time();
+  if (m.unix_sec > 0u && (!clock_set || now - last_clock_us > CLOCK_EVERY_US)) {
+    // Clock hand-off (tasks.md 3.7): the same SESSION 0x01 record as a USB SET_CLOCK.
+    uint32_t cur_tick = 0u;
+    if (xSemaphoreTake(g_state_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+      cur_tick = g_engine.state.header.tick;
+      xSemaphoreGive(g_state_mutex);
+      g_wall_epoch_sec = m.unix_sec;
+      g_wall_epoch_tick = cur_tick;
+      if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        g_chronicle_tape.append_session(cur_tick, g_reset_reason, 0x01u, m.unix_sec);
+        xSemaphoreGive(g_tape_mutex);
+        clock_set = true;
+        last_clock_us = now;
+      }
+    }
+  }
+  if (state == State::IDLE && (!ever_done || now - last_done_us > RESYNC_US)) {
+    base_id = m.h.src_id;
+    transport::TbOffer o{};
+    transport::tb_header(o.h, transport::TbType::OFFER, my_id(), base_id);
+    o.world_seed = my_seed();
+    o.tick = g_engine.state.header.tick;
+    state = State::OFFERED;
+    send(&o, sizeof(o));
+  }
+}
+
+void on_cursor(const transport::TbCursor& m) {
+  if (state == State::IDLE || m.h.src_id != base_id || m.world_seed != my_seed()) return;
+  if (home_base == 0u) save_home(base_id);
+  if ((m.flags & transport::TB_CURSOR_FLAG_FULL) != 0u) {
+    finish();
+    return;
+  }
+  transport::TbData& d = data_buf;
+  d = transport::TbData{};
+  transport::tb_header(d.h, transport::TbType::DATA, my_id(), base_id);
+  d.world_seed = my_seed();
+  d.seq = m.seq;
+  d.off = m.off;
+  uint32_t next_seq = m.seq, next_off = m.off;
+  uint16_t count = 0u;
+  bool eof = true;
+  size_t n = 0u;
+  if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(50)) != pdTRUE) return;  // the resend timer retries
+  n = g_chronicle_tape.read_from(m.seq, m.off, d.records, sizeof(d.records), next_seq, next_off, count, eof);
+  xSemaphoreGive(g_tape_mutex);
+  if (n == 0u) {
+    // The base has everything: send the world as it stands now.
+    if (xSemaphoreTake(g_state_mutex, pdMS_TO_TICKS(50)) != pdTRUE) return;
+    std::memcpy(&snapshot, &g_engine.state, sizeof(sim_core::WorldState));
+    xSemaphoreGive(g_state_mutex);
+    snapshot.header.crc32 = sim_core::crc32_with_zero_range(
+        reinterpret_cast<const uint8_t*>(&snapshot), sizeof(sim_core::WorldState), 40u, 4u);
+    snap_part = 0u;
+    state = State::SNAP;
+    send_snap_part();
+    return;
+  }
+  d.next_seq = next_seq;
+  d.next_off = next_off;
+  d.count = count;
+  d.len = static_cast<uint8_t>(n);
+  d.eof = eof ? 1u : 0u;
+  state = State::SENDING;
+  send(&d, offsetof(transport::TbData, records) + n);
+}
+
+void on_snap_ack(const transport::TbSnapAck& m) {
+  if (state != State::SNAP || m.h.src_id != base_id || m.part != snap_part) return;
+  snap_part++;
+  if (snap_part >= SNAP_PARTS) {
+    finish();
+    return;
+  }
+  send_snap_part();
+}
+
+void poll() {
+  transport::EspNowPacketItem it{};
+  while (g_espnow.pop_sync(it)) {
+    if (it.len < sizeof(transport::TbHeader)) continue;
+    transport::TbHeader h{};
+    std::memcpy(&h, it.data, sizeof(h));
+    if (h.src_id == my_id() || (h.dst_id != 0u && h.dst_id != my_id())) continue;
+    if (h.type == transport::TbType::HELLO && it.len >= sizeof(transport::TbHello)) {
+      transport::TbHello m{};
+      std::memcpy(&m, it.data, sizeof(m));
+      on_hello(m);
+    } else if (h.type == transport::TbType::CURSOR && it.len >= sizeof(transport::TbCursor)) {
+      transport::TbCursor m{};
+      std::memcpy(&m, it.data, sizeof(m));
+      on_cursor(m);
+    } else if (h.type == transport::TbType::SNAP_ACK && it.len >= sizeof(transport::TbSnapAck)) {
+      transport::TbSnapAck m{};
+      std::memcpy(&m, it.data, sizeof(m));
+      on_snap_ack(m);
+    }
+  }
+  if (state != State::IDLE && esp_timer_get_time() - last_tx_us > RESEND_US) {
+    if (retries >= MAX_RETRIES) {
+      state = State::IDLE;  // try again at the next HELLO
+      return;
+    }
+    retries++;
+    last_tx_us = esp_timer_get_time();
+    g_espnow.enqueue_tx(last_pkt, last_len);
+  }
+}
+
+}  // namespace island_sync
+
 void io_radio_task(void* arg) {
   (void)arg;
   esp_task_wdt_add(nullptr);
@@ -442,6 +640,7 @@ void io_radio_task(void* arg) {
     esp_task_wdt_reset();
 
     g_espnow.pump_tx();
+    island_sync::poll();
 
     transport::HostAckCommand cmd{};
     while (g_usb.poll_rx(cmd)) {
@@ -629,6 +828,7 @@ extern "C" void app_main(void) {
     g_chronicle_tape.append_session(0u, g_reset_reason, 0x00u, 0u);
   }
 
+  island_sync::load_home();
   g_usb.init();
   g_state_mutex = xSemaphoreCreateMutex();
   g_tape_mutex = xSemaphoreCreateMutex();

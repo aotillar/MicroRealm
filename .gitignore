@@ -9,3 +9,4 @@ __pycache__/
 # desktop worlds from `npm run world` (personal tapes)
 worlds/
 firmware/build_*/
+firmware_base/build_*/

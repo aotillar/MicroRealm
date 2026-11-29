@@ -8,6 +8,7 @@
 #include "esp_wifi.h"
 #include "freertos/task.h"
 #include "soc/soc_caps.h"
+#include "transport/tape_sync.hpp"
 
 namespace transport {
 
@@ -23,10 +24,21 @@ void EspNowTransport::on_recv_cb(const esp_now_recv_info_t* info, const uint8_t*
       static_cast<size_t>(data_len) > sim_core::ARCHIPELAGO_PACKET_MAX_SIZE) {
     return;
   }
+  // Sort by magic (schemas.md 3a, tasks.md 3.5): sea-lane packets ("TC") go to the
+  // simulation, tape-sync packets ("TB") to the sync handler, anything else (other
+  // ESP-NOW gear nearby) is dropped and never reaches the tape.
+  const bool is_tc = data_len >= 2 && data[0] == (sim_core::ARCHIPELAGO_MAGIC & 0xFFu) &&
+                     data[1] == (sim_core::ARCHIPELAGO_MAGIC >> 8);
+  const bool is_tb = transport::tb_is(data, static_cast<size_t>(data_len));
+  if (!is_tc && !is_tb) {
+    g_instance->rx_foreign_++;
+    return;
+  }
   EspNowPacketItem item{};
   item.len = static_cast<uint16_t>(data_len);
   std::memcpy(item.data, data, static_cast<size_t>(data_len));
-  if (xQueueSend(g_instance->rx_queue_, &item, 0) == pdTRUE) {
+  QueueHandle_t q = is_tc ? g_instance->rx_queue_ : g_instance->sync_queue_;
+  if (q != nullptr && xQueueSend(q, &item, 0) == pdTRUE) {
     g_instance->rx_ok_++;
   }
 }
@@ -116,6 +128,9 @@ bool EspNowTransport::init(uint8_t channel) {
   if (tx_queue_ == nullptr) {
     tx_queue_ = xQueueCreate(TX_QUEUE_DEPTH, sizeof(EspNowPacketItem));
   }
+  if (sync_queue_ == nullptr) {
+    sync_queue_ = xQueueCreate(SYNC_QUEUE_DEPTH, sizeof(EspNowPacketItem));
+  }
   if (rx_queue_ == nullptr || tx_queue_ == nullptr) {
     return false;
   }
@@ -145,6 +160,11 @@ bool EspNowTransport::enqueue_tx(const uint8_t* data, size_t len) {
     return false;
   }
   return true;
+}
+
+bool EspNowTransport::pop_sync(EspNowPacketItem& out_item) {
+  if (sync_queue_ == nullptr) return false;
+  return xQueueReceive(sync_queue_, &out_item, 0) == pdTRUE;
 }
 
 bool EspNowTransport::pop_rx(EspNowPacketItem& out_item) {

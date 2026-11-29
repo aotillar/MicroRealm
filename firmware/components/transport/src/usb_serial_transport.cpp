@@ -151,6 +151,7 @@ bool UsbSerialTransport::poll_rx(HostAckCommand& out_cmd) {
               (static_cast<uint32_t>(payload[2]) << 16) |
               (static_cast<uint32_t>(payload[3]) << 24);
           out_cmd.flags = payload[4];
+          out_cmd.board_index = payload[5];
           out_cmd.tick_ms_override =
               static_cast<uint16_t>(payload[6] | (static_cast<uint16_t>(payload[7]) << 8));
           if (plen >= 12u) {

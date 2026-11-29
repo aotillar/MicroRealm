@@ -30,6 +30,7 @@ class EspNowTransport {
  public:
   static constexpr uint32_t RX_QUEUE_DEPTH = 16u;
   static constexpr uint32_t TX_QUEUE_DEPTH = 16u;
+  static constexpr uint32_t SYNC_QUEUE_DEPTH = 8u;
   static constexpr int64_t DEADMAN_TIMEOUT_US = 2000000LL; // 2 seconds
 
   // Every Tiny Civ board (and the base station) sits on one fixed channel, so
@@ -37,6 +38,9 @@ class EspNowTransport {
   bool init(uint8_t channel = 1u);
   bool enqueue_tx(const uint8_t* data, size_t len);
   bool pop_rx(EspNowPacketItem& out_item);
+  // Tape-sync ("TB") frames, kept apart from the sea lanes (schemas.md 3a).
+  bool pop_sync(EspNowPacketItem& out_item);
+  uint32_t rx_foreign() const { return rx_foreign_; }
   void pump_tx();
 
   EspNowStats get_stats() const;
@@ -56,6 +60,7 @@ class EspNowTransport {
 
   QueueHandle_t rx_queue_ = nullptr;
   QueueHandle_t tx_queue_ = nullptr;
+  QueueHandle_t sync_queue_ = nullptr;
 
   volatile bool tx_in_flight_ = false;
   volatile bool last_tx_ok_ = true;
@@ -66,6 +71,7 @@ class EspNowTransport {
   uint32_t tx_ok_ = 0u;
   uint32_t tx_drops_ = 0u;
   uint32_t rx_ok_ = 0u;
+  uint32_t rx_foreign_ = 0u;
   uint16_t recoveries_ = 0u;
   std::atomic<uint32_t> overheard_{0u};
 };

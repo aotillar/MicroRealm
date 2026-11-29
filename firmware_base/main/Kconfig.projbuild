@@ -1,0 +1,6 @@
+menu "Tiny Civilizations Base Station"
+    config TINYCIV_ESPNOW_CHANNEL
+        int "ESP-NOW channel shared by every board and the base station"
+        range 1 13
+        default 1
+endmenu
