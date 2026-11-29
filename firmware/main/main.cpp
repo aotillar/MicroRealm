@@ -55,7 +55,7 @@ bool g_flash_recovered = false;
 bool g_wifi_rf_ready = false;
 uint8_t g_reset_reason = 0u;
 
-// Radio weather (tasks.md 2.2): baseline level and when the counting window opened.
+// Radio weather (tasks.md 3.2): baseline level and when the counting window opened.
 int32_t g_env_baseline = 0;
 bool g_env_baseline_init = false;
 int64_t g_env_window_start_us = 0;
@@ -359,7 +359,7 @@ void sim_task(void* arg) {
         const uint32_t cur_tick = g_engine.state.header.tick;
 
         // Every input is recorded before it's applied, and one that can't be
-        // recorded isn't applied at all, so replay stays exact (tasks.md 3.5,
+        // recorded isn't applied at all, so replay stays exact (`history.md` 3.5,
         // sim-invariants rule 7): a packet is dropped, as if lost at sea.
         transport::EspNowPacketItem rx_item{};
         while (g_espnow.pop_rx(rx_item)) {
@@ -570,7 +570,7 @@ extern "C" void app_main(void) {
   if (g_flash_ring.load_latest(g_checkpoint_copy, &recovered_seq, &g_peer_table, &g_chronicle_cursor)) {
     g_engine.load_state(g_checkpoint_copy);
     if (g_chronicle_cursor.magic == transport::CHRONICLE_CURSOR_MAGIC) {
-      // Same ring slots and causal links as an uninterrupted run (tasks.md 3.7).
+      // Same ring slots and causal links as an uninterrupted run (`history.md` 3.7).
       g_engine.events.rolling_head = g_chronicle_cursor.rolling_head;
       g_engine.events.rolling_count = 0u;
       g_engine.events.total_written = g_chronicle_cursor.total_written;
@@ -622,7 +622,7 @@ extern "C" void app_main(void) {
     g_engine.init(seed, board_id);
     g_flash_recovered = false;
     // A new world gets a new tape: records left by a previous world would
-    // replay into this one (tasks.md 3.4). Cheap on a fresh board (only
+    // replay into this one (`history.md` 3.4). Cheap on a fresh board (only
     // written sectors are erased); after a lost checkpoint the old world can't
     // be resumed anyway.
     g_chronicle_tape.clear_all();

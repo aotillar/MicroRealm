@@ -115,7 +115,7 @@ const replay = new TapeReplay(engine, records, { onStep: () => ledger.observe(en
 replay.advanceTo(boardTick);
 const packets = records.filter((r) => r.type === T.PACKET).length;
 
-// auxRef (causal link) is compared separately: it resets on the board at every wake (tasks.md 3.7).
+// auxRef (causal link) is compared separately: it resets on the board at every wake (`history.md` 3.7).
 const sigNoAux = (e) => [e.tick, e.eventType, e.salience, e.causeTag, e.actorA, e.actorB, e.regionId, e.eraId, e.magA, e.magB].join(':');
 const tapeSigs = evRecs.map(sigNoAux);
 const replaySigs = replayed.filter((e) => e.tick <= Math.max(...ticks)).map(sigNoAux);

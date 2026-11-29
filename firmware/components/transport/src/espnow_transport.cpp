@@ -162,7 +162,7 @@ void EspNowTransport::pump_tx() {
   }
 
   // No channel sweep: two lone boards hopping 1..13 in lockstep stay a fixed
-  // number of channels apart and may never hear each other (tasks.md 3.8).
+  // number of channels apart and may never hear each other (`history.md` 3.8).
 
   if (tx_in_flight_ || tx_queue_ == nullptr) {
     return;

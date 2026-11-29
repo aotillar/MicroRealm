@@ -220,7 +220,7 @@ Seasons change which land is valuable. Drought hurts plains and deserts; Ice hur
 | **Golden Age** | average prosperity ≥ 2,800 and wars ≤ ⅔ of realms |
 | **Age of Legends** | anything else |
 
-All four eras now occur, roughly Legends 40%, Golden 30%, Ash 18%, Twilight 13% (§11). On the board, the radio weather also bends the seasons: how much Wi-Fi traffic the board overhears on its channel, against its own running average. Busy airwaves (4× usual, a town or an office) push the next season to **Drought**; quiet ones (¼ of usual, home at night, outdoors) push it to **Ice**. It works the same on every Wi-Fi ESP32 (`tasks.md` 2.2); before that, the chip's temperature did this job on chips that have a sensor.
+All four eras now occur, roughly Legends 40%, Golden 30%, Ash 18%, Twilight 13% (§11). On the board, the radio weather also bends the seasons: how much Wi-Fi traffic the board overhears on its channel, against its own running average. Busy airwaves (4× usual, a town or an office) push the next season to **Drought**; quiet ones (¼ of usual, home at night, outdoors) push it to **Ice**. It works the same on every Wi-Fi ESP32 (`tasks.md` 3.2); before that, the chip's temperature did this job on chips that have a sensor.
 
 ### Landmarks (places that last)
 Up to **4 landmarks** can exist at once, stored in the world header:
@@ -523,7 +523,7 @@ Board A ran alone for 72 simulated hours, then a fresh Board B connected. All 10
 | 1. Simulation engine + 100-seed soak harness | ✅ done (100/100 on current balance) |
 | 2. PC map, story sifter, Gazette, tuning dashboard | ✅ done |
 | 3. Virtual multi-board archipelago | ✅ done (10/10) |
-| 4. C++ port, flash ring, USB/COBS + ESP-NOW transport | ✅ done; C++ ↔ JS parity on 5 golden seeds. The 24 h burn-in moved to `tasks.md` Phase 0 |
+| 4. C++ port, flash ring, USB/COBS + ESP-NOW transport | ✅ done; C++ ↔ JS parity on 5 golden seeds. The 24 h burn-in moved to the hardware validation phase, now in `history.md` |
 | 5. Live RF entropy mixing, Gazette archive | ✅ done |
 | 6. Pocket world: chronicle tape, exact recovery, simulation batch, storytelling | ✅ done in software; boot replay fixed on top (live order, muted TX, catch-up chunks, saved schedule, −32 KB RAM) |
 
@@ -645,7 +645,7 @@ Radio noise has a better home **as weather, not as dice.** Measure real channel 
 *Added 2026-11-28. Design notes for the project's real use case: a world you carry all day and check in on later.*
 
 > [!NOTE]
-> **Status (`bb86640`):** built in software as Phase 6. The chronicle tape (1.5 MB, not the 2 MB proposed below), exact recovery, saved neighbors, Long Night, temperature seasons, the clock mapper and the seed + tape timelapse all exist. Not yet proven on hardware (`tasks.md` Phase 0). The timelapse was exact for solo boards only until Phase 3 (`tasks.md` 3.1–3.3); it now replays sea-lane packets and Genesis catch-up too.
+> **Status (`bb86640`):** built in software as Phase 6. The chronicle tape (1.5 MB, not the 2 MB proposed below), exact recovery, saved neighbors, Long Night, temperature seasons, the clock mapper and the seed + tape timelapse all exist. Not yet proven on hardware (`history.md`, hardware validation). The timelapse was exact for solo boards only until Phase 3 (`history.md` 3.1–3.3); it now replays sea-lane packets and Genesis catch-up too.
 
 ### The idea
 The appeal isn't randomness. It's that **this world lived through your day**. You carry a board around, and in the evening (or a week later) you open the Gazette or a timelapse to see what unfolded in your pocket. The inspirations are the Rick and Morty microverse battery and the French project Microcontrôland.
@@ -685,7 +685,7 @@ Expect **a few power-offs a day**: unplugging, swapping between bank and car, th
 | Neighbor boards | Forgotten; duplicate "First Contact" | Saved with the snapshot, along with the fleet schedule |
 | Time | Unknown | Still unknown without an RTC; the PC anchors sessions on docking |
 
-Before Phase 6, a few cuts a day meant losing most of each day's story. The tape fixes that, pending the hardware proof in `tasks.md` 0.1.
+Before Phase 6, a few cuts a day meant losing most of each day's story. The tape fixes that, pending the hardware proof in `history.md` 0.1.
 
 ### The fix: internal flash as the chronicle tape
 
@@ -741,7 +741,7 @@ How often the power goes off can become part of the story: a day of many cuts co
 | Session length (uptime) | ✅ free | Long uninterrupted days → stable golden ages |
 | Neighbor boards in range | ✅ built | Sea lanes open, close and reopen; reunion lore |
 | T5.1 radio noise | ✅ built and recorded | Uniqueness |
-| Radio weather (overheard Wi-Fi traffic, sampled hourly; replaced chip temperature in `tasks.md` 2.2) | 🟨 built, not yet on hardware | Seasons: busy airwaves = drought, quiet = ice |
+| Radio weather (overheard Wi-Fi traffic, sampled hourly; replaced chip temperature in `tasks.md` 3.2) | 🟨 built, not yet on hardware | Seasons: busy airwaves = drought, quiet = ice |
 | Wi-Fi networks nearby | 🟨 possible later | Busy city = trade and rumors. Scanning competes with ESP-NOW and costs power. |
 | Battery level | ✗ bank doesn't report it | Later, with a LiPo on the XIAO battery pads |
 | Real clock time | ✗ no RTC | See below |
@@ -771,9 +771,9 @@ The Gazette feels like garble mostly because there's **nothing to attach to**, n
 | # | Step | Needs new hardware? |
 | :--- | :--- | :--- |
 | 1 | ✅ **Chronicle tape** partition: events, noise words, packets, session markers | No |
-| 2 | ✅ **Exact recovery**: snapshot + tape replay, no duplicate events, neighbors saved *(hardware proof: `tasks.md` 0.1)* | No |
+| 2 | ✅ **Exact recovery**: snapshot + tape replay, no duplicate events, neighbors saved *(hardware proof: `history.md` 0.1)* | No |
 | 3 | ✅ **Long Night** event and the "world sleeps / world moved on" rule | No |
-| 4 | ✅ **Dock sync**: PC copies the tape, acknowledges, board clears; PC rebuilds a **tick-by-tick timelapse** from seed + tape *(solo boards; networked: `tasks.md` Phase 3)* | No |
+| 4 | ✅ **Dock sync**: PC copies the tape, acknowledges, board clears; PC rebuilds a **tick-by-tick timelapse** from seed + tape *(solo boards; networked: `history.md`, parity)* | No |
 | 5 | ✅ **Temperature → seasons** | No |
 | 6 | 🟨 **Pacing and identity**: slower world, 5–8 realms, named rulers, storylines (§13) *(identity done; war length and churn: `tasks.md` Phase 1)* | No |
 | 7 | ⬜ Later: SD card, LiPo battery level, RTC, on-board screen (e.g. T-Dongle-S3) | Yes |
@@ -939,7 +939,7 @@ Storage was never the tight limit. A day of tape measured on the real board is ~
 | Optional Wi-Fi Gazette from the base | +~500 lines; the dashboard is ~505 KB and fits in its flash | — |
 
 ### Prerequisites found while planning
-- **One fixed radio channel** (`tasks.md` 3.8, done). Lone boards used to hop channels in lockstep and could miss each other forever; now every board and the base sit on `TINYCIV_ESPNOW_CHANNEL` (default 1).
+- **One fixed radio channel** (`history.md` 3.8, done). Lone boards used to hop channels in lockstep and could miss each other forever; now every board and the base sit on `TINYCIV_ESPNOW_CHANNEL` (default 1).
 - **Check the packet tag before recording** (2.5). Every ESP-NOW frame the board hears was being written to the tape, even other devices' frames.
 - **Handle sync in the radio task** (2.6). Radio frames are only read once per 30 s tick, which is too slow for a back-and-forth.
 

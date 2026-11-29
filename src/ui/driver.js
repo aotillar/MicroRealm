@@ -778,7 +778,7 @@ export class WebSerialDriver extends SimDriver {
     // Chrome raises DTR and RTS on open. Changing those lines resets an ESP32
     // (USB-Serial-JTAG reset logic, or the auto-reset transistors on a bridge
     // board), so drop both together now and keep them low; a docked board must
-    // never get a Long Night (tasks.md 0.3, same as tape_dump.py).
+    // never get a Long Night (`history.md` 0.3, same as tape_dump.py).
     await this._holdLinesLow(port);
     return this.connectStream(port.readable, port.writable, port);
   }

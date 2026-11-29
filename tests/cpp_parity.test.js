@@ -116,7 +116,7 @@ test('2. C++17 sim_core bit-exact CRC32 parity against all 5 Golden Replay Seeds
     const jsMixHex = `0x${jsMix.runTicks(200).toString(16).toUpperCase().padStart(8, '0')}`;
     assert.equal(parsed.mixEntropyCrc32, jsMixHex, 'mixEntropy JS/C++ CRC32 mismatch');
 
-    // Sea lanes (tasks.md 3.3): the same scripted two-island day in both engines.
+    // Sea lanes (`history.md` 3.3): the same scripted two-island day in both engines.
     const sea = runSeaLaneScenario(cfg);
     for (const name of ['elder', 'young']) {
       const b = sea[name];

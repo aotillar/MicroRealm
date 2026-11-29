@@ -9,8 +9,8 @@
     "esp-idf",
     "javascript"
   ],
-  "current_phase": "Phase 1: Pacing (on branch phase1-pacing, waiting on the 3-day Gazette read) with Phase 2 started (2.2 any-chip firmware on main)",
-  "next_action": "Phase 3, 3.9: flash the WROOM island without erasing, let it pass an hourly checkpoint, reset it, dock, and check tape_report shows every event, aux_ref and the CRC equal across the wake. Then Phase 1 on branch phase1-pacing: read the 3-day Gazette, merge, erase-flash the C5 with the new firmware. Then Phase 2, 2.3 (espciv flash).",
+  "current_phase": "Phase 1: Pacing (branch phase1-pacing, ready to merge apart from 1.4) then Phase 2: Reading the World",
+  "next_action": "Phase 2, 2.1: compute the 24 h map diff in world.mjs and tape_report.mjs (terminal Gazettes always say borders held). Also pending: Phase 3, 3.3 test espciv flash on the WROOM; Phase 1 merge of phase1-pacing (designer read the 3-day Gazette and liked it; 1.4 realm count still open) with an erase-flash of the C5 and new hardware fixture tapes.",
   "blocked_by": null,
   "milestones": [
     {
@@ -22,8 +22,8 @@
           "status": "completed"
         },
         {
-          "id": "phase-0",
-          "title": "Phase 0: Hardware validation of the pocket build",
+          "id": "hardware-parity-archive",
+          "title": "Hardware validation of the pocket build and networked replay parity (plan of 2026-11-28, archived in history.md)",
           "status": "completed"
         },
         {
@@ -33,23 +33,23 @@
         },
         {
           "id": "phase-2",
-          "title": "Phase 2: Base station (home archive)",
+          "title": "Phase 2: Reading the World",
           "status": "pending"
         },
         {
           "id": "phase-3",
-          "title": "Phase 3: Networked replay parity",
+          "title": "Phase 3: Base station (home archive)",
           "status": "pending"
         }
       ]
     }
   ],
   "recent_changes": [
+    "Phase 3 (networked parity) passed on the WROOM across a reboot; archived hardware validation and parity to history.md; added Phase 2 Reading the World (back issues from the tape, charts, chain of causes, mechanics probe, why cards, odds, lineage trees, realm biographies, news from abroad, richer grammar, optional local model) ahead of the base station (now Phase 3); espciv list/flash (3.3) written; mock-up at claude.ai/artifact/A1CmZmyJJwkhDicfoPqDhz.",
     "Phase 3 in software: TapeReplay (one replay for every tool, packets + deferred chunked catch-up) makes the C5+WROOM networked tapes replay exactly; C++/JS sea-lane parity scenario with catch-up, missions, storm and reunion; genesis clears the tape; unrecorded packets/noise dropped; chronicle cursor in the checkpoint keeps aux_refs across reboots; 58/58 tests, soaks pass, both chips build.",
     "Phase 0 done: 0.3 passed after a hard reload (dashboard connect/disconnect no longer resets the C5); WROOM island running (UART0 pins routed explicitly, 120 KB free heap) and already in first contact with the C5 over ESP-NOW.",
     "2.2 any-chip firmware built: USB-JTAG or UART0 host link by chip capability (460800 baud on hosts), radio weather (overheard Wi-Fi management frames) replaces the die temperature as ENV records, classic-ESP32 config silences UART0; C5 and ESP32 builds clean; board tape still replays (CRC MATCH); 54/54 tests.",
     "Designer approved radio weather (overheard Wi-Fi frame count) in place of die temperature; the base archives every home island, so the dashboard needs a board picker (2.8).",
-    "0.3 retest still reset the C5 on disconnect (Long Night #23; possibly the cached old page); WebSerialDriver now lowers RTS before DTR so it never passes the esptool reset state; proposed radio weather (overheard Wi-Fi frame count) to replace die temperature on every chip (2.2).",
-    "0.3 first try failed: dashboard disconnect reset the C5 (Long Night #12, replay still matches); WebSerialDriver now holds DTR/RTS low after open and before close, and the port picker lists CP210x/CH340 bridges."
+    "0.3 retest still reset the C5 on disconnect (Long Night #23; possibly the cached old page); WebSerialDriver now lowers RTS before DTR so it never passes the esptool reset state; proposed radio weather (overheard Wi-Fi frame count) to replace die temperature on every chip (2.2)."
   ]
 }

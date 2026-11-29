@@ -206,7 +206,7 @@ typedef struct __attribute__((packed)) {
 Saved with every hourly checkpoint, under the same lock as the `WorldState` copy, so the schedule matches the snapshot's tick. Older 332-byte tables fail the CRC check under this layout and are ignored on boot (peers re-pair via `BEACON`).
 
 ### 5.2a `FlashCheckpointSector.reserved[340..387]` — `PersistedChronicleCursor` (48 B)
-Where the event log stood at the checkpoint, so events re-created during boot replay (and every event after it) get the same ring slots and causal links (`aux_ref`) as an uninterrupted run (`tasks.md` 3.7). Without it, each boot restarted the rolling ring at slot 0 and the causal-link table at 0, so every `aux_ref` after a wake pointed at the wrong event.
+Where the event log stood at the checkpoint, so events re-created during boot replay (and every event after it) get the same ring slots and causal links (`aux_ref`) as an uninterrupted run (`history.md` 3.7). Without it, each boot restarted the rolling ring at slot 0 and the causal-link table at 0, so every `aux_ref` after a wake pointed at the wrong event.
 ```c
 typedef struct __attribute__((packed)) {
     uint32_t magic;                    // 0..3   0x54434343 ("TCCC")
@@ -228,7 +228,7 @@ Saved with the peer table under the same lock. On boot, a valid cursor sets `rol
     - `2 = NOISE`: `4 B` (`uint32_t rf_word` stirred by T5.1)
     - `3 = PACKET`: `20..250 B` (received `ArchipelagoPacket`)
     - `4 = SESSION`: `12 B` (`[reason_boot: u8][flags: u8][reserved: u16][unix_epoch_sec: u32][session_index: u32]`)
-    - `5 = ENV`: `4 B` (`[level: int8][baseline: int8][delta: int8][reserved: u8]`). Radio weather (`tasks.md` 2.2), the same on every Wi-Fi ESP32: once an hour (every 120 ticks) `level = 2·log2(1 + f)`, where `f` is the Wi-Fi management frames per minute overheard on the board's ESP-NOW channel (promiscuous mode); `baseline = (7·baseline + level) / 8`, the first sample after boot (or the last `ENV` replayed) seeds it; `delta = clamp(level − baseline, −15, 15)` is what the engine gets (`set_external_temp_delta`; ±4 = 4× busier/quieter than usual tips the next season to Drought/Ice). Before 2.2 this record was `TEMP` (die temperature in °C, same layout and same `delta` use), so old tapes replay unchanged.
+    - `5 = ENV`: `4 B` (`[level: int8][baseline: int8][delta: int8][reserved: u8]`). Radio weather (`tasks.md` 3.2), the same on every Wi-Fi ESP32: once an hour (every 120 ticks) `level = 2·log2(1 + f)`, where `f` is the Wi-Fi management frames per minute overheard on the board's ESP-NOW channel (promiscuous mode); `baseline = (7·baseline + level) / 8`, the first sample after boot (or the last `ENV` replayed) seeds it; `delta = clamp(level − baseline, −15, 15)` is what the engine gets (`set_external_temp_delta`; ±4 = 4× busier/quieter than usual tips the next season to Drought/Ice). Before `tasks.md` 3.2 this record was `TEMP` (die temperature in °C, same layout and same `delta` use), so old tapes replay unchanged.
 
 ### 5.4 Input Recording & Replay Order (contract for firmware recovery and the PC timelapse)
 Every input that changes the simulation from outside (`PACKET`, `NOISE`, `ENV`) is appended to the tape **before** it is applied, stamped with `cur_tick` = `WorldState.tick` *before* the step it affects. Within one live `sim_task` iteration the order is fixed:
@@ -249,6 +249,6 @@ A replay (firmware boot recovery, or the PC rebuilding a day from seed + tape) m
 - Mute radio TX: those packets were already sent live.
 - Re-apply `LONG_NIGHT` events as above. Skip every other `EVENT` record (`step()` re-creates it), and never re-append events to the tape.
 
-*Status 2026-11-28:* the firmware follows this. Every PC replay (`TapeReplay` in `src/ui/tape_file.js`: `tape_report.mjs`, the timelapse, the dashboard's tape loader, `world.mjs`) follows it, `PACKET` and Genesis catch-up included. Exact on hardware: a solo C5 tape with 7 wakes, the C5's tape with packets from a WROOM island, and the WROOM's with a 2,040-tick catch-up all rebuild the board's WorldState with a matching CRC (`tasks.md` 3.2).
+*Status 2026-11-28:* the firmware follows this. Every PC replay (`TapeReplay` in `src/ui/tape_file.js`: `tape_report.mjs`, the timelapse, the dashboard's tape loader, `world.mjs`) follows it, `PACKET` and Genesis catch-up included. Exact on hardware: a solo C5 tape with 7 wakes, the C5's tape with packets from a WROOM island, and the WROOM's with a 2,040-tick catch-up all rebuild the board's WorldState with a matching CRC (`history.md` 3.2).
 
 **Tape files.** A dock download (`scripts/soak/tape_dump.py`) is JSON: `world_state_hex` (the 3,648 B snapshot) and `tape_chunks_hex` (`TAPE_CHUNK` payloads exactly as streamed over USB), plus `pc_epoch_sec` (dock time, belonging to the snapshot's tick). `npm run world` writes the same format for desktop worlds (`worlds/*.json`), with live noise on by default like a board. `src/ui/tape_file.js` reads and writes it; the dashboard opens any tape file with `?world=<path>` and rebuilds it with `LocalSimDriver.loadTapeWorld()` in this replay order.

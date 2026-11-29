@@ -36,7 +36,7 @@ bool verify_snapshot_resume_parity(uint32_t seed) {
 }
 
 // A board resuming from a checkpoint restores the chronicle cursor (rolling_head,
-// total_written, last_faction_event_; schemas.md 5.2a, tasks.md 3.7). Then every
+// total_written, last_faction_event_; schemas.md 5.2a, `history.md` 3.7). Then every
 // later event lands in the same ring slot with the same aux_ref as a run that
 // never stopped.
 bool verify_chronicle_cursor_resume(uint32_t seed) {
@@ -103,7 +103,7 @@ bool verify_archipelago_smoke() {
 }
 
 // A scripted two-island day, run the way firmware/main/main.cpp's sim_task runs a
-// board (tasks.md 3.3). tests/sea_lane_scenario.js runs the identical scenario in JS;
+// board (`history.md` 3.3). tests/sea_lane_scenario.js runs the identical scenario in JS;
 // cpp_parity.test.js compares the two islands' final CRCs and stats.
 struct Board {
   static constexpr uint32_t RADIO_CAP = 64;

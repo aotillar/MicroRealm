@@ -47,7 +47,7 @@ struct __attribute__((packed)) TapeSessionPayload {
 };
 static_assert(sizeof(TapeSessionPayload) == 12u, "TapeSessionPayload must be 12 bytes");
 
-// Radio weather sample (tasks.md 2.2). Levels are 2*log2 of overheard Wi-Fi
+// Radio weather sample (tasks.md 3.2). Levels are 2*log2 of overheard Wi-Fi
 // management frames per minute, so a delta of 4 is a 4x change from normal.
 struct __attribute__((packed)) TapeEnvPayload {
   int8_t level;

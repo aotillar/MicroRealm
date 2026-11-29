@@ -30,7 +30,7 @@ struct __attribute__((packed)) PersistedPeerTable {
 static_assert(sizeof(PersistedPeerTable) == 340, "PersistedPeerTable must be 340 bytes");
 static_assert(sizeof(PersistedPeerTable) <= 432, "PersistedPeerTable must fit in reserved[432]");
 
-// Where the event log stood at the checkpoint (schemas.md 5.2a, tasks.md 3.7), so
+// Where the event log stood at the checkpoint (schemas.md 5.2a, `history.md` 3.7), so
 // boot replay re-creates events in the same ring slots with the same aux_refs.
 struct __attribute__((packed)) PersistedChronicleCursor {
   uint32_t magic;

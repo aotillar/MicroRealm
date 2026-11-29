@@ -1,4 +1,4 @@
-// Phase 3: seed + tape replays a day exactly even when islands meet (tasks.md 3.1–3.3).
+// Phase 3: seed + tape replays a day exactly even when islands meet (`history.md` 3.1–3.3).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

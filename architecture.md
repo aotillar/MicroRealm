@@ -14,7 +14,7 @@
   - the genesis seed (`esp_fill_random()` on first boot)
   - live RF noise stirred into the PRNG every 12 ticks (`CONFIG_TINYCIV_LIVE_RF_ENTROPY`, on by default)
   - received sea-lane packets
-  - hourly radio weather: how busy the Wi-Fi traffic on the board's channel is against its own average (`ENV`, every Wi-Fi ESP32 alike; was die temperature before `tasks.md` 2.2)
+  - hourly radio weather: how busy the Wi-Fi traffic on the board's channel is against its own average (`ENV`, every Wi-Fi ESP32 alike; was die temperature before `tasks.md` 3.2)
 
   Each input is appended to the tape *before* it is applied (`schemas.md` §5.4). Two boards never share a history, yet any history replays exactly from seed + tape.
 - **The clock only paces.** `sim_task` steps when `tick_ms` has elapsed. Changing speed doesn't change a solo board's history.
@@ -130,8 +130,8 @@ All math is integer / fixed-point with saturating helpers.
 
 | Check | Command | Status (2026-11-28) |
 | :--- | :--- | :--- |
-| Unit + parity tests (schema, sim, chronicler, transport, archive, pocket, C++ parity) | `npm test` | 48/48 |
+| Unit + parity tests (schema, sim, chronicler, transport, archive, pocket, networked replay, C++ parity incl. sea lanes) | `npm test` | 58/58 |
 | Monte Carlo soak: 100 seeds × 20,000 ticks, 5 invariants (no extinction, no permanent megastate, no eternal hugbox, no saturation, story density 0.05–0.50/tick) | `npm run soak` | 100/100, median 0.159 events/tick |
 | Multi-board contact soak: 72 h elder + fresh board | `npm run soak:archipelago` | 10/10 |
-| ESP-IDF build (C5) | `idf.py build` in `firmware/` | clean |
-| Hardware: power-cut recovery, 24 h burn-in | `scripts/soak/hardware_burnin.py` | open (`tasks.md` Phase 0) |
+| ESP-IDF build, any chip | `espciv flash --dry-run` (or `idf.py -B build_<target> -DIDF_TARGET=<target> build` in `firmware/`) | clean for `esp32c5` and `esp32` |
+| Hardware: power-cut recovery, pocket day, dashboard dock | `scripts/soak/tape_dump.py` + `tape_report.mjs` | passed (`history.md`, hardware validation) |

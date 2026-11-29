@@ -196,7 +196,7 @@ export class TapeReplay {
     this.node = new ArchipelagoNode(engine, { ...BOARD_NODE_OPTIONS, transport: { send() {} } });
     engine.attachArchipelago(this.node);
     // Only the current world: a GENESIS session (flags 0) starts a new one, and
-    // anything before the last of them belongs to an earlier world (tasks.md 3.4).
+    // anything before the last of them belongs to an earlier world (`history.md` 3.4).
     const recs = records ?? [];
     let start = 0;
     for (let k = 0; k < recs.length; k++) {

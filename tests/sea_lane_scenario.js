@@ -1,5 +1,5 @@
 // A scripted two-island day, run the way firmware/main/main.cpp's sim_task runs a
-// board (tasks.md 3.3). tests/cpp_parity_runner.cpp runs the identical scenario in
+// board (`history.md` 3.3). tests/cpp_parity_runner.cpp runs the identical scenario in
 // C++ (run_sea_lane_scenario); the parity test compares the two.
 import { SimEngine, ArchipelagoNode } from '../src/sim/index.js';
 import { TapeRecordType } from '../src/ui/cobs.js';

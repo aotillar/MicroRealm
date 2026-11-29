@@ -7,7 +7,7 @@
 #include "soc/soc_caps.h"
 #include "transport/cobs.hpp"
 
-// The host link is chosen by what the chip has, never by board name (tasks.md 2.2):
+// The host link is chosen by what the chip has, never by board name (tasks.md 3.2):
 // the built-in USB-Serial-JTAG port where there is one (C3, C5, C6, S3, ...), else
 // UART0, which a classic ESP32 board (e.g. a WROOM) wires to its USB bridge chip.
 // Same COBS frames either way. On a UART0 board the ESP console is off

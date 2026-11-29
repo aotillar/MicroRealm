@@ -204,7 +204,7 @@ export const TapeRecordType = Object.freeze({
   PACKET: 3,
   SESSION: 4,
   // Environment sample feeding the season clock. Was the die temperature (TEMP);
-  // since tasks.md 2.2 it's radio weather (ENV) on every chip. Same 4-byte layout
+  // since tasks.md 3.2 it's radio weather (ENV) on every chip. Same 4-byte layout
   // [level, baseline, delta, 0]; parsed fields keep their old names (tempC,
   // baselineC, deltaC) so old and new tapes read the same. ENV comes last so
   // reverse lookups name type 5 "ENV".

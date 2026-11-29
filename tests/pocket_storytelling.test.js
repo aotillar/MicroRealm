@@ -191,7 +191,7 @@ test('4. buildTimelapseFrames reproduces live driver state bit-for-bit across re
   assert.equal(replayCrc, liveCrc, 'seed+tape replay CRC32 must match live driver with NOISE+TEMP records');
 });
 
-test('5. Long Night wakes replay idempotently: seed + tape rebuilds the counter byte for byte (tasks.md 3.6)', async () => {
+test('5. Long Night wakes replay idempotently: seed + tape rebuilds the counter byte for byte (`history.md` 3.6)', async () => {
   const { SimEngine } = await import('../src/sim/engine.js');
   const config = await loadBalanceConfig();
   const live = new SimEngine(config);
