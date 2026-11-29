@@ -45,6 +45,7 @@ async function main() {
   const completedWarDurations = [];
   const warHist = new Uint32Array(6); // <1h, 1-3h, 3-6h, 6-12h, 12-24h, >24h
   const warActiveSince = new Int32Array(FACTION_COUNT * FACTION_COUNT);
+  let warsEndedByExtinction = 0; // a side was wiped out before peace
   const borderPairs = new Uint8Array(FACTION_COUNT * FACTION_COUNT);
 
   for (let sIdx = 0; sIdx < SEEDS; sIdx++) {
@@ -140,6 +141,17 @@ async function main() {
         }
       }
 
+      for (let a = 0; a < FACTION_COUNT; a++) {
+        const aliveA = (state.getFactionAliveFlags(a) & FactionAliveFlags.ALIVE) !== 0;
+        for (let b = a + 1; b < FACTION_COUNT; b++) {
+          const idx = a * FACTION_COUNT + b;
+          if (warActiveSince[idx] < 0) continue;
+          if (aliveA && (state.getFactionAliveFlags(b) & FactionAliveFlags.ALIVE) !== 0) continue;
+          warsEndedByExtinction++;
+          warActiveSince[idx] = -1;
+        }
+      }
+
       sumMaxReg += maxReg;
       sumConcurrentWars += warsNow;
       if (hasHegemon) hegemonTicks++;
@@ -177,6 +189,10 @@ async function main() {
         .join(' / ')}`
     );
   }
+  const warEnds = warsCompleted + warsEndedByExtinction;
+  console.log(`Wars ended by a side's extinction: ${warEnds > 0 ? ((warsEndedByExtinction / warEnds) * 100).toFixed(1) : '0.0'}% (${warsEndedByExtinction})`);
+  console.log(`Landmark changes / day:   ${(eventCounts[EventType.LANDMARK_CHANGED_HANDS] / totalDays).toFixed(1)} (founded ${(eventCounts[EventType.LANDMARK_FOUNDED] / totalDays).toFixed(1)}/day)`);
+  console.log(`Rebellions / day:         ${(eventCounts[EventType.REBELLION_ERUPTED] / totalDays).toFixed(1)}, extinctions / day ${(eventCounts[EventType.DYNASTY_EXTINCT] / totalDays).toFixed(1)}`);
   console.log(`Captures+Sacks / day:     ${(captures / totalDays).toFixed(1)} (${warDecls > 0 ? (captures / warDecls).toFixed(2) : '0.00'} per war)`);
   console.log(`Events / day (density):   ${(totalEvents / totalDays).toFixed(1)} (${(totalEvents / totalTicks).toFixed(3)} / tick, ring holds ${(1920 / (totalEvents / totalDays)).toFixed(2)} days)`);
 

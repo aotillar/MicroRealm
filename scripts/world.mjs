@@ -37,6 +37,7 @@ const N = await imp('src/chronicler/names.js');
 const G = await imp('src/chronicler/gazette.js');
 const { TapeRecordType } = await imp('src/ui/cobs.js');
 const TF = await imp('src/ui/tape_file.js');
+const { computeMapDiff } = await imp('src/map/voronoi.js');
 const { EventType: E, FACTION_COUNT, REGION_COUNT } = sim;
 
 // ---- options -----------------------------------------------------------
@@ -146,6 +147,11 @@ const t0 = performance.now();
 const randomWord = () => getRandomValues(new Uint32Array(1))[0] >>> 0; // like esp_fill_random()
 const snapshots = [];
 const every = Math.max(120, Math.ceil(ticks / 12 / 120) * 120);
+// Owners a day before the end, for the Gazette's 24 h map diff (tasks.md 2.1).
+const diffFromTick = Math.max(0, st.getTick() + ticks - 2880);
+const ownersThen = new Uint8Array(sim.REGION_COUNT);
+const keepOwners = () => { for (let r = 0; r < sim.REGION_COUNT; r++) ownersThen[r] = st.getRegionOwnerId(r); };
+if (st.getTick() === diffFromTick) keepOwners();
 for (let t = 0; t < ticks; t++) {
   if (noise && st.getTick() % 12 === 0) {
     const word = randomWord();
@@ -154,6 +160,7 @@ for (let t = 0; t < ticks; t++) {
   }
   engine.step();
   ledger.observe(st);
+  if (st.getTick() === diffFromTick) keepOwners();
   if (st.getTick() % every === 0 || t === ticks - 1) snapshots.push({ tick: st.getTick(), realms: realms() });
 }
 const ms = performance.now() - t0;
@@ -206,6 +213,7 @@ if (!flag('no-gazette')) {
   const g = G.compileMorningGazette(st, engine.events, {
     gazetteState: G.createGazetteState(),
     nameLedger: ledger,
+    mapDiff: computeMapDiff(ownersThen, st),
     windowTicks: Math.min(ticks, 2880),
     tickSeconds: 30,
     nowEpochMs: startMs + ticks * TICK_MS,

@@ -44,7 +44,7 @@ bool verify_chronicle_cursor_resume(uint32_t seed) {
   a.init(seed, 0x54430001u);
   a.run_ticks(600u);
   const uint32_t mark = a.events.total_written;
-  a.run_ticks(400u);
+  a.run_ticks(1600u);  // ~120 events on the Phase 1 pacing rules
 
   static SimEngine b;
   b.init(seed, 0x54430001u);
@@ -56,7 +56,7 @@ bool verify_chronicle_cursor_resume(uint32_t seed) {
   c.events.total_written = b.events.total_written;
   c.events.acked_total = b.events.total_written;
   std::memcpy(c.last_faction_event_, b.last_faction_event_, sizeof(c.last_faction_event_));
-  c.run_ticks(400u);
+  c.run_ticks(1600u);
 
   if (c.events.total_written != a.events.total_written || a.events.total_written - mark < 50u) return false;
   const uint32_t n = a.events.total_written - mark;

@@ -265,6 +265,10 @@ uint8_t SimEngine::relocate_capital(uint8_t f) {
     }
   }
   state.factions[f].capital_region = best_r;
+  // The court rallies at its new seat.
+  if (best_r != REGION_UNOWNED && state.regions[best_r].garrison < 50u) {
+    state.regions[best_r].garrison = 50u;
+  }
   return best_r;
 }
 
@@ -570,7 +574,7 @@ void SimEngine::step_faction_economy_and_clocks(uint32_t tick) {
     if (at_war) {
       fac.war_ticks = sat_add_u16(fac.war_ticks, 1);
       fac.peace_ticks = 0u;
-      if ((tick & 7u) == 0u) {
+      if ((tick & 15u) == 0u) {
         fac.war_exhaustion = sat_add_u8(fac.war_exhaustion, 1);
       }
     } else {
@@ -598,7 +602,7 @@ void SimEngine::step_war_sieges() {
     }
     const uint16_t atk_manpower = state.factions[atk].manpower;
     if (atk_manpower < 80u) continue;
-    if (prng.next_bounded(15u) != 0u) continue;
+    if (prng.next_bounded(24u) != 0u) continue;
 
     uint8_t target_n = REGION_UNOWNED;
     uint8_t target_def = FACTION_NONE;
@@ -642,12 +646,15 @@ void SimEngine::step_war_sieges() {
     const uint8_t def_gar = state.regions[target_n].garrison;
     const uint8_t def_fort = state.regions[target_n].fortification;
     const int32_t lm_slot = find_landmark_at(target_n);
-    const int32_t citadel_bonus =
-        (lm_slot >= 0 && state.header.reserved[static_cast<uint32_t>(lm_slot) * 4u + 1u] ==
-                             LandmarkKind::GRAND_CITADEL)
-            ? 12
-            : 0;
-    const int32_t def_base = 38 + (def_gar >> 1) + (def_fort >> 1) + terrain_bonus + citadel_bonus;
+    const int32_t landmark_bonus =
+        lm_slot < 0 ? 0
+        : state.header.reserved[static_cast<uint32_t>(lm_slot) * 4u + 1u] == LandmarkKind::GRAND_CITADEL
+            ? 60
+            : 45;
+    // A capital is the realm's last redoubt: sacking it should be an event, not a habit.
+    const int32_t capital_bonus = state.factions[target_def].capital_region == target_n ? 30 : 0;
+    const int32_t def_base =
+        38 + (def_gar >> 1) + (def_fort >> 1) + terrain_bonus + landmark_bonus + capital_bonus;
     const int32_t def_power =
         clamp_int((def_base * (100 - def_pen + home_bonus)) / 100, 10, 250);
 
@@ -663,7 +670,7 @@ void SimEngine::step_war_sieges() {
     const int32_t def_roll = def_power + static_cast<int32_t>(prng.next_bounded(55u));
 
     if (atk_roll > def_roll) {
-      const int32_t gar_dmg = clamp_int(7 + ((atk_roll - def_roll) >> 2), 5, 22);
+      const int32_t gar_dmg = clamp_int(3 + ((atk_roll - def_roll) >> 3), 2, 10);
       const uint8_t new_gar = sat_sub_u8(def_gar, gar_dmg);
       state.regions[target_n].garrison = new_gar;
       state.regions[target_n].fortification = sat_sub_u8(def_fort, 3);
@@ -696,7 +703,7 @@ void SimEngine::step_war_sieges() {
         state.regions[target_n].garrison = 60u;
         state.regions[target_n].unrest = sat_add_u8(state.regions[target_n].unrest, 25);
         state.regions[target_n].separatism =
-            state.regions[target_n].core_owner_id == atk ? 0u : 45u;
+            state.regions[target_n].core_owner_id == atk ? 0u : 30u;
         state.regions[target_n].prosperity = sat_sub_u16(
             state.regions[target_n].prosperity, state.regions[target_n].prosperity >> 3);
         faction_region_counts_[atk]++;
@@ -842,7 +849,7 @@ void SimEngine::step_politics_pulse() {
 
     const int32_t unrest_delta =
         (over_ext > 0 ? (anti.excess_region_loyalty_penalty >> 3) + (over_ext >> 1) : -4) +
-        (cultural_dist > 8 ? 3 : 0) + (state.factions[owner].war_exhaustion >> 5) -
+        (cultural_dist > 8 ? 3 : 0) + (state.factions[owner].war_exhaustion >> 6) -
         (reg.garrison >> 5);
     reg.unrest = clamp_u8(static_cast<int32_t>(reg.unrest) + unrest_delta);
   }
@@ -859,7 +866,9 @@ void SimEngine::step_politics_pulse() {
     const uint8_t unrest = reg.unrest;
     const uint8_t sep = reg.separatism;
     if (unrest < 145u && unrest + sep < 210u) continue;
-    if (prng.next_bounded(10u) != 0u) continue;
+    // A landmark's seat is held by its garrison: it only rises at the very edge of collapse.
+    if (unrest < 230u && find_landmark_at(static_cast<uint8_t>(r)) >= 0) continue;
+    if (prng.next_bounded(20u) != 0u) continue;
 
     const uint8_t core = reg.core_owner_id;
     uint8_t rebel_slot = FACTION_NONE;
@@ -1137,7 +1146,7 @@ void SimEngine::step_politics_pulse() {
         const int32_t pair_war_ticks = static_cast<int32_t>(pair_hours) * 120;
         const uint8_t we_a = state.factions[a].war_exhaustion;
         const uint8_t we_b = state.factions[b].war_exhaustion;
-        if ((pair_war_ticks >= anti.war_boredom_ticks && prng.next_bounded(18u) == 0u) ||
+        if ((pair_war_ticks >= anti.war_boredom_ticks && prng.next_bounded(48u) == 0u) ||
             we_a >= 160u || we_b >= 160u) {
           state.factions[a].diplomacy[b].truce_flags = static_cast<uint8_t>(
               (tf_a & ~(DiplomacyTruceFlags::AT_WAR | DiplomacyTruceFlags::TRUCE_MASK)) |

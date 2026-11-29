@@ -6,7 +6,7 @@
 - **ESP32 (the Drama Engine):** purely numerical, authoritative, headless and blind to prose. It runs a 48-province island with up to 16 faction slots (6–8 founding realms, typically ~9 alive) in integer/fixed-point arithmetic. It emits 16-byte `HistEvent` records on dramatic milestones, saves an atomic 3,648-byte snapshot every hour, and records every outside input on an append-only **chronicle tape** in flash.
 - **Desktop PC (the Chronicler & Cartographer):** receives snapshots, events and the tape over USB-Serial-JTAG. It renders Voronoi/centroid-dual maps, sifts stories statistically, and compiles the **Morning Gazette** from deterministic grammars (no LLM). It can rebuild any day as a tick-by-tick **timelapse** from seed + tape.
 - **The world in your pocket:** the intended use is a board carried all day on a USB battery bank and checked in on later. See §8 and the overview doc §14.
-- **Human-speed pacing:** 1 tick / 30 s (2,880 ticks/day). The design target is arcs over 12–48 real hours. Today wars typically last ~4 h (`tasks.md` Phase 1).
+- **Human-speed pacing:** 1 tick / 30 s (2,880 ticks/day). The design target is arcs over 12–48 real hours. Wars now run a median ~15 h, up to ~2 days (`tasks.md` 1.1).
 
 ## 2. Determinism Model
 - **The core is a pure function:** `state(t+1) = step(state(t), inputs(t))`. Integer math only, one Xoshiro128++ dice stream, fixed iteration order (regions 0→47, factions 0→15). The PRNG state is part of `WorldState`. The JS (`src/sim/`) and C++ (`firmware/components/sim_core/`) engines are bit-exact, checked by `tests/cpp_parity.test.js` against 5 golden seeds at tick 10,000.
@@ -32,7 +32,7 @@
 - **App image:** ~0.93 MB in a 1.9 MB app partition.
 - **WorldState:** exactly 3,648 B (`WorldHeader` 64 + `Region[48]` 1,536 + `Faction[16]` 2,048). Fits one 4 KB flash sector with 432 B spare, which now holds the 340 B `PersistedPeerTable`.
 - **Event pool (32 KB SRAM):**
-  - rolling ring: 1,920 × 16 B, `salience ≥ 2`; at ~458 events/day it holds ~4 days
+  - rolling ring: 1,920 × 16 B, `salience ≥ 2`; at ~210 events/day it holds ~9 days
   - permanent Annals: 128 × 16 B, `salience ≥ 12`
   - slim profile (`TINYCIV_SLIM_EVENTS`): 960 + 64 = 16 KB
 - **Flash partitions:**

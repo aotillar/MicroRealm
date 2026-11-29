@@ -26,6 +26,7 @@ const sim = await imp('src/sim/index.js');
 const { parseTapeChunkPayload, TapeRecordType: T } = await imp('src/ui/cobs.js');
 const gz = await imp('src/chronicler/gazette.js');
 const { TapeReplay } = await imp('src/ui/tape_file.js');
+const { computeMapDiff } = await imp('src/map/voronoi.js');
 const names = await imp('src/chronicler/names.js');
 
 const args = process.argv.slice(2);
@@ -111,7 +112,16 @@ engine.events.pushEvent = (...a) => {
 
 const ledger = new NameLedger();
 ledger.observe(engine.state);
-const replay = new TapeReplay(engine, records, { onStep: () => ledger.observe(engine.state) });
+// Owners a day before the board's tick, for the Gazette's 24 h map diff (tasks.md 2.1).
+// A catch-up chunk can step past that tick, so keep the first state at or after it.
+const diffFromTick = Math.max(0, boardTick - 2880);
+let ownersThen = null;
+const keepOwners = () => {
+  if (ownersThen || engine.state.getTick() < diffFromTick) return;
+  ownersThen = Uint8Array.from({ length: sim.REGION_COUNT }, (_, r) => engine.state.getRegionOwnerId(r));
+};
+keepOwners();
+const replay = new TapeReplay(engine, records, { onStep: () => { ledger.observe(engine.state); keepOwners(); } });
 replay.advanceTo(boardTick);
 const packets = records.filter((r) => r.type === T.PACKET).length;
 
@@ -158,7 +168,11 @@ if (burninPath) {
     return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   };
 }
-const g = gz.compileMorningGazette(engine.state, engine.events, { tapeRecords: records, nameLedger: ledger });
+const g = gz.compileMorningGazette(engine.state, engine.events, {
+  tapeRecords: records,
+  nameLedger: ledger,
+  mapDiff: ownersThen ? computeMapDiff(ownersThen, engine.state) : null,
+});
 console.log('\n== Gazette (replayed world)\n');
 console.log(gz.formatGazetteText(g));
 

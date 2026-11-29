@@ -19,8 +19,9 @@ function replayCrc(seed, boardId, records, tick) {
 }
 
 for (const [name, why] of [
-  ['wroom_16min', 'a young WROOM island meets the C5 and runs a 2,040-tick Genesis catch-up'],
-  ['tape_dump_05', 'the C5 records 6 sea-lane packets from the WROOM'],
+  // Recorded 2026-11-28 on the Phase 1 pacing rules (fresh worlds after the merge).
+  ['wroom_pacing_rules', 'a fresh WROOM island meets the C5 and runs a 2,280-tick Genesis catch-up'],
+  ['c5_pacing_rules', 'a fresh C5 island meets the WROOM, records its packets and catches up 2,280 ticks'],
 ]) {
   test(`hardware tape ${name} replays exactly: ${why}`, () => {
     const t = readTapeFile(JSON.parse(readFileSync(new URL(`../scripts/soak/${name}.json`, import.meta.url), 'utf8')));

@@ -13,5 +13,5 @@ if "%PROFILE%"=="" (
   echo to its Microsoft.v*.PowerShell_profile.ps1.
   exit /b 2
 )
-powershell -NoProfile -ExecutionPolicy Bypass -Command ". '%PROFILE%' *> $null; python '%SCRIPT%' %*; exit $LASTEXITCODE"
+powershell -NoProfile -ExecutionPolicy Bypass -Command ". '%PROFILE%' *> $null; python -u '%SCRIPT%' %*; exit $LASTEXITCODE"
 exit /b %ERRORLEVEL%

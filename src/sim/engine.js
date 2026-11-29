@@ -328,6 +328,10 @@ export class SimEngine {
       }
     }
     state.setFactionCapitalRegion(f, bestR);
+    // The court rallies at its new seat.
+    if (bestR !== REGION_UNOWNED && state.getRegionGarrison(bestR) < 50) {
+      state.setRegionGarrison(bestR, 50);
+    }
     return bestR;
   }
 
@@ -656,7 +660,7 @@ export class SimEngine {
       if (atWar) {
         state.setFactionWarTicks(f, satAddU16(state.getFactionWarTicks(f), 1));
         state.setFactionPeaceTicks(f, 0);
-        if ((tick & 7) === 0) {
+        if ((tick & 15) === 0) {
           state.setFactionWarExhaustion(f, satAddU8(state.getFactionWarExhaustion(f), 1));
         }
       } else {
@@ -686,7 +690,7 @@ export class SimEngine {
       }
       const atkManpower = state.getFactionManpower(atk);
       if (atkManpower < 80) continue;
-      if (prng.nextBounded(15) !== 0) continue;
+      if (prng.nextBounded(24) !== 0) continue;
 
       let targetN = REGION_UNOWNED;
       let targetDef = FACTION_NONE;
@@ -749,9 +753,11 @@ export class SimEngine {
       const defGar = state.getRegionGarrison(targetN);
       const defFort = state.getRegionFortification(targetN);
       const lmSlot = this.findLandmarkAt(targetN);
-      const citadelBonus =
-        lmSlot >= 0 && state.getLandmarkKind(lmSlot) === LandmarkKind.GRAND_CITADEL ? 12 : 0;
-      const defBase = 38 + (defGar >> 1) + (defFort >> 1) + terrainBonus + citadelBonus;
+      const landmarkBonus =
+        lmSlot < 0 ? 0 : state.getLandmarkKind(lmSlot) === LandmarkKind.GRAND_CITADEL ? 60 : 45;
+      // A capital is the realm's last redoubt: sacking it should be an event, not a habit.
+      const capitalBonus = state.getFactionCapitalRegion(targetDef) === targetN ? 30 : 0;
+      const defBase = 38 + (defGar >> 1) + (defFort >> 1) + terrainBonus + landmarkBonus + capitalBonus;
       const defPower = clampInt(((defBase * (100 - defPen + homeBonus)) / 100) | 0, 10, 250);
 
       // Guerrilla attrition in non-core mountains/forests
@@ -768,7 +774,7 @@ export class SimEngine {
       const defRoll = defPower + prng.nextBounded(55);
 
       if (atkRoll > defRoll) {
-        const garDmg = clampInt(7 + ((atkRoll - defRoll) >> 2), 5, 22);
+        const garDmg = clampInt(3 + ((atkRoll - defRoll) >> 3), 2, 10);
         const newGar = satSubU8(defGar, garDmg);
         state.setRegionGarrison(targetN, newGar);
         state.setRegionFortification(targetN, satSubU8(defFort, 3));
@@ -807,7 +813,7 @@ export class SimEngine {
           state.setRegionUnrest(targetN, satAddU8(state.getRegionUnrest(targetN), 25));
           state.setRegionSeparatism(
             targetN,
-            state.getRegionCoreOwnerId(targetN) === atk ? 0 : 45
+            state.getRegionCoreOwnerId(targetN) === atk ? 0 : 30
           );
           state.setRegionProsperity(
             targetN,
@@ -956,7 +962,7 @@ export class SimEngine {
       const unrestDelta =
         (overExt > 0 ? (anti.excess_region_loyalty_penalty >> 3) + (overExt >> 1) : -4) +
         (culturalDist > 8 ? 3 : 0) +
-        (state.getFactionWarExhaustion(owner) >> 5) -
+        (state.getFactionWarExhaustion(owner) >> 6) -
         (state.getRegionGarrison(r) >> 5);
       state.setRegionUnrest(r, clampU8(state.getRegionUnrest(r) + unrestDelta));
     }
@@ -972,7 +978,9 @@ export class SimEngine {
       const unrest = state.getRegionUnrest(r);
       const sep = state.getRegionSeparatism(r);
       if (unrest < 145 && unrest + sep < 210) continue;
-      if (prng.nextBounded(10) !== 0) continue;
+      // A landmark's seat is held by its garrison: it only rises at the very edge of collapse.
+      if (unrest < 230 && this.findLandmarkAt(r) >= 0) continue;
+      if (prng.nextBounded(20) !== 0) continue;
 
       const core = state.getRegionCoreOwnerId(r);
       let rebelSlot = FACTION_NONE;
@@ -1274,7 +1282,7 @@ export class SimEngine {
           const weA = state.getFactionWarExhaustion(a);
           const weB = state.getFactionWarExhaustion(b);
           if (
-            (pairWarTicks >= anti.war_boredom_ticks && prng.nextBounded(18) === 0) ||
+            (pairWarTicks >= anti.war_boredom_ticks && prng.nextBounded(48) === 0) ||
             weA >= 160 ||
             weB >= 160
           ) {

@@ -9,15 +9,23 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 ## Phase 1. Pacing and Readability Tuning
 **Goal:** Bring the world closer to the design brief: arcs over 12–48 hours, places that last, realms worth following. Measured 2026-11-28 (20 seeds × 20,000 ticks): median war 516 ticks (~4.3 h), longest ~7 h; 8.7 realms alive on average; ~23 landmark captures per day; ~64 rebellions per day; ~458 events per day; all four eras in use.
 
-- [ ] **1.1 BALANCE: Stretch wars toward 12–48 hours**
+- [x] **1.1 BALANCE: Stretch wars toward 12–48 hours**
   - Today 60% of wars last 3–6 h and almost none pass 12 h. Two causes:
     - the per-pair peace window opens at `war_boredom_ticks: 480` (4 h)
     - conquest is fast: sieges reduce a garrison in a few rolls, so many wars end with the loser wiped out first. In seed 1047162402, Caelelmere took Khorethhold's capital 5 times in ~1 h.
   - Lengthen the window **and** slow sieges or strengthen defense (garrison regen, fort value, capital defense). Watch the soak invariants (No Eternal Hugbox, story density).
-- [ ] **1.2 BALANCE: Make landmarks change hands over days, not hours**
+  - Done 2026-11-28 on branch `phase1-pacing` (not on `main`: the board's tape must keep replaying under the old rules until 0.2 passes). Changes, identical in `src/sim/engine.js` and `firmware/components/sim_core/src/engine.cpp`, golden seeds regenerated, C++ parity exact:
+    - `war_boredom_ticks` 480 → 1440 (12 h), then a 1-in-48 peace roll per politics pulse (was 1-in-18); war exhaustion grows half as fast (every 16 ticks), and adds half as much unrest
+    - `peace_boredom_ticks` 140 → 360, so fewer, longer wars (declarations 31 → 10 a day)
+    - sieges: a border province attacks 1 tick in 24 (was 15); a won roll strips 2–10 garrison (was 5–22)
+    - defense: +45 at any landmark, +60 at a Grand Citadel (was +12 citadel only); +30 at a capital; a relocated capital's garrison rallies to at least 50
+    - Result (20 seeds × 20,000 ticks): median war 4.7 h → 14.6 h, 7% over a day, longest ~54 h; wars ending in a side's extinction 18.5% → 4.1%; captures and sacks 145 → 29 a day. Over 10 seeds, the first 12 h went from 29 capital sacks and 11.5 extinctions to 5.4 and 0.9. 100-seed soak 100/100, multi-board soak 10/10, C5 build clean.
+- [x] **1.2 BALANCE: Make landmarks change hands over days, not hours**
   - ~23 `LANDMARK_CHANGED_HANDS` events a day means each of the 4 landmarks flips ~6 times daily. Raise their defense or capture threshold so a citadel's story spans weeks.
+  - Done 2026-11-28 (branch `phase1-pacing`, with 1.1): landmark defense bonus (above), and a landmark province only rebels at unrest ≥ 230. Before, ~4.4 changes a day came from sieges and ~2.4 from rebellions. Now 21.5 → 1.2 a day across the 4, so a holder keeps one for ~3 days on average. Weeks would need more; revisit after reading a few Gazettes (1.11).
 - [ ] **1.3 BALANCE: Cut rebellion churn**
   - ~64 rebellions and ~6 dynasty extinctions a day still read as noise. Aim for decline you can follow, act by act (playbook rule 05).
+  - Progress 2026-11-28 (branch `phase1-pacing`): rising odds 1-in-10 → 1-in-20 per pulse; `recent_uprising_cooldown_ticks` 120 → 240 (the field is a u8, so 255 is the ceiling without a schema change); conquered non-core provinces start at separatism 30 (was 45). Rebellions 62 → 27 a day, extinctions 4.0 → 0.2. Half of all risings come in a province conquered within the day. 1-in-32 only got to 25/day and raised the extinction share, so it was reverted. Still the most common big event; next lever is probably the unrest math for over-extended realms.
 - [ ] **1.4 DECIDE: Target realm count**
   - Average is 8.7 alive (rebellion caps `<9` / `<8`) against the suggested 5–8. Pick the number the map should read at.
 - [x] **1.5 BUILD: Name realms by lineage, not slot, everywhere in the Gazette** (`src/chronicler/`)
@@ -33,6 +41,16 @@ Open work only. Finished phases live in `history.md`. Design background and the 
   - `buildClockMapper` only puts clock times on ticks after the latest `SESSION`; earlier ones read "Waking #5 +27m". On the hardware tape most of the night shows as "Waking #2 +5h00m". When a wake lost no ticks (recovered tick = last tape tick), carry the anchor backwards across it; otherwise estimate the gap from a stored uptime or the next `SET_CLOCK`. This is what makes "4:45 pm, the Kingdom of Penguins…" work.
   - Done 2026-11-28: `buildClockMapper` splits the tape into powered runs at each boot. Any clock record in a run (or "now" at the current tick) times the whole run, before and after it. Across an instant reboot (reset reasons 3–7, 11, 12) the time carries over, marked "~"; across a power cut (1, 2, 9) it doesn't, and those runs keep "Waking #n". Labels say today / yesterday / weekday. On the hardware tape the overnight run now reads ~01:57 to ~08:38 (the burn-in log says 01:56 to 08:38); only the battery run (ended by a real power cut) stays "Waking #5".
 
+- [x] **1.9 DECIDE: Event density after the rebalance**
+  - Slower conquest means fewer events: ~210 a day (soak median 0.071/tick, lowest seed 0.060 against the 0.05 floor), down from ~460 and under the overview's 430–575 target. Upside: the ring now holds ~9 days, plenty for days without docking. Either accept fewer, bigger events (and lower the target) or add texture events (trade, festivals, border incidents) that don't move the map.
+  - Decided 2026-11-28: accept fewer, bigger events (~210/day); the overview's 430–575 target is retired. Texture events stay an idea for later.
+- [x] **1.10 DECIDE: What a rules change does to a running world**
+  - A tape replays only under the rules it was lived under. After the `phase1-pacing` rules reach the board, the old part of the pocket world's tape (and any `worlds/` file) no longer replays on the PC. Options: start a fresh world when flashing new rules (simplest), or stamp a rules version in the `SESSION` record and keep old engines for replay (`schemas.md` first). Decide before merging the branch, after 0.2.
+  - Decided 2026-11-28: a rules change starts a fresh world on every board (`espciv flash --fresh`). No rules version on the tape. Tapes from older rules stay readable as files but don't replay.
+- [x] **1.11 VERIFY: Read a 3-day Gazette on the new rules**
+  - `npm run world -- --days 3` on the branch, then the dashboard link it prints. Does it read as a few storylines you can follow? This is the Phase 1 gate.
+  - Passed 2026-11-28: the designer read a 3-day world (seed 1357758670) and it reads well. The terminal Gazette's "Borders held steady" was a bug (`tasks.md` 2.1), not calm. Merged to `main` the same evening.
+
 **Phase 1 Gate:** 100-seed soak still passes, and a 3-day Gazette run reads as a few followable storylines.
 
 ---
@@ -40,8 +58,9 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 ## Phase 2. Reading the World
 **Goal:** Make the worlds easy to get invested in. Everything is built from seed + tape on the PC, so nothing changes on the boards or the tape: the PC replay is exact, so it can be instrumented to show any mechanic. Build on the current dashboard (its look, top bar, map, faction brain inspector, province info, exports all stay); the designer liked the mock-up's back issues, charts, lead story and its chain of causes, not its styling or map (mock-up: https://claude.ai/artifact/A1CmZmyJJwkhDicfoPqDhz). Never remove information; add layers above it.
 
-- [ ] **2.1 BUILD: Map changes in the terminal Gazettes**
+- [x] **2.1 BUILD: Map changes in the terminal Gazettes**
   - `scripts/world.mjs` and `tape_report.mjs` never pass a `mapDiff`, so every terminal edition says "Borders held steady". The 3-day pacing world's Day 4 edition really had 6 provinces change hands. Compute the 24 h diff from the replay (owners now vs 2,880 ticks ago).
+  - Done 2026-11-28: both keep the owners from 2,880 ticks before the end (the first state at or after it, since a catch-up chunk can step past) and pass `computeMapDiff` (`src/map/voronoi.js`, the dashboard's helper). Seed 1357758670 over 3 days: "6 provinces changed hands: Saltfen (Empire of Solethland -> Dominion of Myrethmark)…".
 - [ ] **2.2 BUILD: Back issues rebuilt from the tape** (dashboard)
   - One edition per day of the world (and per real day once clock times are known), compiled by replaying seed + tape to that morning, so every past edition exists whether or not the page was open. Replaces the 60-edition browser cache as the source; keep the archive drop-down.
 - [ ] **2.3 BUILD: Charts across the days** (dashboard)
@@ -121,6 +140,6 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 
 | Decision | Needed by | Options |
 | :--- | :--- | :--- |
-| 1.4 Target realm count | Phase 1 | keep ~8–9 · cap at 6–8 · let it float |
+| 1.4 Target realm count | Phase 1 | keep ~8–9 · cap at 6–8 · let it float (now 8.3) |
 | 2.12 Local language model storyteller | Phase 2 | keep as an option · drop |
 | 3.1 Base station hardware | Phase 3 | ESP32-WROOM-32 (on hand) · spare XIAO ESP32-C5 · LilyGO T-Dongle-S3 (screen + SD) |

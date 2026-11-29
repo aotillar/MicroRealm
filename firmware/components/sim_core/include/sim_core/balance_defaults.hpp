@@ -69,11 +69,11 @@ inline constexpr BalanceConfig default_balance_config() {
       165, // partition_max_legitimacy
       66,  // decadence_max_econ_penalty_pct
       25,  // decadence_max_combat_penalty_pct
-      480, // war_boredom_ticks
-      140, // peace_boredom_ticks
+      1440, // war_boredom_ticks
+      360, // peace_boredom_ticks
       120, // post_war_truce_ticks
       25,  // razed_resettlement_lockout_ticks
-      120, // recent_uprising_cooldown_ticks
+      240, // recent_uprising_cooldown_ticks
       3,   // phoenix_min_factions
       12   // axelrod_mutation_permille
   };
