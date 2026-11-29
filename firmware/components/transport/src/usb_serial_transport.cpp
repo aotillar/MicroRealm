@@ -16,6 +16,7 @@
 #include "driver/usb_serial_jtag.h"
 #else
 #include "driver/uart.h"
+#include "soc/uart_pins.h"
 #endif
 
 namespace transport {
@@ -42,7 +43,13 @@ bool host_link_install() {
   if (uart_driver_install(HOST_UART, 1024, 4096, 0, nullptr, 0) != ESP_OK) {
     return false;
   }
-  return uart_param_config(HOST_UART, &cfg) == ESP_OK;
+  if (uart_param_config(HOST_UART, &cfg) != ESP_OK) {
+    return false;
+  }
+  // Route UART0 to the pins the USB bridge is wired to. With the console off,
+  // startup doesn't do this, and the frames never leave the chip.
+  return uart_set_pin(HOST_UART, U0TXD_GPIO_NUM, U0RXD_GPIO_NUM,
+                      UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK;
 #endif
 }
 
