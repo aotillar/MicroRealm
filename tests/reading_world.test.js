@@ -284,3 +284,29 @@ test('2.11 the Gazette carries the facts, and a rebuilt back issue reads exactly
   assert.deepEqual(again.editions.map((e) => e.gazette.leadStory), hist.editions.map((e) => e.gazette.leadStory));
   assert.ok(hist.editions.length >= 1);
 });
+
+test('2.11 "now" facts are only told of a realm that still holds its slot', async () => {
+  const { namesAt } = await import('../src/chronicler/lineage.js');
+  const { getFactionName } = await import('../src/chronicler/names.js');
+  const st = hist.state;
+  const now = namesAt(hist.ledger, st, st.getTick());
+  let gone = 0;
+  let kept = 0;
+  for (const ev of hist.events) {
+    if (ev.actorA >= 16 || ev.actorB >= 16 || ev.actorA === ev.actorB) continue;
+    const then = namesAt(hist.ledger, st, ev.tick);
+    const f = gatherFacts(ev, { stateView: st, ledger: hist.ledger });
+    if (getFactionName(then, ev.actorA) !== getFactionName(now, ev.actorA)) {
+      gone++;
+      assert.equal(f.provA, undefined, `${f.actorA} no longer exists, so it holds nothing "now"`);
+      assert.equal(f.warHour, undefined);
+      assert.equal(f.rulerAgeA, undefined);
+    } else {
+      kept++;
+      assert.equal(f.provA, st.getFactionNumRegions(ev.actorA));
+    }
+    if (f.warHour !== undefined) assert.ok(f.warHour * 120 >= st.getTick() - ev.tick, 'the war hour is of a war already running then');
+  }
+  assert.ok(gone > 0 && kept > 0, `both cases seen (${gone} gone, ${kept} kept)`);
+  assert.match(factSentences({ type: 0, actorA: 'A', actorB: 'B', provA: 1, provB: 4 }, 1, 5).join(' '), /only 1 province against/);
+});

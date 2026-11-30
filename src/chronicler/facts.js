@@ -33,15 +33,26 @@ export function gatherFacts(ev, { probe = null, stateView, ledger = null, worldS
     actorB: ev.actorB !== ev.actorA ? realm(ev.actorB) : null,
     region: ev.regionId < REGION_COUNT ? getRegionName(worldSeed, ev.regionId) : null,
   };
+  // Facts about "now" (provinces held, ruler's age, war hour) come from the world as it
+  // stands, so they are only true of an older event if the same realm (and, for the age,
+  // the same ruler) still holds the slot, and the war is the one that was running then.
+  const nowView = namesAt(ledger, st, st.getTick());
+  const sameRealm = (s) => s < FACTION_COUNT && getFactionName(view, s) === getFactionName(nowView, s);
   if (ev.actorA < FACTION_COUNT) {
     f.monarchA = getMonarchTitleAndName(view, ev.actorA);
-    f.provA = st.getFactionNumRegions(ev.actorA);
-    f.rulerAgeA = st.getFactionRulerAge(ev.actorA);
+    if (sameRealm(ev.actorA)) {
+      f.provA = st.getFactionNumRegions(ev.actorA);
+      if (getMonarchTitleAndName(nowView, ev.actorA) === f.monarchA) f.rulerAgeA = st.getFactionRulerAge(ev.actorA);
+    }
   }
-  if (ev.actorB < FACTION_COUNT && ev.actorB !== ev.actorA) {
+  if (ev.actorB < FACTION_COUNT && ev.actorB !== ev.actorA && sameRealm(ev.actorB)) {
     f.provB = st.getFactionNumRegions(ev.actorB);
     const tf = st.getDiplomacyTruceFlags(ev.actorA < FACTION_COUNT ? ev.actorA : ev.actorB, ev.actorB);
-    if (ev.actorA < FACTION_COUNT && (tf & DiplomacyTruceFlags.AT_WAR) !== 0) f.warHour = tf & DiplomacyTruceFlags.TRUCE_MASK;
+    const warAgeHours = tf & DiplomacyTruceFlags.TRUCE_MASK;
+    const sinceHours = (st.getTick() - ev.tick) / TICKS_PER_HOUR;
+    // The war clock saturates at its mask; past that we can't tell it's the same war.
+    const sameWar = warAgeHours < DiplomacyTruceFlags.TRUCE_MASK && warAgeHours >= sinceHours;
+    if (sameRealm(ev.actorA) && (tf & DiplomacyTruceFlags.AT_WAR) !== 0 && sameWar) f.warHour = warAgeHours;
   }
   // Only when the event happened in the season still running (seasons turn every 400 ticks).
   const inThisSeason = st.getTick() - ev.tick <= st.getSeasonTicks();
@@ -121,8 +132,8 @@ const RULES = [
   { when: (f) => f.rulerAgeA >= 70 && f.type !== EventType.MONARCH_DEATH, say: (f) => `${f.monarchA} is ${f.rulerAgeA}; the court is already counting the years.` },
   // Any event between two realms
   { when: (f) => f.warHour >= 12, say: (f) => `Their war is now in its ${f.warHour}th hour.` },
-  { when: (f) => f.provA !== undefined && f.provB !== undefined && f.provA >= f.provB * 2 && f.provB > 0, say: (f) => `${f.actorA} now holds ${f.provA} provinces to ${f.actorB}'s ${f.provB}.` },
-  { when: (f) => f.provA !== undefined && f.provB !== undefined && f.provB >= f.provA * 2 && f.provA > 0, say: (f) => `Even now ${f.actorA} holds only ${f.provA} provinces against ${f.actorB}'s ${f.provB}.` },
+  { when: (f) => f.provA !== undefined && f.provB !== undefined && f.provA >= f.provB * 2 && f.provB > 0, say: (f) => `${f.actorA} now holds ${f.provA} provinces to ${f.actorB}'s ${f.provB}.` }, // provA >= 2
+  { when: (f) => f.provA !== undefined && f.provB !== undefined && f.provB >= f.provA * 2 && f.provA > 0, say: (f) => `Even now ${f.actorA} holds only ${f.provA} province${f.provA === 1 ? '' : 's'} against ${f.actorB}'s ${f.provB}.` },
   { when: (f) => f.season === 'drought', say: () => 'It happened under a drought sky.' },
   { when: (f) => f.season === 'ice', say: () => 'It happened in the deep ice.' },
 ];
