@@ -191,6 +191,20 @@ def cmd_pull(args):
         res = first if i == 0 else dump(port, None, board=i, timeout_sec=args.timeout, quiet=True)
         path = out_dir / f"{name}.json"
         import json
+        # Never replace a fuller file with one that holds less (a base that was just
+        # erased can archive the first part of a world again): keep the old one and
+        # save this pull beside it.
+        def held(d):
+            return (bool(d.get("world_state_hex")), sum(len(c) for c in d.get("tape_chunks_hex") or []))
+        if path.exists():
+            try:
+                old = json.loads(path.read_text())
+            except (OSError, ValueError):
+                old = None
+            if old is not None and held(old) > held(res):
+                kept = path.name
+                path = out_dir / f"{name}.pull-{time.strftime('%Y%m%d-%H%M')}.json"
+                print(f"  (worlds/{kept} holds more than this pull, so it's kept; this pull goes to {path.name})")
         path.write_text(json.dumps(res))
         good = res["tape_eof"] and res["world_state_hex"] and not res["chunk_gaps"]
         ok = ok and good

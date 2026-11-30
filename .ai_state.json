@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 1: Pacing (branch phase1-pacing, ready to merge apart from 1.4) then Phase 2: Reading the World",
-  "next_action": "Flash fresh worlds: base (COM6, espciv flash --base --fresh), C5, WROOM 2, WROOM 3 (espciv flash --fresh each); after ~2 h side by side, espciv pull and save new hardware fixtures to replace the skipped tests in tests/networked_replay.test.js. Then Phase 3, 3.9 pocket day.",
+  "next_action": "After ~2 h side by side: espciv pull --port COM6, check the new worlds replay exactly, save two as hardware fixtures and un-skip the tests in tests/networked_replay.test.js; verify 3.13 (base takes the clock from an island). Then Phase 3, 3.9 pocket day.",
   "blocked_by": null,
   "milestones": [
     {
@@ -45,11 +45,11 @@
     }
   ],
   "recent_changes": [
+    "Flashed fresh worlds on the new rules to all four boards (base, C5, WROOM 2, WROOM 3); espciv pull no longer overwrites a fuller worlds/ file with a partial one.",
     "Rules round for the fresh flash: 1.12 war exhaustion (rest only in peace; 35% of wars end exhausted), 1.3 separatist risings need unrest >= 100 (24 -> 8.5/day), 1.13 contact familiarity + rotating landings (foreign contact 45% -> 10% of big events), 3.13 islands hand the clock back to a base; JS + C++ parity, goldens, soaks pass, all firmware builds.",
     "Pulled the first base-station day (all three worlds replay exactly); fixed 2.11 facts telling 'now' facts of a realm whose slot was since reused; added 1.13 (contact spam between islands that live together).",
     "Pulled the first overnight base run (C5 + WROOM 2 + WROOM 3 side by side, ~12 h): all three worlds replay exactly (events and WorldState CRC match).",
     "2.11: a richer story grammar fed the probe's facts (facts.js: true-by-construction sentences in the lead and briefs, deterministic per edition); added tasks 1.12, 2.14, 3.12, 3.13; 72/72 tests.",
-    "Phase 2: news from abroad (2.10), mechanics probe (2.5, JS-only, observe-only, replays bit-identical), why cards (2.6), odds and Questions to Watch (2.7), lineage trees (2.8), realm biographies (2.9) in the Gazette, the dashboard and npm run realms; 70/70 tests, soaks 100/100 and 10/10.",
-    "Dashboard: back issues rebuilt from the tape, Across the Days charts (power, wars), and How It Came to This (lead's chain of causes) in the existing style (2.2-2.4); base slots raised to 16 with eviction; three islands + base running."
+    "Phase 2: news from abroad (2.10), mechanics probe (2.5, JS-only, observe-only, replays bit-identical), why cards (2.6), odds and Questions to Watch (2.7), lineage trees (2.8), realm biographies (2.9) in the Gazette, the dashboard and npm run realms; 70/70 tests, soaks 100/100 and 10/10."
   ]
 }
