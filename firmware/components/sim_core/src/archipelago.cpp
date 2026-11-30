@@ -16,6 +16,18 @@ inline constexpr uint8_t BEACON_PAYLOAD_LEN = 10;
 inline constexpr uint8_t MISSION_PAYLOAD_LEN = 14;
 inline constexpr uint8_t CULTURE_PLAGUE_PAYLOAD_LEN = 8;
 
+// Familiarity (tasks.md 1.13): islands that live side by side stop being news. Each
+// visit from a peer adds to it; it fades while apart. Mirrors src/sim/archipelago.js.
+inline constexpr uint8_t FAMILIARITY_PER_VISIT = 32;
+inline constexpr uint32_t FAMILIARITY_DECAY_TICKS = 8;
+inline constexpr uint8_t LANDINGS_PER_SHORE = 8;
+inline constexpr int32_t FAMILIAR_STRENGTH = 128;
+
+// How hard a visit lands, 33..256 of 256: a stranger at full force, an old neighbour at an eighth.
+inline int32_t contact_strength(uint8_t familiarity) {
+  return 256 - ((static_cast<int32_t>(familiarity) * 7) >> 3);
+}
+
 inline uint16_t read_u16_le(const uint8_t* p) {
   return static_cast<uint16_t>(p[0] | (static_cast<uint16_t>(p[1]) << 8));
 }
@@ -120,6 +132,22 @@ uint8_t ArchipelagoNode::find_or_pair_portal_region(uint32_t slot) {
   }
   peer_portal_region_[slot] = 0u;
   return 0u;
+}
+
+// Move a peer's landing to the next free stretch of coast (tasks.md 1.13).
+void ArchipelagoNode::rotate_portal_region(uint32_t slot) {
+  WorldState& state = engine_.state;
+  const uint8_t cur = peer_portal_region_[slot];
+  if (cur >= REGION_COUNT) return;
+  for (uint32_t k = 1; k < REGION_COUNT; k++) {
+    const uint32_t r = (cur + k) % REGION_COUNT;
+    if ((state.regions[r].biome_flags & (RegionBiomeFlags::COAST | RegionBiomeFlags::PORTAL)) == 0u) continue;
+    if (state.regions[r].portal_peer_idx != PORTAL_UNPAIRED) continue;
+    if (state.regions[cur].portal_peer_idx == slot) state.regions[cur].portal_peer_idx = PORTAL_UNPAIRED;
+    state.regions[r].portal_peer_idx = static_cast<uint8_t>(slot);
+    peer_portal_region_[slot] = static_cast<uint8_t>(r);
+    return;
+  }
 }
 
 uint8_t ArchipelagoNode::find_local_portal_owner(uint8_t portal_reg) const {
@@ -490,6 +518,8 @@ void ArchipelagoNode::handle_beacon(uint32_t src_board_id, uint16_t seq_num, int
     peer_seq_ring_head_[uslot] = 0u;
     peer_seq_ring_count_[uslot] = 0u;
     peer_catch_up_done_[uslot] = 0u;
+    peer_familiarity_[uslot] = 0u;
+    peer_landings_[uslot] = 0u;
     is_first_contact = true;
   }
 
@@ -591,7 +621,9 @@ uint8_t ArchipelagoNode::export_peers(PersistedPeer* out, uint8_t max_entries) c
     dst.remote_portal_slot = peer_remote_portal_slot_[i];
     dst.flags = 0x01u |
                 (peer_catch_up_done_[i] != 0u ? 0x02u : 0x00u) |
-                (peer_shrouded_[i] != 0u ? 0x04u : 0x00u);
+                (peer_shrouded_[i] != 0u ? 0x04u : 0x00u) |
+                static_cast<uint8_t>((peer_landings_[i] & 0x1Fu) << 3);
+    dst.familiarity = peer_familiarity_[i];
     dst.last_known_tech = peer_last_known_tech_[i];
     dst.last_known_factions = peer_last_known_active_factions_[i];
     for (int axis = 0; axis < 4; axis++) {
@@ -640,6 +672,8 @@ void ArchipelagoNode::import_peers(const PersistedPeer* entries, uint8_t count) 
     peer_remote_portal_slot_[uslot] = src.remote_portal_slot;
     peer_catch_up_done_[uslot] = (src.flags & 0x02u) != 0u ? 1u : 0u;
     peer_shrouded_[uslot] = (src.flags & 0x04u) != 0u ? 1u : 0u;
+    peer_landings_[uslot] = static_cast<uint8_t>(src.flags >> 3);
+    peer_familiarity_[uslot] = src.familiarity;
     peer_last_known_tech_[uslot] = src.last_known_tech;
     peer_last_known_active_factions_[uslot] = src.last_known_factions;
     for (int axis = 0; axis < 4; axis++) {
@@ -691,6 +725,8 @@ void ArchipelagoNode::handle_mission(uint32_t slot, uint8_t msg_type) {
   const uint8_t origin_portal_slot = rx_pkt_.payload[12];
 
   const uint8_t portal_reg = find_or_pair_portal_region(slot);
+  const int32_t strength = contact_strength(peer_familiarity_[slot]);
+  peer_familiarity_[slot] = sat_add_u8(peer_familiarity_[slot], FAMILIARITY_PER_VISIT);
   uint8_t defender_faction = state.regions[portal_reg].owner_id;
   uint8_t engage_region = portal_reg;
 
@@ -738,7 +774,7 @@ void ArchipelagoNode::handle_mission(uint32_t slot, uint8_t msg_type) {
     const int32_t def_strength =
         ((def_gar + def_fort + terrain_guerrilla) * (100 + home_bonus)) / 100;
 
-    const int32_t gar_dmg = clamp_int(effective_force >> 4, 4, 20);
+    const int32_t gar_dmg = clamp_int((clamp_int(effective_force >> 4, 4, 20) * strength) >> 8, 1, 20);
     const uint8_t next_gar = sat_sub_u8(def_gar, gar_dmg);
     state.regions[engage_region].garrison = next_gar < 10u ? 10u : next_gar;
 
@@ -773,6 +809,12 @@ void ArchipelagoNode::handle_mission(uint32_t slot, uint8_t msg_type) {
   }
 
   send_culture_plague_return(slot, src_faction_id, origin_portal_slot, portal_reg, defender_faction);
+
+  peer_landings_[slot]++;
+  if (peer_landings_[slot] >= LANDINGS_PER_SHORE) {
+    peer_landings_[slot] = 0u;
+    rotate_portal_region(slot);
+  }
 }
 
 void ArchipelagoNode::handle_culture_plague(uint32_t slot) {
@@ -792,10 +834,13 @@ void ArchipelagoNode::handle_culture_plague(uint32_t slot) {
   const uint8_t owner = state.regions[portal_reg].owner_id;
   const uint16_t pop = state.regions[portal_reg].population;
   const uint8_t decadence = owner < FACTION_COUNT ? state.factions[owner].decadence : 40u;
+  const int32_t strength = contact_strength(peer_familiarity_[slot]);
+  peer_familiarity_[slot] = sat_add_u8(peer_familiarity_[slot], FAMILIARITY_PER_VISIT);
 
   const int32_t pop_scale = clamp_int(pop >> 9, 1, 20);
   const int32_t dec_scale = clamp_int(1 + (decadence >> 5), 1, 9);
-  const int32_t plague_delta = clamp_int((pathogen_strain * (pop_scale + dec_scale)) >> 5, 25, 130);
+  const int32_t plague_delta =
+      clamp_int((clamp_int((pathogen_strain * (pop_scale + dec_scale)) >> 5, 25, 130) * strength) >> 8, 3, 130);
   const uint8_t old_plague = state.regions[portal_reg].plague_load;
   const uint8_t new_plague = sat_add_u8(old_plague, plague_delta);
   state.regions[portal_reg].plague_load = new_plague;
@@ -815,11 +860,16 @@ void ArchipelagoNode::handle_culture_plague(uint32_t slot) {
                          static_cast<int16_t>(pop));
   }
 
+  // A schism only when the faith actually changes (tasks.md 1.13), not on every ship.
+  bool faith_changed = false;
   for (int axis = 0; axis < 2; axis++) {
-    state.regions[portal_reg].culture[axis] = rx_pkt_.payload[2 + axis] & 7u;
+    const uint8_t exotic = rx_pkt_.payload[2 + axis] & 7u;
+    if (state.regions[portal_reg].culture[axis] != exotic) faith_changed = true;
+    state.regions[portal_reg].culture[axis] = exotic;
   }
 
-  const int32_t unrest_delta = clamp_int(14 + (decadence >> 3) + (meme_strength >> 4), 14, 60);
+  const int32_t unrest_delta =
+      clamp_int((clamp_int(14 + (decadence >> 3) + (meme_strength >> 4), 14, 60) * strength) >> 8, 2, 60);
   const uint8_t new_unrest = sat_add_u8(state.regions[portal_reg].unrest, unrest_delta);
   state.regions[portal_reg].unrest = new_unrest;
 
@@ -830,12 +880,13 @@ void ArchipelagoNode::handle_culture_plague(uint32_t slot) {
                         static_cast<int32_t>(state.factions[owner].culture[axis]);
       cultural_dist += d < 0 ? -d : d;
     }
-    if (new_unrest >= 55u || cultural_dist >= 6) {
+    if (faith_changed && (new_unrest >= 55u || cultural_dist >= 6)) {
+      // From a stranger it's news; from an old neighbour, a line in the annals.
       emit_milestone_event(state,
                            engine_.events,
                            engine_.last_faction_event_,
                            EventType::RELIGIOUS_SCHISM,
-                           9,
+                           strength >= FAMILIAR_STRENGTH ? 9 : 7,
                            CauseTag::FOREIGN_CONTACT,
                            owner,
                            static_cast<uint8_t>(0xF0u | (slot & 0x0Fu)),
@@ -856,6 +907,9 @@ void ArchipelagoNode::on_tick() {
   for (uint32_t slot = 0; slot < MAX_PEERS; slot++) {
     if (peer_active_[slot] == 0u) continue;
     peer_ticks_since_rx_[slot]++;
+    if ((tick_counter_ % FAMILIARITY_DECAY_TICKS) == 0u && peer_familiarity_[slot] > 0u) {
+      peer_familiarity_[slot]--;
+    }
     if (peer_shrouded_[slot] == 0u && peer_ticks_since_rx_[slot] >= storm_threshold) {
       peer_shrouded_[slot] = 1u;
       stats.storms_triggered++;

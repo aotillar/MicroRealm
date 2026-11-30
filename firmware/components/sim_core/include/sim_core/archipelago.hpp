@@ -59,11 +59,11 @@ class ArchipelagoNode {
     uint16_t world_age_hr;
     uint8_t portal_region;
     uint8_t remote_portal_slot;
-    uint8_t flags; // bit0:active, bit1:catch_up_done, bit2:shrouded
+    uint8_t flags; // bit0:active, bit1:catch_up_done, bit2:shrouded, bits3-7: landings on this shore (1.13)
     uint8_t last_known_tech;
     uint8_t last_known_factions;
     uint8_t culture[4];
-    uint8_t reserved;
+    uint8_t familiarity; // tasks.md 1.13 (was reserved)
   };
   static_assert(sizeof(PersistedPeer) == 16, "PersistedPeer must be 16 bytes");
 
@@ -102,6 +102,7 @@ class ArchipelagoNode {
   bool is_duplicate_seq(uint32_t slot, uint16_t seq_num) const;
   void record_seq(uint32_t slot, uint16_t seq_num);
   uint8_t find_or_pair_portal_region(uint32_t slot);
+  void rotate_portal_region(uint32_t slot);
   uint8_t find_local_portal_owner(uint8_t portal_reg) const;
   bool transmit_packet(uint8_t msg_type, uint32_t dst_board_id, uint8_t portal_slot, uint8_t payload_len);
   bool send_mission_to_peer(uint32_t slot, int32_t force_type = -1);
@@ -153,6 +154,8 @@ class ArchipelagoNode {
   uint8_t peer_last_known_max_plague_[MAX_PEERS]{};
   uint8_t peer_culture_[MAX_PEERS][4]{};
   uint8_t peer_catch_up_done_[MAX_PEERS]{};
+  uint8_t peer_familiarity_[MAX_PEERS]{};
+  uint8_t peer_landings_[MAX_PEERS]{};
 };
 
 } // namespace sim_core

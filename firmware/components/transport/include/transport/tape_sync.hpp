@@ -40,7 +40,12 @@ struct __attribute__((packed)) TbOffer {
   TbHeader h;
   uint32_t world_seed;
   uint32_t tick;
+  // The island's clock, 0 if it has none (tasks.md 3.13). A base that lost its clock
+  // in a power cut takes it from here. Islands older than 3.13 send the OFFER without
+  // this field; a base reads it only when the frame is long enough.
+  uint32_t unix_sec;
 };
+inline constexpr size_t TB_OFFER_MIN_BYTES = 20u;  // the OFFER before 3.13
 
 inline constexpr uint8_t TB_CURSOR_FLAG_FULL = 0x01u;
 struct __attribute__((packed)) TbCursor {

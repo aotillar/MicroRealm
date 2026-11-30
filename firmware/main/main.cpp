@@ -53,6 +53,14 @@ volatile bool g_req_tape = false;
 volatile bool g_req_clear_tape = false;
 volatile uint32_t g_wall_epoch_sec = 0u;
 volatile uint32_t g_wall_epoch_tick = 0u;
+volatile int64_t g_wall_epoch_us = 0;  // esp_timer at the last clock set (tasks.md 3.13)
+
+// The island's own idea of the time, 0 when it has none (no clock since boot).
+uint32_t wall_now_sec() {
+  const uint32_t base = g_wall_epoch_sec;
+  if (base == 0u) return 0u;
+  return base + static_cast<uint32_t>((esp_timer_get_time() - g_wall_epoch_us) / 1000000LL);
+}
 
 bool g_flash_recovered = false;
 bool g_wifi_rf_ready = false;
@@ -525,6 +533,7 @@ void on_hello(const transport::TbHello& m) {
       xSemaphoreGive(g_state_mutex);
       g_wall_epoch_sec = m.unix_sec;
       g_wall_epoch_tick = cur_tick;
+      g_wall_epoch_us = now;
       if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
         g_chronicle_tape.append_session(cur_tick, g_reset_reason, 0x01u, m.unix_sec);
         xSemaphoreGive(g_tape_mutex);
@@ -539,6 +548,7 @@ void on_hello(const transport::TbHello& m) {
     transport::tb_header(o.h, transport::TbType::OFFER, my_id(), base_id);
     o.world_seed = my_seed();
     o.tick = g_engine.state.header.tick;
+    o.unix_sec = wall_now_sec();  // hands the time back to a base that lost it (3.13)
     state = State::OFFERED;
     send(&o, sizeof(o));
   }
@@ -669,6 +679,7 @@ void io_radio_task(void* arg) {
           }
           g_wall_epoch_sec = cmd.unix_epoch_sec;
           g_wall_epoch_tick = cur_tick;
+          g_wall_epoch_us = esp_timer_get_time();
           if (xSemaphoreTake(g_tape_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
             g_chronicle_tape.append_session(cur_tick, g_reset_reason, 0x01u, cmd.unix_epoch_sec);
             xSemaphoreGive(g_tape_mutex);

@@ -23,9 +23,10 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 - [x] **1.2 BALANCE: Make landmarks change hands over days, not hours**
   - ~23 `LANDMARK_CHANGED_HANDS` events a day means each of the 4 landmarks flips ~6 times daily. Raise their defense or capture threshold so a citadel's story spans weeks.
   - Done 2026-11-28 (branch `phase1-pacing`, with 1.1): landmark defense bonus (above), and a landmark province only rebels at unrest ≥ 230. Before, ~4.4 changes a day came from sieges and ~2.4 from rebellions. Now 21.5 → 1.2 a day across the 4, so a holder keeps one for ~3 days on average. Weeks would need more; revisit after reading a few Gazettes (1.11).
-- [ ] **1.3 BALANCE: Cut rebellion churn**
+- [x] **1.3 BALANCE: Cut rebellion churn**
   - ~64 rebellions and ~6 dynasty extinctions a day still read as noise. Aim for decline you can follow, act by act (playbook rule 05).
   - Progress 2026-11-28 (branch `phase1-pacing`): rising odds 1-in-10 → 1-in-20 per pulse; `recent_uprising_cooldown_ticks` 120 → 240 (the field is a u8, so 255 is the ceiling without a schema change); conquered non-core provinces start at separatism 30 (was 45). Rebellions 62 → 27 a day, extinctions 4.0 → 0.2. Half of all risings come in a province conquered within the day. 1-in-32 only got to 25/day and raised the extinction share, so it was reverted. Still the most common big event; next lever is probably the unrest math for over-extended realms.
+  - Done 2026-11-29: two-thirds of risings came through `unrest + separatism >= 210` at an average unrest of 75 (the dashboard showed "unrest 0, separatism 255" rising). That path now also needs unrest >= 100. 20 seeds x 20,000 ticks: rebellions 23.6 -> 8.5 a day (one every ~3 h), alive realms 8.2 -> 8.15, extinctions 0.2/day. `run_diagnostics.js` now prints risings by trigger.
 - [ ] **1.4 DECIDE: Target realm count**
   - Average is 8.7 alive (rebellion caps `<9` / `<8`) against the suggested 5–8. Pick the number the map should read at.
 - [x] **1.5 BUILD: Name realms by lineage, not slot, everywhere in the Gazette** (`src/chronicler/`)
@@ -50,11 +51,13 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 - [x] **1.11 VERIFY: Read a 3-day Gazette on the new rules**
   - `npm run world -- --days 3` on the branch, then the dashboard link it prints. Does it read as a few storylines you can follow? This is the Phase 1 gate.
   - Passed 2026-11-28: the designer read a 3-day world (seed 1357758670) and it reads well. The terminal Gazette's "Borders held steady" was a bug (`tasks.md` 2.1), not calm. Merged to `main` the same evening.
-- [ ] **1.12 DECIDE: War exhaustion as a way to peace**
+- [x] **1.12 DECIDE: War exhaustion as a way to peace**
   - Found by the mechanics probe (2.5): war adds 1 exhaustion per 16 ticks (halved in 1.1), while each AI turn spent fortifying takes 5 and a festival 8, on turns every 4 ticks. Exhaustion sits near 0, so the "exhausted into peace at 160" path never fires; every war ends by the 1-in-48 weariness roll past hour 12. Options: accept it (wars end by weariness only); make fortify/festival recovery smaller or peace-time only, so long wars wear realms down; or lower the 160 threshold. A balance change, so JS + C++ + goldens + soak, and a fresh world (1.10).
-- [ ] **1.13 BALANCE: Islands that live together shouldn't drown each other in contact**
+  - Decided 2026-11-29: slower recovery in war. Fortify and festival turns only recover exhaustion in peace (even 1-2 per turn at war cancelled the gain, so it's all or nothing); a tired realm's pull toward fortifying is halved (`warExhaustion >> 2`), or it turtled so hard captures fell from 29 to 12 a day. Result: 34.8% of wars end by exhaustion (was 0%), median war 13.7 h (was 14.6), captures 22/day (was 29), events ~183/day. `run_diagnostics.js` prints the share.
+- [x] **1.13 BALANCE: Islands that live together shouldn't drown each other in contact**
   - Found on the first base-station night and day (2026-11-28/29, C5 + WROOM 2 + WROOM 3 side by side): each peer lands at one fixed portal province (`archipelago.js` pairing) and sends ideas every `missionInterval` (36 ticks, 18 min). Every meme packet overwrites the portal's culture and adds 14–60 unrest, so `culturalDist >= 6` always holds and a salience-9 `RELIGIOUS_SCHISM` fires each time. The C5 logged 75 schisms in ~25 h, 37% of its big events, all at Silverhaven and Duskhollow; on WROOM 3 Blackport sat at unrest 249–255 and kept "splitting". Expeditions and beacons repeat the same way (114 beacons and 72 plague ships from one neighbour).
   - Aim: first contact and the first visits are news; a neighbour you've known all day is background, with a rare big moment (a schism that actually spreads, a plague, an invasion). Levers: familiarity per peer (each repeat visit from the same island hits weaker, decaying back after time apart); a schism only when the faith actually changes, not on every packet; raise the schism salience bar or emit repeats as low-salience texture; rotate or widen the landing province after many visits. A rule change, so JS + C++ + goldens + `tests/sea_lane_scenario.js` + soak, and a fresh world on every board (1.10). Check with a pull after a night side by side: schisms a small share of big events, contact still in News from Abroad.
+  - Done 2026-11-29 (the designer chose familiarity + spread landings): per-peer familiarity (+32 a visit, -1 per 8 ticks, so ~17 h apart forgets) scales unrest, plague and expedition damage down to an eighth; a schism needs the faith to actually change, and from a familiar neighbour it's a salience-7 note; every 8 landings the ships try the next free coast. Familiarity and landings persist in the peer table (`schemas.md` 5.2, the old reserved byte and flags bits 3-7). `scripts/soak/run_neighbours.mjs` (3 islands, a day together, one away 10 h, back): foreign contact 44.5% -> 10% of big events, big-news schisms 55.8 -> 1.7 a day, landings 1.9 -> 8.8 provinces. A C++ test reboots an island mid-contact from its saved peer table and it ends bit-identical (`cpp_parity_runner.cpp`).
 
 **Phase 1 Gate:** 100-seed soak still passes, and a 3-day Gazette run reads as a few followable storylines.
 
@@ -157,8 +160,9 @@ Open work only. Finished phases live in `history.md`. Design background and the 
   - 3D-printed case for the wall-charger base as an art piece; on a T-Dongle-S3, show the latest headline and last-sync time.
 - [ ] **3.12 BUILD: Pick an island when the dashboard connects to the base**
   - "Connect ESP32" on the base serves only its first archived island (`board_index` 0). Read the `BASE_INDEX` frame and offer a picker (board id, label from `islands.json`, tick, last sync), then request that island's snapshot and tape. Dashboard only; `espciv pull` already covers every island.
-- [ ] **3.13 BUILD: The base keeps the time through a power cut**
+- [x] **3.13 BUILD: The base keeps the time through a power cut**
   - The base learns the time only from a PC pull and forgets it when unplugged, so islands get no clock from it until the next pull. Options: internet time with 3.10 (the base joins Wi-Fi anyway), or an island hands a known time back to the base when the base has none. Firmware, so the designer signs off first.
+  - Done 2026-11-29 (designer signed off): an island's `OFFER` now carries its own clock (`unix_sec`, 0 if none; `schemas.md` 3a), and a base with no clock takes it from the first island that has one. A PC pull still overrides it. The base still reads the shorter pre-3.13 `OFFER`. Verify on hardware: unplug the base, plug it back with an island in range, `espciv pull` shows sync times.
 
 **Phase 3 Gate:** A week of pocket days reaches the base with no USB docking, the archive replays exactly, and the Gazette carries clock times.
 
@@ -169,5 +173,4 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 | Decision | Needed by | Options |
 | :--- | :--- | :--- |
 | 1.4 Target realm count | Phase 1 | keep ~8–9 · cap at 6–8 · let it float (now 8.3) |
-| 1.12 War exhaustion as a way to peace | Phase 1 | accept weariness-only peace · slower recovery in war · lower the 160 threshold |
 | 2.12 Local language model storyteller | Phase 2 | keep as an option · drop |

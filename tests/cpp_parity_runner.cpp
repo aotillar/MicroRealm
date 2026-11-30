@@ -176,6 +176,82 @@ void run_sea_lane_scenario() {
   both(300);
 }
 
+// A board that reboots mid-contact restores its peer table (familiarity, landings,
+// tasks.md 1.13) and schedule from the checkpoint, then replays the packets it had
+// recorded since. It must end bit-identical to a board that never stopped, or a
+// pulled tape would stop replaying after the first power cut.
+struct LoggedPacket {
+  uint32_t tick;
+  size_t len;
+  uint8_t bytes[ARCHIPELAGO_PACKET_MAX_SIZE];
+};
+LoggedPacket g_log[4096];
+uint32_t g_log_count = 0;
+Board g_rp(0x13572468u, 0xB0000001u);
+Board g_rq(0x24681357u, 0xB0000002u);
+Board g_rq2(0x24681357u, 0xB0000002u);
+ArchipelagoNode::PersistedPeer g_peers[ArchipelagoNode::MAX_PEERS];
+
+void step_logged(Board& q) {
+  const uint32_t cur = q.engine.state.header.tick;
+  for (uint32_t i = 0; i < q.radio_count && g_log_count < 4096u; i++) {
+    LoggedPacket& lp = g_log[g_log_count++];
+    lp.tick = cur;
+    lp.len = q.radio_len[i];
+    std::memcpy(lp.bytes, q.radio[i], q.radio_len[i]);
+  }
+  q.iteration();
+}
+
+bool verify_peer_table_resume() {
+  g_rp.peer = &g_rq;
+  g_rq.peer = &g_rp;
+  // Live together long enough for familiarity to build and the landings to move,
+  // stopping at a checkpoint tick (main.cpp saves one every 120 ticks).
+  while (g_rq.engine.state.header.tick < 1800u || (g_rq.engine.state.header.tick % 120u) != 0u ||
+         g_rq.node.pending_catch_up_ticks() != 0u) {
+    g_rp.iteration();
+    step_logged(g_rq);
+  }
+  // The checkpoint, as main.cpp writes and restores it.
+  const uint32_t log_mark = g_log_count;
+  const uint8_t n = g_rq.node.export_peers(g_peers, ArchipelagoNode::MAX_PEERS);
+  const ArchipelagoNode::PersistedSchedule sched = g_rq.node.export_schedule();
+  g_rq2.engine.load_state(g_rq.engine.state);
+  g_rq2.engine.events.rolling_head = g_rq.engine.events.rolling_head;
+  g_rq2.engine.events.rolling_count = 0u;
+  g_rq2.engine.events.total_written = g_rq.engine.events.total_written;
+  g_rq2.engine.events.acked_total = g_rq.engine.events.total_written;
+  std::memcpy(g_rq2.engine.last_faction_event_, g_rq.engine.last_faction_event_,
+              sizeof(g_rq2.engine.last_faction_event_));
+  g_rq2.node.import_peers(g_peers, n);
+  g_rq2.node.import_schedule(sched);
+  g_rq2.noise = g_rq.noise;
+  // The live board carries on for a day; the rebooted one gets the same packets.
+  for (int i = 0; i < 2880; i++) {
+    g_rp.iteration();
+    step_logged(g_rq);
+  }
+  uint32_t next = log_mark;
+  while (g_rq2.engine.state.header.tick < g_rq.engine.state.header.tick) {
+    const uint32_t cur = g_rq2.engine.state.header.tick;
+    g_rq2.radio_count = 0;
+    while (next < g_log_count && g_log[next].tick == cur && g_rq2.radio_count < Board::RADIO_CAP) {
+      std::memcpy(g_rq2.radio[g_rq2.radio_count], g_log[next].bytes, g_log[next].len);
+      g_rq2.radio_len[g_rq2.radio_count++] = g_log[next].len;
+      next++;
+    }
+    g_rq2.iteration();
+  }
+  const uint32_t live = g_rq.engine.update_crc32();
+  const uint32_t rebooted = g_rq2.engine.update_crc32();
+  if (live != rebooted) {
+    std::fprintf(stderr, "peer resume: live 0x%08X rebooted 0x%08X at tick %u (log %u)\n", live, rebooted,
+                 g_rq.engine.state.header.tick, g_log_count);
+  }
+  return n > 0u && g_rq.node.stats.culture_plagues_received > 0u && live == rebooted;
+}
+
 void print_board(const char* name, Board& b, bool comma) {
   const uint32_t crc = b.engine.update_crc32();
   std::printf(
@@ -205,6 +281,10 @@ int main(int argc, char** argv) {
   if (!verify_chronicle_cursor_resume(1001u)) {
     std::fprintf(stderr, "Chronicle cursor resume failed\n");
     return 5;
+  }
+  if (!verify_peer_table_resume()) {
+    std::fprintf(stderr, "Peer table resume failed\n");
+    return 6;
   }
 
   SimEngine mix_eng;

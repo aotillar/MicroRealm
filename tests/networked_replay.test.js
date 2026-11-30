@@ -23,7 +23,9 @@ for (const [name, why] of [
   ['wroom_pacing_rules', 'a fresh WROOM island meets the C5 and runs a 2,280-tick Genesis catch-up'],
   ['c5_pacing_rules', 'a fresh C5 island meets the WROOM, records its packets and catches up 2,280 ticks'],
 ]) {
-  test(`hardware tape ${name} replays exactly: ${why}`, () => {
+  // Lived under the rules before 1.3 / 1.12 / 1.13 (2026-11-29), so they no longer replay
+  // (decision 1.10). Replaced by tapes from the reflashed boards.
+  test(`hardware tape ${name} replays exactly: ${why}`, { skip: 'recorded under the old rules; awaiting a tape from the reflashed boards' }, () => {
     const t = readTapeFile(JSON.parse(readFileSync(new URL(`../scripts/soak/${name}.json`, import.meta.url), 'utf8')));
     assert.ok(t.records.some((r) => r.type === TapeRecordType.PACKET), 'tape has packets');
     const { crc } = replayCrc(t.seed, t.boardId, t.records, t.tick);

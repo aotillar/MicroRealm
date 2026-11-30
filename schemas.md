@@ -170,7 +170,7 @@ typedef struct __attribute__((packed)) {
 | `type` | From | Body | Meaning |
 | :--- | :--- | :--- | :--- |
 | 1 `HELLO` | base | `[unix_sec:u32]` (0 = base has no clock) | every 2 s; "a base is here" |
-| 2 `OFFER` | island | `[world_seed:u32][tick:u32]` | "I have tape for you" |
+| 2 `OFFER` | island | `[world_seed:u32][tick:u32][unix_sec:u32]` | "I have tape for you"; `unix_sec` is the island's clock, 0 if none (`tasks.md` 3.13). Islands before 3.13 send it 4 bytes shorter |
 | 3 `CURSOR` | base | `[world_seed:u32][seq:u32][off:u32][flags:u8]` | where the base's copy ends; send from here. `flags` bit0 = archive full |
 | 4 `DATA` | island | `[world_seed:u32][seq:u32][off:u32][next_seq:u32][next_off:u32][count:u16][len:u8][eof:u8][records: len ≤ 200]` | packed `TapeRecord`s (exactly as in `TAPE_CHUNK`) from `(seq, off)` up to `(next_seq, next_off)` |
 | 5 `SNAP` | island | `[world_seed:u32][tick:u32][part:u8][parts:u8][len:u8][pad:u8][bytes: len ≤ 200]` | `WorldState` in 19 parts of ≤ 200 B |
@@ -179,7 +179,7 @@ typedef struct __attribute__((packed)) {
 A tape position is `(seq, off)`: `seq` is the tape sector's `sector_seq` (it only grows), `off` the byte offset in that sector (16 = first record). It survives wrap-around: a cursor older than the island's oldest sector starts at the oldest.
 
 Flow, stop-and-wait, every step idempotent:
-1. The island hears `HELLO`. If it has a home base (NVS `home_base`) and this isn't it, it ignores it. If `unix_sec > 0` and the island hasn't had a clock for 30 min, it appends a `SESSION` with flag `0x01` (the clock hand-off, `tasks.md` 3.7). If it hasn't synced in 10 min, it sends `OFFER`.
+1. The island hears `HELLO`. If it has a home base (NVS `home_base`) and this isn't it, it ignores it. If `unix_sec > 0` and the island hasn't had a clock for 30 min, it appends a `SESSION` with flag `0x01` (the clock hand-off, `tasks.md` 3.7). If it hasn't synced in 10 min, it sends `OFFER`. A base with no clock (power cut, no PC pull since) takes `unix_sec` from the first `OFFER` that carries one; a PC `SET_CLOCK` always overrides it.
 2. The base answers `CURSOR` with the end of its copy of `(board, world_seed)` (`(0, 0)` for a new world: start at the island's oldest record). The first `CURSOR` makes this base the island's home (NVS).
 3. The island sends `DATA` from the cursor. The base appends it only if `(seq, off)` equals its cursor, then answers `CURSOR(next)`. Anything else gets the current `CURSOR` again, so a lost or repeated packet just resends.
 4. When `DATA` has `eof` and nothing new, the island sends `SNAP` parts 0..18, each answered by `SNAP_ACK`. The base keeps the complete snapshot.
@@ -217,11 +217,11 @@ typedef struct __attribute__((packed)) {
     uint16_t world_age_hr;             // 4..5
     uint8_t  portal_region;            // 6
     uint8_t  remote_portal_slot;       // 7
-    uint8_t  flags;                    // 8  Bit0:Active, Bit1:CatchUpDone, Bit2:Shrouded
+    uint8_t  flags;                    // 8  Bit0:Active, Bit1:CatchUpDone, Bit2:Shrouded, Bits3-7: landings on this shore (tasks.md 1.13)
     uint8_t  last_known_tech;          // 9
     uint8_t  last_known_factions;      // 10
     uint8_t  culture[4];               // 11..14
-    uint8_t  reserved;                 // 15
+    uint8_t  familiarity;              // 15 0..255, rises per visit, -1 per 8 ticks (tasks.md 1.13; was reserved)
 } PersistedPeerEntry;                  // 16 bytes exact
 
 typedef struct __attribute__((packed)) {

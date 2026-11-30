@@ -57,6 +57,7 @@ All math is integer / fixed-point with saturating helpers.
    - plague spread
    - season clock; with a radio-weather delta ≥ +4 / ≤ −4 (4× busier / quieter airwaves than usual) the next season jumps to Drought / Ice
    - sea-lane `on_tick()`: drains the inbox at the end of the step, then sends beacons and missions
+   - familiarity per peer (`tasks.md` 1.13): each visit adds 32 (0–255), −1 per 8 ticks; a visit lands at 256 − 7/8·familiarity of 256 (unrest, plague, expedition damage). A schism needs the faith to actually change, and from a familiar island (strength < 128) it's a salience-7 note, not news. After 8 landings a peer's ships move to the next free stretch of coast. Both persist in the peer table (`schemas.md` 5.2).
 2. **Every 4 ticks:** each faction scores 6 macro actions (`WAR_RAID`, `FORTIFY_ISOLATE`, `TRADE_DIPLO`, `EXPAND_SETTLE`, `SUBVERT_SPY`, `FESTIVAL_REFORM`), samples one via integer Boltzmann softmax (T = 15–30), updates its EWMA bandit memory (rewards centered on 50), and logs a `HistEvent` with a 4-bit cause tag.
 3. **Every 12 ticks (politics):**
    - governing cap and overextension
@@ -82,10 +83,10 @@ All math is integer / fixed-point with saturating helpers.
 | :--- | :--- |
 | Governing cap & overextension | cap = `8` + rationality bonus (0–5); excess provinces add decadence and drain legitimacy; non-core provinces build separatism |
 | Realm count | 6–8 founding realms. Rebellions only found a new realm while < 8 are alive, or resurrect a dead core nation while < 9; otherwise the province is razed (25-tick lockout) |
-| Rebellion trigger | unrest ≥ 145 or unrest + separatism ≥ 210 (a landmark province only at unrest ≥ 230); 1-in-20 per pulse; 240-tick uprising cooldown; realms under 3 provinces and capitals never rise |
+| Rebellion trigger | unrest ≥ 145, or unrest ≥ 100 with unrest + separatism ≥ 210 (a landmark province only at unrest ≥ 230); 1-in-20 per pulse; 240-tick uprising cooldown; realms under 3 provinces and capitals never rise |
 | Confederate Partition | on a ruler's death with ≥ 10 provinces and legitimacy ≤ 165 (or ≥ 18 provinces), while slots allow |
 | Hegemon coalition (3 lives) | ≥ 38% of provinces, or AE > 55 with ≥ 8 provinces; neighbors gang up; 3 coalitions or ≥ 30 provinces fractures the empire |
-| War & peace clocks | per-pair war age in `truce_flags` bits 0–5 (hours, 0–63); after `1440` ticks (12 h), 1-in-48 chance of white peace per pulse; exhaustion ≥ 160 forces peace (in practice exhaustion stays near 0: war adds 1 per 16 ticks while fortify/festival turns take 5–8, so wars end by weariness; `tasks.md` 2.5 finding); truce `120` ticks; global peace > 160 ticks forces a war |
+| War & peace clocks | per-pair war age in `truce_flags` bits 0–5 (hours, 0–63); after `1440` ticks (12 h), 1-in-48 chance of white peace per pulse; exhaustion ≥ 160 forces peace: war adds 1 per 16 ticks and fortify/festival turns only recover it in peace (5 / 8), so about a third of wars end exhausted (`tasks.md` 1.12); truce `120` ticks; global peace > 160 ticks forces a war |
 | Decadence | up to −66% economy and −25% combat |
 | Dark → Heroic / Golden ages | era-score thresholds scale with realm size |
 | Global seasons | Plenty → Drought → Ash/Plague → Ice → Zeal every 400 ticks, biased by radio weather |

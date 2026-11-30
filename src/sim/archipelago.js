@@ -29,6 +29,21 @@ const BEACON_PAYLOAD_LEN = 10;
 const MISSION_PAYLOAD_LEN = 14;
 const CULTURE_PLAGUE_PAYLOAD_LEN = 8;
 
+// Familiarity (tasks.md 1.13): islands that live side by side stop being news.
+// Each visit from a peer (a fleet, an expedition, ships coming home) adds to it; it
+// fades while apart, so a reunion after a day away lands with most of its old force.
+const FAMILIARITY_PER_VISIT = 32;
+const FAMILIARITY_DECAY_TICKS = 8; // -1 every 8 ticks: 255 -> 0 in 17 h apart
+// After this many landings the peer's ships try the next stretch of coast.
+const LANDINGS_PER_SHORE = 8;
+// Below this contact strength (familiarity about 146 of 255) a schism is no longer big news.
+const FAMILIAR_STRENGTH = 128;
+
+/** How hard a visit lands, 33..256 of 256: a stranger at full force, an old neighbour at an eighth. */
+function contactStrength(familiarity) {
+  return 256 - ((familiarity * 7) >> 3);
+}
+
 /**
  * Pure-integer, preallocated-buffer ESP-NOW Archipelago protocol node (T3.2).
  * Implements BEACON discovery, headless Genesis Catch-Up, sea-lane missions,
@@ -93,6 +108,8 @@ export class ArchipelagoNode {
     this._peerLastKnownMaxPlague = new Uint8Array(MAX_PEERS);
     this._peerCulture = new Uint8Array(MAX_PEERS * 4);
     this._peerCatchUpDone = new Uint8Array(MAX_PEERS);
+    this._peerFamiliarity = new Uint8Array(MAX_PEERS);
+    this._peerLandings = new Uint8Array(MAX_PEERS);
 
     this._cultureSum = new Uint16Array(4);
 
@@ -205,6 +222,26 @@ export class ArchipelagoNode {
     }
     this._peerPortalRegion[slot] = 0;
     return 0;
+  }
+
+  /**
+   * Move a peer's landing to the next free stretch of coast (tasks.md 1.13), so a
+   * neighbour's ships touch more of the island than one province. Keeps the current
+   * one when no other coast is free.
+   */
+  _rotatePortalRegion(slot) {
+    const state = this.engine.state;
+    const cur = this._peerPortalRegion[slot];
+    if (cur >= REGION_COUNT) return;
+    for (let k = 1; k < REGION_COUNT; k++) {
+      const r = (cur + k) % REGION_COUNT;
+      if ((state.getRegionBiomeFlags(r) & (RegionBiomeFlags.COAST | RegionBiomeFlags.PORTAL)) === 0) continue;
+      if (state.getRegionPortalPeerIdx(r) !== PORTAL_UNPAIRED) continue;
+      if (state.getRegionPortalPeerIdx(cur) === slot) state.setRegionPortalPeerIdx(cur, PORTAL_UNPAIRED);
+      state.setRegionPortalPeerIdx(r, slot);
+      this._peerPortalRegion[slot] = r;
+      return;
+    }
   }
 
   _findLocalPortalOwner(portalReg) {
@@ -589,6 +626,8 @@ export class ArchipelagoNode {
       this._peerSeqRingHead[slot] = 0;
       this._peerSeqRingCount[slot] = 0;
       this._peerCatchUpDone[slot] = 0;
+      this._peerFamiliarity[slot] = 0;
+      this._peerLandings[slot] = 0;
       isFirstContact = true;
     }
 
@@ -697,6 +736,8 @@ export class ArchipelagoNode {
     const originPortalSlot = pkt.getPayloadByte(12);
 
     const portalReg = this._findOrPairPortalRegion(slot);
+    const strength = contactStrength(this._peerFamiliarity[slot]);
+    this._peerFamiliarity[slot] = satAddU8(this._peerFamiliarity[slot], FAMILIARITY_PER_VISIT);
     let defenderFaction = state.getRegionOwnerId(portalReg);
     let engageRegion = portalReg;
 
@@ -750,7 +791,7 @@ export class ArchipelagoNode {
       const defStrength =
         (((defGar + defFort + terrainGuerrilla) * (100 + homeBonus)) / 100) | 0;
 
-      const garDmg = clampInt(effectiveForce >> 4, 4, 20);
+      const garDmg = clampInt((clampInt(effectiveForce >> 4, 4, 20) * strength) >> 8, 1, 20);
       const nextGar = satSubU8(defGar, garDmg);
       state.setRegionGarrison(engageRegion, nextGar < 10 ? 10 : nextGar);
 
@@ -794,6 +835,12 @@ export class ArchipelagoNode {
 
     // Returning ships carry novel pathogen strain & exotic memes ("The Elder Shock")
     this._sendCulturePlagueReturn(slot, srcFactionId, originPortalSlot, portalReg, defenderFaction);
+
+    this._peerLandings[slot]++;
+    if (this._peerLandings[slot] >= LANDINGS_PER_SHORE) {
+      this._peerLandings[slot] = 0;
+      this._rotatePortalRegion(slot);
+    }
   }
 
   _handleCulturePlague(pkt, slot) {
@@ -813,11 +860,13 @@ export class ArchipelagoNode {
     const owner = state.getRegionOwnerId(portalReg);
     const pop = state.getRegionPopulation(portalReg);
     const decadence = owner < FACTION_COUNT ? state.getFactionDecadence(owner) : 40;
+    const strength = contactStrength(this._peerFamiliarity[slot]);
+    this._peerFamiliarity[slot] = satAddU8(this._peerFamiliarity[slot], FAMILIARITY_PER_VISIT);
 
     // Elder Shock pathogen surge scaled by population & decadence
     const popScale = clampInt(pop >> 9, 1, 20);
     const decScale = clampInt(1 + (decadence >> 5), 1, 9);
-    const plagueDelta = clampInt((pathogenStrain * (popScale + decScale)) >> 5, 25, 130);
+    const plagueDelta = clampInt((clampInt((pathogenStrain * (popScale + decScale)) >> 5, 25, 130) * strength) >> 8, 3, 130);
     const oldPlague = state.getRegionPlagueLoad(portalReg);
     const newPlague = satAddU8(oldPlague, plagueDelta);
     state.setRegionPlagueLoad(portalReg, newPlague);
@@ -840,12 +889,15 @@ export class ArchipelagoNode {
     }
 
     // Exotic meme shock: shift coastal culture and inject unrest
+    // A schism only when the faith actually changes (tasks.md 1.13), not on every ship.
+    let faithChanged = false;
     for (let axis = 0; axis < 2; axis++) {
       const exoticVal = pkt.getPayloadByte(2 + axis) & 7;
+      if (state.getRegionCulture(portalReg, axis) !== exoticVal) faithChanged = true;
       state.setRegionCulture(portalReg, axis, exoticVal);
     }
 
-    const unrestDelta = clampInt(14 + (decadence >> 3) + (memeStrength >> 4), 14, 60);
+    const unrestDelta = clampInt((clampInt(14 + (decadence >> 3) + (memeStrength >> 4), 14, 60) * strength) >> 8, 2, 60);
     const newUnrest = satAddU8(state.getRegionUnrest(portalReg), unrestDelta);
     state.setRegionUnrest(portalReg, newUnrest);
 
@@ -855,13 +907,14 @@ export class ArchipelagoNode {
         const d = state.getRegionCulture(portalReg, axis) - state.getFactionCulture(owner, axis);
         culturalDist += d < 0 ? -d : d;
       }
-      if (newUnrest >= 55 || culturalDist >= 6) {
+      if (faithChanged && (newUnrest >= 55 || culturalDist >= 6)) {
+        // From a stranger it's news; from an old neighbour, a line in the annals.
         emitMilestoneEvent(
           state,
           this.engine.events,
           this.engine._lastFactionEvent,
           EventType.RELIGIOUS_SCHISM,
-          9,
+          strength >= FAMILIAR_STRENGTH ? 9 : 7,
           CauseTag.FOREIGN_CONTACT,
           owner,
           0xF0 | (slot & 0x0F),
@@ -913,6 +966,9 @@ export class ArchipelagoNode {
     for (let slot = 0; slot < MAX_PEERS; slot++) {
       if (this._peerActive[slot] === 0) continue;
       this._peerTicksSinceRx[slot]++;
+      if (this._tickCounter % FAMILIARITY_DECAY_TICKS === 0 && this._peerFamiliarity[slot] > 0) {
+        this._peerFamiliarity[slot]--;
+      }
       if (this._peerShrouded[slot] === 0 && this._peerTicksSinceRx[slot] >= stormThreshold) {
         this._peerShrouded[slot] = 1;
         this.stats.stormsTriggered++;
@@ -972,6 +1028,8 @@ export class ArchipelagoNode {
         lastKnownActiveFactions: this._peerLastKnownActiveFactions[slot],
         lastKnownMaxPlague: this._peerLastKnownMaxPlague[slot],
         catchUpDone: this._peerCatchUpDone[slot] !== 0,
+        familiarity: this._peerFamiliarity[slot],
+        landings: this._peerLandings[slot],
       });
     }
     return out;

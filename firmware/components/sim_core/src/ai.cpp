@@ -294,7 +294,8 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
     }
     s += c_para;
 
-    const int32_t c_we = war_exhaustion >> 1;
+    // A tired realm leans toward its walls, but not so hard it stops fighting at all (1.12).
+    const int32_t c_we = war_exhaustion >> 2;
     if (c_we > best_term) {
       best_term = c_we;
       best_cause = CauseTag::WAR_EXHAUSTION;
@@ -631,7 +632,8 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
         sat_add_u8(state.regions[lowest_fort_region].fortification, 8);
     state.regions[lowest_fort_region].garrison =
         sat_add_u8(state.regions[lowest_fort_region].garrison, 10);
-    state.factions[faction_id].war_exhaustion = sat_sub_u8(war_exhaustion, 5);
+    // Rest only recovers exhaustion in peace (tasks.md 1.12): at war it keeps building.
+    if (war_ticks == 0u) state.factions[faction_id].war_exhaustion = sat_sub_u8(war_exhaustion, 5);
     reward = 40;
   } else if (arm == MacroAction::TRADE_DIPLO) {
     const int32_t trade_gain = 35 + num_coastal * 7 + (has_portal ? 15 : 0);
@@ -726,7 +728,7 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
     state.factions[faction_id].treasury = sat_sub_u16(treasury, 45);
     state.factions[faction_id].decadence = sat_sub_u8(decadence, 8);
     state.factions[faction_id].legitimacy = sat_add_u8(legitimacy, 10);
-    state.factions[faction_id].war_exhaustion = sat_sub_u8(war_exhaustion, 8);
+    if (war_ticks == 0u) state.factions[faction_id].war_exhaustion = sat_sub_u8(war_exhaustion, 8);
     const uint16_t next_renown = sat_add_u16(state.factions[faction_id].renown, 10);
     state.factions[faction_id].renown = next_renown;
     const int16_t next_era_score = sat_add_i16(state.factions[faction_id].era_score, 8);

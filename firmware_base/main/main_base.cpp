@@ -327,9 +327,15 @@ void on_packet(const EspNowPacketItem& it) {
   std::memcpy(&h, it.data, sizeof(h));
   if (h.dst_id != g_base_id) return;  // HELLOs from other bases, packets for someone else
 
-  if (h.type == TbType::OFFER && it.len >= sizeof(TbOffer)) {
+  if (h.type == TbType::OFFER && it.len >= TB_OFFER_MIN_BYTES) {
     TbOffer o{};
-    std::memcpy(&o, it.data, sizeof(o));
+    std::memcpy(&o, it.data, it.len < sizeof(o) ? it.len : sizeof(o));
+    // A base that lost its clock (a power cut, no PC pull since) takes it from the
+    // first island that still has one (tasks.md 3.13). A PC pull always overrides it.
+    if (g_unix_base == 0u && o.unix_sec > 0u) {
+      g_unix_base = o.unix_sec;
+      g_unix_at_us = esp_timer_get_time();
+    }
     send_cursor(h.src_id, o.world_seed, find_or_add_slot(h.src_id, o.world_seed));
   } else if (h.type == TbType::DATA && it.len >= offsetof(TbData, records)) {
     static TbData d;

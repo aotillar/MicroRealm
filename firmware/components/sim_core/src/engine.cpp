@@ -865,7 +865,8 @@ void SimEngine::step_politics_pulse() {
 
     const uint8_t unrest = reg.unrest;
     const uint8_t sep = reg.separatism;
-    if (unrest < 145u && unrest + sep < 210u) continue;
+    // Separatism alone doesn't raise a content province: it also needs real unrest (tasks.md 1.3).
+    if (unrest < 145u && (unrest < 100u || unrest + sep < 210u)) continue;
     // A landmark's seat is held by its garrison: it only rises at the very edge of collapse.
     if (unrest < 230u && find_landmark_at(static_cast<uint8_t>(r)) >= 0) continue;
     if (prng.next_bounded(20u) != 0u) continue;

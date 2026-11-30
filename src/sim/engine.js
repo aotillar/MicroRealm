@@ -988,7 +988,8 @@ export class SimEngine {
 
       const unrest = state.getRegionUnrest(r);
       const sep = state.getRegionSeparatism(r);
-      if (unrest < 145 && unrest + sep < 210) continue;
+      // Separatism alone doesn't raise a content province: it also needs real unrest (tasks.md 1.3).
+      if (unrest < 145 && (unrest < 100 || unrest + sep < 210)) continue;
       // A landmark's seat is held by its garrison: it only rises at the very edge of collapse.
       if (unrest < 230 && this.findLandmarkAt(r) >= 0) continue;
       if (prng.nextBounded(20) !== 0) continue;

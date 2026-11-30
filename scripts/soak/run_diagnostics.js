@@ -27,6 +27,24 @@ const ERA_NAMES = reverseEnum(WorldEra);
 async function main() {
   const config = await loadBalanceConfig();
   const engine = new SimEngine(config);
+  // Observe-only probe (tasks.md 2.5): how each war ended, and what drove the risings.
+  const peaceStats = { total: 0, byExhaustion: 0, exhaustionSum: 0 };
+  const riseStats = { total: 0, byUnrest: 0, bySeparatism: 0, unrestSum: 0 };
+  engine.probe = {
+    onDecision() {},
+    onSiege() {},
+    onRebellion(r) {
+      riseStats.total++;
+      riseStats.unrestSum += r.unrest;
+      if (r.unrest >= 145) riseStats.byUnrest++;
+      else riseStats.bySeparatism++;
+    },
+    onPeace(p) {
+      peaceStats.total++;
+      if (p.byExhaustion) peaceStats.byExhaustion++;
+      peaceStats.exhaustionSum += Math.max(p.exhaustionA, p.exhaustionB);
+    },
+  };
 
   let sumAlive = 0;
   let sumMaxReg = 0;
@@ -195,6 +213,9 @@ async function main() {
   console.log(`Rebellions / day:         ${(eventCounts[EventType.REBELLION_ERUPTED] / totalDays).toFixed(1)}, extinctions / day ${(eventCounts[EventType.DYNASTY_EXTINCT] / totalDays).toFixed(1)}`);
   console.log(`Captures+Sacks / day:     ${(captures / totalDays).toFixed(1)} (${warDecls > 0 ? (captures / warDecls).toFixed(2) : '0.00'} per war)`);
   console.log(`Events / day (density):   ${(totalEvents / totalDays).toFixed(1)} (${(totalEvents / totalTicks).toFixed(3)} / tick, ring holds ${(1920 / (totalEvents / totalDays)).toFixed(2)} days)`);
+  console.log(`Peace by exhaustion:      ${peaceStats.total ? ((peaceStats.byExhaustion / peaceStats.total) * 100).toFixed(1) : '0.0'}% of ${peaceStats.total} (avg higher-side exhaustion at peace ${peaceStats.total ? (peaceStats.exhaustionSum / peaceStats.total).toFixed(0) : 0} of 160)`);
+  console.log(`Risings by trigger:       unrest>=145 ${riseStats.byUnrest}, unrest+separatism ${riseStats.bySeparatism} (avg unrest ${riseStats.total ? (riseStats.unrestSum / riseStats.total).toFixed(0) : 0})`);
+  console.log(`Schisms / day:            ${(eventCounts[EventType.RELIGIOUS_SCHISM] / totalDays).toFixed(1)}`);
 
   console.log('\n--- Era Share ---');
   for (let e = 0; e < 4; e++) {

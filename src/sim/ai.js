@@ -30,6 +30,7 @@ import { emitMilestoneEvent } from './events.js';
  * Execute Tick-4 Fuzzy Utility AI Decision Pulse for a single alive faction.
  * Uses preallocated scratch arrays on `engine` — zero heap allocations.
  */
+
 export function runFactionDecisionPulse(engine, factionId) {
   const state = engine.state;
   const prng = engine.prng;
@@ -332,7 +333,8 @@ export function runFactionDecisionPulse(engine, factionId) {
     }
     s += cPara;
 
-    const cWe = warExhaustion >> 1;
+    // A tired realm leans toward its walls, but not so hard it stops fighting at all (1.12).
+    const cWe = warExhaustion >> 2;
     if (cWe > bestTerm) {
       bestTerm = cWe;
       bestCause = CauseTag.WAR_EXHAUSTION;
@@ -675,7 +677,8 @@ export function runFactionDecisionPulse(engine, factionId) {
     state.setFactionTreasury(factionId, satSubU16(treasury, 30));
     state.setRegionFortification(lowestFortRegion, satAddU8(state.getRegionFortification(lowestFortRegion), 8));
     state.setRegionGarrison(lowestFortRegion, satAddU8(state.getRegionGarrison(lowestFortRegion), 10));
-    state.setFactionWarExhaustion(factionId, satSubU8(warExhaustion, 5));
+    // Rest only recovers exhaustion in peace (tasks.md 1.12): at war it keeps building, so long wars wear a realm down.
+    if (warTicks === 0) state.setFactionWarExhaustion(factionId, satSubU8(warExhaustion, 5));
     reward = 40;
   } else if (arm === MacroAction.TRADE_DIPLO) {
     const tradeGain = 35 + numCoastal * 7 + (hasPortal ? 15 : 0);
@@ -769,7 +772,7 @@ export function runFactionDecisionPulse(engine, factionId) {
     state.setFactionTreasury(factionId, satSubU16(treasury, 45));
     state.setFactionDecadence(factionId, satSubU8(decadence, 8));
     state.setFactionLegitimacy(factionId, satAddU8(legitimacy, 10));
-    state.setFactionWarExhaustion(factionId, satSubU8(warExhaustion, 8));
+    if (warTicks === 0) state.setFactionWarExhaustion(factionId, satSubU8(warExhaustion, 8));
     const nextRenown = satAddU16(state.getFactionRenown(factionId), 10);
     state.setFactionRenown(factionId, nextRenown);
     const nextEraScore = satAddI16(state.getFactionEraScore(factionId), 8);
