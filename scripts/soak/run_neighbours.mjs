@@ -15,6 +15,7 @@ const sets = Number(args[args.indexOf('--sets') + 1] || 5) || 5;
 const config = await loadBalanceConfig();
 const TICKS_PER_DAY = 2880;
 
+let fewestLandings = Infinity;
 const totals = { days: 0, big: 0, schism: 0, bigSchism: 0, bigForeign: 0, plague: 0, expedition: 0, reunion: 0, shores: 0, boards: 0 };
 for (let s = 0; s < sets; s++) {
   const boards = [0, 1, 2].map((i) => makeBoard(config, (0x1000 + s * 977 + i * 131) >>> 0, (0xa0000000 + s * 16 + i) >>> 0));
@@ -22,7 +23,7 @@ for (let s = 0; s < sets; s++) {
   const link = (on) => {
     for (const b of boards) b.peer = on.includes(b) ? { radio: { push: (bytes) => { for (const o of on) if (o !== b) o.radio.push(bytes); } } } : null;
   };
-  const seen = boards.map(() => ({ written: 0, shores: new Set() }));
+  const seen = boards.map(() => ({ written: 0, shores: new Set(), landed: 0 }));
   const count = (b, i) => {
     const ev = b.engine.events;
     const cap = ev.rollingCapacity;
@@ -35,7 +36,7 @@ for (let s = 0; s < sets; s++) {
       if (t === EventType.RELIGIOUS_SCHISM) { totals.schism++; if (sal >= 9) totals.bigSchism++; }
       if (sal >= 9 && ev.getRollingEventCause(slot) === FOREIGN) totals.bigForeign++;
       if (t === EventType.PLAGUE_OUTBREAK) totals.plague++;
-      if (t === EventType.FOREIGN_EXPEDITION) { totals.expedition++; seen[i].shores.add(ev.getRollingEventRegionId(slot)); }
+      if (t === EventType.FOREIGN_EXPEDITION) { totals.expedition++; seen[i].landed++; seen[i].shores.add(ev.getRollingEventRegionId(slot)); }
       if (t === EventType.REUNION) totals.reunion++;
     }
     seen[i].written = ev.totalWritten;
@@ -55,7 +56,7 @@ for (let s = 0; s < sets; s++) {
   run(1440, boards);
   totals.days += (3 * (TICKS_PER_DAY + 1200 + 1440)) / TICKS_PER_DAY;
   totals.boards += 3;
-  for (const x of seen) totals.shores += x.shores.size;
+  for (const x of seen) { totals.shores += x.shores.size; fewestLandings = Math.min(fewestLandings, x.landed); }
 }
 const d = totals.days;
 console.log(`=== ${sets} sets of 3 neighbouring islands, ${(d / (3 * sets)).toFixed(1)} days each ===`);
@@ -66,3 +67,4 @@ console.log(`foreign plagues / day:     ${(totals.plague / d).toFixed(1)}`);
 console.log(`expeditions / island-day:  ${(totals.expedition / d).toFixed(1)}`);
 console.log(`reunions:                  ${totals.reunion}`);
 console.log(`provinces landed on / island: ${(totals.shores / totals.boards).toFixed(1)}`);
+console.log(`fewest landings on any island: ${fewestLandings} (1.15: 0 meant its neighbours sent their expeditions elsewhere)`);

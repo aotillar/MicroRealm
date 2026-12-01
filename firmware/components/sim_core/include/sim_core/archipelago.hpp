@@ -59,7 +59,8 @@ class ArchipelagoNode {
     uint16_t world_age_hr;
     uint8_t portal_region;
     uint8_t remote_portal_slot;
-    uint8_t flags; // bit0:active, bit1:catch_up_done, bit2:shrouded, bits3-7: landings on this shore (1.13)
+    uint8_t flags; // bit0:active, bit1:catch_up_done, bit2:shrouded, bits3-5: landings on this shore (1.13),
+                   // bit6: the next mission to this peer is an expedition (1.15), bit7: 0
     uint8_t last_known_tech;
     uint8_t last_known_factions;
     uint8_t culture[4];
@@ -76,7 +77,7 @@ class ArchipelagoNode {
     uint32_t tick_counter;
     uint16_t tx_seq;
     uint8_t mission_peer_cursor;
-    uint8_t mission_toggle;
+    uint8_t mission_toggle; // unused since 1.15 (written 0); the turn is per peer, in PersistedPeer.flags
   };
   static_assert(sizeof(PersistedSchedule) == 8, "PersistedSchedule must be 8 bytes");
 
@@ -128,7 +129,6 @@ class ArchipelagoNode {
   uint16_t tx_seq_ = 1;
   uint32_t tick_counter_ = 0;
   uint32_t mission_peer_cursor_ = 0;
-  uint32_t mission_toggle_ = 0;
 
   ArchipelagoPacket tx_pkt_{};
   ArchipelagoPacket rx_pkt_{};
@@ -156,6 +156,7 @@ class ArchipelagoNode {
   uint8_t peer_catch_up_done_[MAX_PEERS]{};
   uint8_t peer_familiarity_[MAX_PEERS]{};
   uint8_t peer_landings_[MAX_PEERS]{};
+  uint8_t peer_expedition_next_[MAX_PEERS]{};
 };
 
 } // namespace sim_core

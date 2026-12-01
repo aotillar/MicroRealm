@@ -10,6 +10,9 @@
 
 namespace sim_core {
 
+// Fortify builds walls this high and no higher (tasks.md 1.14; ai.js mirrors it).
+inline constexpr uint8_t FORTIFY_WALL_CAP = 120;
+
 void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
   WorldState& state = engine.state;
   Xoshiro128PP& prng = engine.prng;
@@ -628,8 +631,12 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
     }
   } else if (arm == MacroAction::FORTIFY_ISOLATE) {
     state.factions[faction_id].treasury = sat_sub_u16(treasury, 30);
-    state.regions[lowest_fort_region].fortification =
-        sat_add_u8(state.regions[lowest_fort_region].fortification, 8);
+    // Walls are built up to FORTIFY_WALL_CAP, not to 255 (tasks.md 1.14).
+    const uint8_t fort = state.regions[lowest_fort_region].fortification;
+    if (fort < FORTIFY_WALL_CAP) {
+      state.regions[lowest_fort_region].fortification =
+          static_cast<uint8_t>(fort + 8u > FORTIFY_WALL_CAP ? FORTIFY_WALL_CAP : fort + 8u);
+    }
     state.regions[lowest_fort_region].garrison =
         sat_add_u8(state.regions[lowest_fort_region].garrison, 10);
     // Rest only recovers exhaustion in peace (tasks.md 1.12): at war it keeps building.

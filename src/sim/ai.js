@@ -23,6 +23,9 @@ import {
   satAddI8,
   satAddI16,
 } from './math.js';
+
+// Fortify builds walls this high and no higher (tasks.md 1.14; ai.cpp mirrors it).
+export const FORTIFY_WALL_CAP = 120;
 import { sampleSoftmax } from './softmax.js';
 import { emitMilestoneEvent } from './events.js';
 
@@ -675,7 +678,12 @@ export function runFactionDecisionPulse(engine, factionId) {
     }
   } else if (arm === MacroAction.FORTIFY_ISOLATE) {
     state.setFactionTreasury(factionId, satSubU16(treasury, 30));
-    state.setRegionFortification(lowestFortRegion, satAddU8(state.getRegionFortification(lowestFortRegion), 8));
+    // Walls are built up to FORTIFY_WALL_CAP, not to 255 (tasks.md 1.14): before, every
+    // province ended walled to the top by day 3 and the map froze.
+    const fort = state.getRegionFortification(lowestFortRegion);
+    if (fort < FORTIFY_WALL_CAP) {
+      state.setRegionFortification(lowestFortRegion, fort + 8 > FORTIFY_WALL_CAP ? FORTIFY_WALL_CAP : fort + 8);
+    }
     state.setRegionGarrison(lowestFortRegion, satAddU8(state.getRegionGarrison(lowestFortRegion), 10));
     // Rest only recovers exhaustion in peace (tasks.md 1.12): at war it keeps building, so long wars wear a realm down.
     if (warTicks === 0) state.setFactionWarExhaustion(factionId, satSubU8(warExhaustion, 5));

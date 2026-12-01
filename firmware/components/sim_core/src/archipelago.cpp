@@ -268,8 +268,9 @@ bool ArchipelagoNode::send_mission_to_peer(uint32_t slot, int32_t force_type) {
 
   const bool is_expedition = force_type >= 0
                                  ? (force_type == ArchipelagoMsgType::EXPEDITION)
-                                 : ((mission_toggle_ & 1u) == 1u);
-  mission_toggle_++;
+                                 : (peer_expedition_next_[slot] != 0u);
+  // Each neighbour gets expeditions and trade fleets in turn (tasks.md 1.15).
+  peer_expedition_next_[slot] = is_expedition ? 0u : 1u;
 
   const uint8_t msg_type =
       is_expedition ? ArchipelagoMsgType::EXPEDITION : ArchipelagoMsgType::TRADE_FLEET;
@@ -520,6 +521,7 @@ void ArchipelagoNode::handle_beacon(uint32_t src_board_id, uint16_t seq_num, int
     peer_catch_up_done_[uslot] = 0u;
     peer_familiarity_[uslot] = 0u;
     peer_landings_[uslot] = 0u;
+    peer_expedition_next_[uslot] = 0u;
     is_first_contact = true;
   }
 
@@ -622,7 +624,8 @@ uint8_t ArchipelagoNode::export_peers(PersistedPeer* out, uint8_t max_entries) c
     dst.flags = 0x01u |
                 (peer_catch_up_done_[i] != 0u ? 0x02u : 0x00u) |
                 (peer_shrouded_[i] != 0u ? 0x04u : 0x00u) |
-                static_cast<uint8_t>((peer_landings_[i] & 0x1Fu) << 3);
+                static_cast<uint8_t>((peer_landings_[i] & 0x07u) << 3) |
+                (peer_expedition_next_[i] != 0u ? 0x40u : 0x00u);
     dst.familiarity = peer_familiarity_[i];
     dst.last_known_tech = peer_last_known_tech_[i];
     dst.last_known_factions = peer_last_known_active_factions_[i];
@@ -638,7 +641,7 @@ ArchipelagoNode::PersistedSchedule ArchipelagoNode::export_schedule() const {
   s.tick_counter = tick_counter_;
   s.tx_seq = tx_seq_;
   s.mission_peer_cursor = static_cast<uint8_t>(mission_peer_cursor_ % MAX_PEERS);
-  s.mission_toggle = static_cast<uint8_t>(mission_toggle_ & 0xFFu);
+  s.mission_toggle = 0u; // unused since 1.15: each peer keeps its own turn in the peer table
   return s;
 }
 
@@ -646,7 +649,6 @@ void ArchipelagoNode::import_schedule(const PersistedSchedule& sched) {
   tick_counter_ = sched.tick_counter;
   tx_seq_ = sched.tx_seq != 0u ? sched.tx_seq : 1u;
   mission_peer_cursor_ = static_cast<uint32_t>(sched.mission_peer_cursor) % MAX_PEERS;
-  mission_toggle_ = sched.mission_toggle;
 }
 
 void ArchipelagoNode::import_peers(const PersistedPeer* entries, uint8_t count) {
@@ -672,7 +674,8 @@ void ArchipelagoNode::import_peers(const PersistedPeer* entries, uint8_t count) 
     peer_remote_portal_slot_[uslot] = src.remote_portal_slot;
     peer_catch_up_done_[uslot] = (src.flags & 0x02u) != 0u ? 1u : 0u;
     peer_shrouded_[uslot] = (src.flags & 0x04u) != 0u ? 1u : 0u;
-    peer_landings_[uslot] = static_cast<uint8_t>(src.flags >> 3);
+    peer_landings_[uslot] = static_cast<uint8_t>((src.flags >> 3) & 0x07u);
+    peer_expedition_next_[uslot] = (src.flags & 0x40u) != 0u ? 1u : 0u;
     peer_familiarity_[uslot] = src.familiarity;
     peer_last_known_tech_[uslot] = src.last_known_tech;
     peer_last_known_active_factions_[uslot] = src.last_known_factions;

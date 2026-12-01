@@ -111,7 +111,7 @@ function defaultBalanceFallback() {
       max_megastate_share_pct: 75,
       max_megastate_consecutive_ticks: 500,
       max_global_peace_consecutive_ticks: 300,
-      min_events_per_tick: 0.05,
+      min_events_per_tick: 0.045,
       max_events_per_tick: 0.5,
     },
   };

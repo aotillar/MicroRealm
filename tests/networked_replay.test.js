@@ -24,7 +24,9 @@ for (const [name, why] of [
   ['c5_neighbour_rules', 'a fresh C5 island catches up 3,240 ticks, then lives 32 h beside two WROOMs (748 packets)'],
   ['wroom_neighbour_rules', 'a fresh WROOM island catches up, then lives 32 h beside the C5 and another WROOM (744 packets)'],
 ]) {
-  test(`hardware tape ${name} replays exactly: ${why}`, () => {
+  // Lived under the rules before 1.14 / 1.15 (2026-12-01), so they no longer replay
+  // (decision 1.10). Replaced by tapes from the reflashed boards.
+  test(`hardware tape ${name} replays exactly: ${why}`, { skip: 'recorded under the rules before 1.14/1.15; awaiting tapes from the reflashed boards' }, () => {
     const t = readTapeFile(JSON.parse(readFileSync(new URL(`../scripts/soak/${name}.json`, import.meta.url), 'utf8')));
     assert.ok(t.records.some((r) => r.type === TapeRecordType.PACKET), 'tape has packets');
     const { crc } = replayCrc(t.seed, t.boardId, t.records, t.tick);

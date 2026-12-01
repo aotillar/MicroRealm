@@ -76,7 +76,6 @@ export class ArchipelagoNode {
     this._txSeq = 1;
     this._tickCounter = 0;
     this._missionPeerCursor = 0;
-    this._missionToggle = 0;
 
     // Preallocated TX / RX scratch packets
     this._txBuffer = new ArrayBuffer(ARCHIPELAGO_PACKET_MAX_SIZE);
@@ -110,6 +109,9 @@ export class ArchipelagoNode {
     this._peerCatchUpDone = new Uint8Array(MAX_PEERS);
     this._peerFamiliarity = new Uint8Array(MAX_PEERS);
     this._peerLandings = new Uint8Array(MAX_PEERS);
+    // Each neighbour gets expeditions and trade fleets in turn (tasks.md 1.15): 1 = the next
+    // mission to this peer is an expedition. One shared toggle locked a peer to one kind.
+    this._peerExpeditionNext = new Uint8Array(MAX_PEERS);
 
     this._cultureSum = new Uint16Array(4);
 
@@ -357,8 +359,8 @@ export class ArchipelagoNode {
     const isExpedition =
       forceType >= 0
         ? forceType === ArchipelagoMsgType.EXPEDITION
-        : (this._missionToggle & 1) === 1;
-    this._missionToggle++;
+        : this._peerExpeditionNext[slot] === 1;
+    this._peerExpeditionNext[slot] = isExpedition ? 0 : 1;
 
     const msgType = isExpedition ? ArchipelagoMsgType.EXPEDITION : ArchipelagoMsgType.TRADE_FLEET;
     const tech = state.getFactionTechLevel(srcFaction);
@@ -628,6 +630,7 @@ export class ArchipelagoNode {
       this._peerCatchUpDone[slot] = 0;
       this._peerFamiliarity[slot] = 0;
       this._peerLandings[slot] = 0;
+      this._peerExpeditionNext[slot] = 0;
       isFirstContact = true;
     }
 
@@ -1030,6 +1033,7 @@ export class ArchipelagoNode {
         catchUpDone: this._peerCatchUpDone[slot] !== 0,
         familiarity: this._peerFamiliarity[slot],
         landings: this._peerLandings[slot],
+        expeditionNext: this._peerExpeditionNext[slot] !== 0,
       });
     }
     return out;

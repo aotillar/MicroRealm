@@ -217,7 +217,7 @@ typedef struct __attribute__((packed)) {
     uint16_t world_age_hr;             // 4..5
     uint8_t  portal_region;            // 6
     uint8_t  remote_portal_slot;       // 7
-    uint8_t  flags;                    // 8  Bit0:Active, Bit1:CatchUpDone, Bit2:Shrouded, Bits3-7: landings on this shore (tasks.md 1.13)
+    uint8_t  flags;                    // 8  Bit0:Active, Bit1:CatchUpDone, Bit2:Shrouded, Bits3-5: landings on this shore (0-7, tasks.md 1.13), Bit6: next mission to this peer is an EXPEDITION (tasks.md 1.15), Bit7: 0
     uint8_t  last_known_tech;          // 9
     uint8_t  last_known_factions;      // 10
     uint8_t  culture[4];               // 11..14
@@ -228,7 +228,7 @@ typedef struct __attribute__((packed)) {
     uint32_t tick_counter;             // 0..3   ArchipelagoNode on_tick() count (beacon/mission timing)
     uint16_t tx_seq;                   // 4..5   Next outgoing seq_num
     uint8_t  mission_peer_cursor;      // 6      Round-robin mission target slot
-    uint8_t  mission_toggle;           // 7      Bit0 alternates TRADE_FLEET / EXPEDITION
+    uint8_t  mission_toggle;           // 7      Unused since tasks.md 1.15 (written 0): each peer's turn is in PersistedPeerEntry.flags bit6
 } PersistedSchedule;                   // 8 bytes exact
 
 typedef struct __attribute__((packed)) {

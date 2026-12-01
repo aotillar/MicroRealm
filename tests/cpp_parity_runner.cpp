@@ -207,9 +207,15 @@ bool verify_peer_table_resume() {
   g_rp.peer = &g_rq;
   g_rq.peer = &g_rp;
   // Live together long enough for familiarity to build and the landings to move,
-  // stopping at a checkpoint tick (main.cpp saves one every 120 ticks).
+  // stopping at a checkpoint tick (main.cpp saves one every 120 ticks), and one where the
+  // next mission to the peer is an expedition, so the restore must carry that turn (1.15).
+  const auto next_is_expedition = [] {
+    ArchipelagoNode::PersistedPeer tmp[ArchipelagoNode::MAX_PEERS];
+    const uint8_t k = g_rq.node.export_peers(tmp, ArchipelagoNode::MAX_PEERS);
+    return k > 0u && (tmp[0].flags & 0x40u) != 0u;
+  };
   while (g_rq.engine.state.header.tick < 1800u || (g_rq.engine.state.header.tick % 120u) != 0u ||
-         g_rq.node.pending_catch_up_ticks() != 0u) {
+         g_rq.node.pending_catch_up_ticks() != 0u || !next_is_expedition()) {
     g_rp.iteration();
     step_logged(g_rq);
   }

@@ -9,6 +9,9 @@
 
 namespace sim_core {
 
+// War exhaustion a realm gains for each province it loses (tasks.md 1.14; engine.js mirrors it).
+inline constexpr uint8_t LOST_PROVINCE_EXHAUSTION = 16;
+
 SimEngine::SimEngine(const BalanceConfig& cfg) : config(cfg) {}
 
 void SimEngine::attach_archipelago(ArchipelagoNode* node) {
@@ -723,6 +726,9 @@ void SimEngine::step_war_sieges() {
         }
         state.factions[target_def].diplomacy[atk].grudge =
             sat_add_u8(state.factions[target_def].diplomacy[atk].grudge, 18);
+        // A lost province wears the loser down (tasks.md 1.14).
+        state.factions[target_def].war_exhaustion =
+            sat_add_u8(state.factions[target_def].war_exhaustion, LOST_PROVINCE_EXHAUSTION);
 
         if (was_cap) {
           const uint16_t def_treas = state.factions[target_def].treasury;
@@ -747,7 +753,8 @@ void SimEngine::step_war_sieges() {
                                events,
                                last_faction_event_,
                                EventType::PROVINCE_CAPTURED,
-                               9,
+                               // Taking back one's own home province is a note (tasks.md 1.14).
+                               state.regions[target_n].core_owner_id == atk ? 7 : 9,
                                CauseTag::RECENT_WIN_BIAS,
                                atk,
                                target_def,

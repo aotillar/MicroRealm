@@ -34,6 +34,9 @@ import { generateWorld } from './worldgen.js';
 import { emitMilestoneEvent } from './events.js';
 import { runFactionDecisionPulse } from './ai.js';
 
+// War exhaustion a realm gains for each province it loses (tasks.md 1.14; engine.cpp mirrors it).
+const LOST_PROVINCE_EXHAUSTION = 16;
+
 /**
  * Staggered integer Simulation Engine (1 / 4 / 12 / 120 tick pulses).
  * Zero floating-point math and zero heap allocations inside step().
@@ -845,6 +848,8 @@ export class SimEngine {
             }
           }
           state.setDiplomacyGrudge(targetDef, atk, satAddU8(state.getDiplomacyGrudge(targetDef, atk), 18));
+          // A lost province wears the loser down (tasks.md 1.14), so a war of captures ends sooner.
+          state.setFactionWarExhaustion(targetDef, satAddU8(state.getFactionWarExhaustion(targetDef), LOST_PROVINCE_EXHAUSTION));
 
           if (wasCap) {
             const defTreas = state.getFactionTreasury(targetDef);
@@ -872,7 +877,8 @@ export class SimEngine {
               this.events,
               this._lastFactionEvent,
               EventType.PROVINCE_CAPTURED,
-              9,
+              // Taking back one's own home province is a note, not a headline (tasks.md 1.14).
+              state.getRegionCoreOwnerId(targetN) === atk ? 7 : 9,
               CauseTag.RECENT_WIN_BIAS,
               atk,
               targetDef,
