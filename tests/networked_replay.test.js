@@ -19,13 +19,12 @@ function replayCrc(seed, boardId, records, tick) {
 }
 
 for (const [name, why] of [
-  // Recorded 2026-11-28 on the Phase 1 pacing rules (fresh worlds after the merge).
-  ['wroom_pacing_rules', 'a fresh WROOM island meets the C5 and runs a 2,280-tick Genesis catch-up'],
-  ['c5_pacing_rules', 'a fresh C5 island meets the WROOM, records its packets and catches up 2,280 ticks'],
+  // Recorded 2026-11-29..12-01 on the 1.3 / 1.12 / 1.13 rules: three islands and the base
+  // side by side for 32 h, pulled from the base (a rules change means new tapes, decision 1.10).
+  ['c5_neighbour_rules', 'a fresh C5 island catches up 3,240 ticks, then lives 32 h beside two WROOMs (748 packets)'],
+  ['wroom_neighbour_rules', 'a fresh WROOM island catches up, then lives 32 h beside the C5 and another WROOM (744 packets)'],
 ]) {
-  // Lived under the rules before 1.3 / 1.12 / 1.13 (2026-11-29), so they no longer replay
-  // (decision 1.10). Replaced by tapes from the reflashed boards.
-  test(`hardware tape ${name} replays exactly: ${why}`, { skip: 'recorded under the old rules; awaiting a tape from the reflashed boards' }, () => {
+  test(`hardware tape ${name} replays exactly: ${why}`, () => {
     const t = readTapeFile(JSON.parse(readFileSync(new URL(`../scripts/soak/${name}.json`, import.meta.url), 'utf8')));
     assert.ok(t.records.some((r) => r.type === TapeRecordType.PACKET), 'tape has packets');
     const { crc } = replayCrc(t.seed, t.boardId, t.records, t.tick);

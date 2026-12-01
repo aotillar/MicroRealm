@@ -110,7 +110,7 @@ test('2.5 every capture, rising, peace and AI war has its mechanics on record', 
   }
   for (const e of events.filter((x) => x.eventType === EventType.REBELLION_ERUPTED)) {
     const r = probe.rebellionAt(e.tick, e.regionId);
-    assert.ok(r && (r.unrest >= 145 || r.unrest + r.separatism >= 210));
+    assert.ok(r && (r.unrest >= 145 || (r.unrest >= 100 && r.unrest + r.separatism >= 210)));
   }
   for (const e of events.filter((x) => x.eventType === EventType.PEACE_SIGNED)) {
     assert.ok(probe.peaceAt(e.tick, e.actorA, e.actorB), `peace at ${e.tick}`);
@@ -157,6 +157,8 @@ test('2.7 odds and questions follow the mechanics', () => {
   for (const s of o.sieges) assert.ok(s.chancePerAssault >= 0 && s.chancePerAssault <= 1);
   for (const r of o.rulers) assert.ok(r.yearsLeft >= 0 && r.pDieNextHour >= 0 && r.pDieNextHour <= 1);
   for (const u of o.unrest) if (engine.state.getFactionNumRegions(u.owner) < 3) assert.equal(u.ready, false);
+  // 1.3: separatism alone never raises a calm province (unrest under 100).
+  for (const u of o.unrest) if (u.unrest < 100) assert.equal(u.ready, false, `${u.place}: unrest ${u.unrest} cannot rise`);
   assert.ok(o.questions.length >= 1 && o.questions.every((q) => q.startsWith('W')));
 });
 

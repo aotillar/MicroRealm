@@ -92,7 +92,7 @@ export function explainEvent(ev, { probe = null, stateView, ledger = null, world
       if (r) {
         const why = r.unrest >= 145
           ? `unrest ${r.unrest}, past the 145 where provinces start to rise`
-          : `unrest ${r.unrest} plus separatism ${r.separatism} = ${r.unrest + r.separatism}, past 210`;
+          : `unrest ${r.unrest} (past 100) plus separatism ${r.separatism} = ${r.unrest + r.separatism}, past 210`;
         lines.push(`Its ${why}; a garrison of ${r.garrison} could not hold it.`);
         lines.push(`A restless province rises on 1 in 20 politics pulses (every 6 min); its realm held ${r.ownerRegions} provinces.`);
       }

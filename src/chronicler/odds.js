@@ -9,8 +9,8 @@
 // def + U[0,55) and strips 2..10 garrison when it wins; a war past 12 h ends on 1 in 48
 // politics pulses (one pulse per 6 min) or at once when a side's exhaustion hits 160;
 // a ruler ages a year every 2 pulses and dies at a hidden max age, or earlier within
-// 14 years of it; a province rises on 1 in 20 pulses once unrest >= 145 or
-// unrest + separatism >= 210.
+// 14 years of it; a province rises on 1 in 20 pulses once unrest >= 145, or once
+// unrest >= 100 and unrest + separatism >= 210 (tasks.md 1.3).
 
 import {
   FACTION_COUNT,
@@ -18,6 +18,10 @@ import {
   FactionAliveFlags,
   DiplomacyTruceFlags,
 } from '../sim/constants.js';
+
+// How far a province is past the line where it can rise (>= 0: it can), engine.js:
+// unrest >= 145, or unrest >= 100 with unrest + separatism >= 210.
+const overLine = (u, s) => Math.max(u - 145, Math.min(u - 100, u + s - 210));
 import { getFactionName, getRegionName, getMonarchTitleAndName, getLandmarkName } from './names.js';
 import { siegeWinChance } from './probe.js';
 
@@ -142,7 +146,7 @@ export function computeOdds(stateView, config, probe = null, { worldSeed = state
     if (owner >= FACTION_COUNT || st.getFactionCapitalRegion(owner) === r) continue;
     const u = st.getRegionUnrest(r);
     const s = st.getRegionSeparatism(r);
-    const over = Math.max(u - 145, u + s - 210);
+    const over = overLine(u, s);
     if (over < -25) continue;
     // What stops a rising even past the line (engine.js, separatist rebellions).
     let blocked = null;
@@ -151,7 +155,7 @@ export function computeOdds(stateView, config, probe = null, { worldSeed = state
     else if (landmarkAt.has(r) && u < 230) blocked = 'a landmark garrison holds it';
     unrest.push({ region: r, place: place(r), owner, ownerName: name(owner), unrest: u, separatism: s, ready: over >= 0 && !blocked, blocked });
   }
-  unrest.sort((x, y) => Math.max(y.unrest - 145, y.unrest + y.separatism - 210) - Math.max(x.unrest - 145, x.unrest + x.separatism - 210));
+  unrest.sort((x, y) => overLine(y.unrest, y.separatism) - overLine(x.unrest, x.separatism));
 
   // Questions to watch: the biggest stakes, one of each kind where there is one.
   const questions = [];
