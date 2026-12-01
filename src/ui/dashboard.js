@@ -35,6 +35,7 @@ import { buildWorldHistory, renderPowerSvg, renderWarsSvg, realmColor } from './
 import { buildLineage } from '../chronicler/lineage_tree.js';
 import { buildBiography } from '../chronicler/biography.js';
 import { buildClockMapper } from '../chronicler/chronicle.js';
+import { describeBaseIsland } from '../chronicler/abroad.js';
 import { buildTimelapseFrames, createTimelapseStateProxy } from './timelapse.js';
 import { renderDashboardSparklines } from './sparklines.js';
 import {
@@ -272,6 +273,7 @@ export async function initDashboard() {
   const chkLabels = getEl('chk-labels');
   const driverSelect = getEl('driver-select');
   const btnSerialConnect = getEl('btn-serial-connect');
+  const baseIslandSelect = getEl('base-island-select');
   const driverBanner = getEl('driver-banner');
   const btnCompileGazette = getEl('btn-compile-gazette');
   const gazetteArchiveSelect = getEl('gazette-archive-select');
@@ -394,6 +396,21 @@ export async function initDashboard() {
     }
   }
 
+  // A base station archives several islands; pick which one to show (tasks.md 3.12).
+  function renderBaseIslandPicker(isSerial) {
+    if (!baseIslandSelect) return;
+    const index = isSerial && serialDriver.connected ? serialDriver.baseIndex : null;
+    baseIslandSelect.classList.toggle('hidden', !index || index.length === 0);
+    if (!index) return;
+    const now = Date.now();
+    const opts = index.map((e) => `<option value="${e.boardIndex}">${escapeHtml(describeBaseIsland(e, islandLabels, now))}</option>`).join('');
+    if (baseIslandSelect.dataset.opts !== opts) {
+      baseIslandSelect.innerHTML = opts;
+      baseIslandSelect.dataset.opts = opts;
+    }
+    baseIslandSelect.value = String(serialDriver.boardIndex);
+  }
+
   function renderTopBar() {
     const stateView = activeDriver.getStateView();
     const isSerial = activeDriver === serialDriver;
@@ -407,6 +424,7 @@ export async function initDashboard() {
       btnSerialConnect.textContent = serialDriver.connected ? 'Disconnect ESP32' : 'Connect ESP32';
       btnSerialConnect.classList.toggle('active', serialDriver.connected);
     }
+    renderBaseIslandPicker(isSerial);
     if (driverBanner) {
       driverBanner.textContent = activeDriver.status;
       driverBanner.classList.toggle('visible', isSerial);
@@ -639,7 +657,9 @@ export async function initDashboard() {
     const clock = buildClockMapper(
       typeof activeDriver.getTapeRecords === 'function' ? activeDriver.getTapeRecords() ?? [] : [],
       worldHistory.tick,
-      worldHistory.nowEpochMs
+      worldHistory.nowEpochMs,
+      30,
+      worldHistory.catchUps
     );
     const fmt = (t) => clock.formatTickTime(t);
     const b = buildBiography(selectedRealmKey, worldHistory, worldLineage, { fmtTick: fmt });
@@ -735,6 +755,15 @@ export async function initDashboard() {
     }
   }
 
+  // Genesis catch-ups take no wall time (tasks.md 2.14). A tape loaded on this PC knows its own;
+  // a board on USB isn't replayed here, so use the rebuilt history of the same world if there is one.
+  function catchUpsFor(driver) {
+    const own = typeof driver?.getCatchUps === 'function' ? driver.getCatchUps() ?? [] : [];
+    if (own.length > 0) return own;
+    const sv = driver?.getStateView?.();
+    return worldHistory && sv && worldHistory.seed === sv.getWorldSeed() >>> 0 ? worldHistory.catchUps ?? [] : [];
+  }
+
   function renderGazette(forceCompile = false, { manual = false } = {}) {
     const stateView = activeDriver.getStateView();
     const eventPool = activeDriver.getEventPool();
@@ -759,6 +788,7 @@ export async function initDashboard() {
         mapDiff: activeDriver.get24hMapDiff(),
         windowTicks: 2880,
         tapeRecords: typeof activeDriver.getTapeRecords === 'function' ? activeDriver.getTapeRecords() : [],
+        catchUps: catchUpsFor(activeDriver),
         nowEpochMs: gazetteNowMs(stateView, activeDriver),
         followTarget: uiState.followTarget,
         nameLedger: typeof activeDriver.getNameLedger === 'function' ? activeDriver.getNameLedger() : null,
@@ -1322,6 +1352,16 @@ export async function initDashboard() {
         mesh = buildIslandMesh(localDriver.getStateView());
         renderAll(true);
       }
+    });
+  }
+
+  if (baseIslandSelect) {
+    baseIslandSelect.addEventListener('change', () => {
+      if (activeDriver !== serialDriver) return;
+      serialDriver.selectIsland(Number(baseIslandSelect.value)).catch((err) => {
+        serialDriver.status = `WebSerial error: ${err?.message || err}`;
+        renderTopBar();
+      });
     });
   }
 

@@ -682,8 +682,9 @@ void SimEngine::step_war_sieges() {
       state.factions[target_def].manpower =
           sat_sub_u16(state.factions[target_def].manpower, 28 + (atk_power >> 3));
 
-      if (def_gar >= 35u && gar_dmg >= 16 && gar_dmg * 10 >= static_cast<int32_t>(def_gar) * 3 &&
-          prng.next_bounded(16u) == 0u) {
+      // A crushing assault (the largest blow, a roll won by 56 or more) on a real garrison.
+      // Until 2026-12-01 this asked for a blow of 16, past the cap of 10, so it never ran.
+      if (def_gar >= 35u && gar_dmg >= 10 && prng.next_bounded(4u) == 0u) {
         emit_milestone_event(state,
                              events,
                              last_faction_event_,

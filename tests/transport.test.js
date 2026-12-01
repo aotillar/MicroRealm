@@ -278,3 +278,88 @@ test('5. Pocket transport: SET_CLOCK 12-byte ACK and TAPE_CHUNK CRC16 decode/Web
   streamCtrl.close();
   await driver.disconnect();
 });
+
+test('3.12 a base station lists its islands and the driver switches between them', async () => {
+  const { parseBaseIndexPayload } = await import('../src/ui/cobs.js');
+  const { describeBaseIsland } = await import('../src/chronicler/abroad.js');
+  const config = await loadBalanceConfig();
+  const world = (seed, boardId) => {
+    const ws = new WorldStateView();
+    generateWorld(ws, new Xoshiro128PP(seed), config, seed, boardId);
+    ws.updateCrc32();
+    return ws;
+  };
+  const a = world(11, 0x0000000a);
+  const b = world(12, 0x0000000b);
+  const syncA = Math.floor(new Date(2026, 10, 30, 8, 55).getTime() / 1000);
+  const syncB = Math.floor(new Date(2026, 10, 29, 23, 10).getTime() / 1000);
+  // BASE_INDEX: [count][pad x3] + 24 B per island (schemas.md 4).
+  const index = new Uint8Array(4 + 2 * 24);
+  index[0] = 2;
+  const iv = new DataView(index.buffer);
+  [[0x0a, 0x1111, 7306, syncA, 9000, syncA], [0x0b, 0x2222, 7272, syncB, 8000, syncB]].forEach((e, i) =>
+    e.forEach((x, k) => iv.setUint32(4 + i * 24 + k * 4, x, true))
+  );
+  const parsed = parseBaseIndexPayload(index);
+  assert.equal(parsed.length, 2);
+  assert.deepEqual(parsed[1], { boardIndex: 1, boardId: 0x0b, worldSeed: 0x2222, snapshotTick: 7272, snapshotUnix: syncB, tapeBytes: 8000, lastSyncUnix: syncB });
+  assert.equal(parseBaseIndexPayload(index.subarray(0, 30)), null, 'a truncated index is rejected');
+  const nowMs = new Date(2026, 10, 30, 12, 0).getTime();
+  assert.equal(describeBaseIsland(parsed[0], { '0000000a': 'C5' }, nowMs), 'C5 (0000000a) · tick 7306 · synced 08:55 today');
+  assert.equal(describeBaseIsland(parsed[1], { '0000000a': 'C5' }, nowMs).endsWith('(0000000b) · tick 7272 · synced 23:10 yesterday'), true);
+
+  const tapeEof = (seq) => {
+    const c = new Uint8Array(8);
+    new DataView(c.buffer).setUint32(0, seq, true);
+    c[4] = 0x01; // EOF, no records
+    return encodeWireFrame(WireFrameType.TAPE_CHUNK, c);
+  };
+  let ctrl = null;
+  const sent = [];
+  const readable = new ReadableStream({ start(c) { ctrl = c; } });
+  const writable = new WritableStream({ write(chunk) { sent.push(new Uint8Array(chunk)); } });
+  const driver = new WebSerialDriver();
+  const reasons = [];
+  driver.subscribe((_, r) => reasons.push(r));
+  await driver.connectStream(readable, writable);
+  const settle = () => new Promise((r) => setTimeout(r, 30));
+
+  ctrl.enqueue(encodeWireFrame(WireFrameType.WORLD_STATE, a.bytes));
+  ctrl.enqueue(encodeWireFrame(WireFrameType.BASE_INDEX, index));
+  ctrl.enqueue(tapeEof(0));
+  await settle();
+  assert.equal(driver.baseIndex.length, 2);
+  assert.ok(reasons.includes('baseIndex'));
+  assert.equal(driver.getStateView().getBoardId(), 0x0a);
+  assert.deepEqual(driver.clockAnchor, { tick: 7306, epochMs: syncA * 1000 }, "the island's time is when the base got its snapshot");
+
+  sent.length = 0;
+  await driver.selectIsland(1);
+  const ack = decodeWireFrame(sent[0].subarray(0, sent[0].length - 1));
+  assert.equal(ack.frame.frameType, WireFrameType.ACK);
+  assert.equal(ack.frame.payload[5], 1, 'the ACK names board_index 1');
+  assert.ok(ack.frame.payload[4] & AckFlags.REQ_SNAPSHOT && ack.frame.payload[4] & AckFlags.REQ_TAPE);
+  assert.equal(driver.getStateView(), null, 'the last island is forgotten');
+  assert.equal(driver.isTapeSynced(), false);
+
+  // Still on the wire from island 0: its tape and a polled snapshot. Both are dropped.
+  ctrl.enqueue(tapeEof(0));
+  ctrl.enqueue(encodeWireFrame(WireFrameType.WORLD_STATE, a.bytes));
+  await settle();
+  assert.equal(driver.isTapeSynced(), false);
+  assert.equal(driver.getStateView(), null);
+  // Island 1's answer: snapshot, then tape.
+  ctrl.enqueue(encodeWireFrame(WireFrameType.WORLD_STATE, b.bytes));
+  ctrl.enqueue(tapeEof(0));
+  await settle();
+  assert.equal(driver.getStateView().getBoardId(), 0x0b);
+  assert.equal(driver.isTapeSynced(), true);
+  assert.deepEqual(driver.clockAnchor, { tick: 7272, epochMs: syncB * 1000 });
+  // Later polls keep asking for island 1.
+  sent.length = 0;
+  driver.step();
+  await settle();
+  assert.equal(decodeWireFrame(sent[0].subarray(0, sent[0].length - 1)).frame.payload[5], 1);
+  ctrl.close();
+  await driver.disconnect();
+});

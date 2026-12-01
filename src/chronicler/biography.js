@@ -20,6 +20,11 @@ const BIG = new Set([
 ]);
 
 /** The chain of causes behind one event, oldest first, from every event of the world. */
+function sharesActorOrPlace(parent, cur) {
+  const actor = (x) => x < FACTION_COUNT && (x === cur.actorA || x === cur.actorB);
+  return actor(parent.actorA) || actor(parent.actorB) || (cur.regionId !== 0xFF && parent.regionId === cur.regionId);
+}
+
 export function chainOf(ev, allEvents, maxDepth = 5) {
   const chain = [];
   let cur = ev;
@@ -31,6 +36,9 @@ export function chainOf(ev, allEvents, maxDepth = 5) {
       if (allEvents[i].slot === cur.auxRef) { parent = allEvents[i]; break; }
     }
     if (!parent || parent.tick > cur.tick) break;
+    // Slot 0 is also "no cause yet" (the engine's initial last-event table), so a link to it
+    // only counts if the two share a realm or a place, as in sifter.js buildCausalChain.
+    if (cur.auxRef === 0 && !sharesActorOrPlace(parent, cur)) break;
     chain.unshift(parent);
     cur = parent;
   }

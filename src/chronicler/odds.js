@@ -30,7 +30,8 @@ const TICK_HOURS = 1 / TICKS_PER_HOUR;
 
 const alive = (st, f) => (st.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) !== 0;
 const atWar = (st, a, b) => (st.getDiplomacyTruceFlags(a, b) & DiplomacyTruceFlags.AT_WAR) !== 0;
-const pct = (x) => `${Math.round(x * 100)}%`;
+// A small chance that is not zero reads "<1%", never "0%" (it still happens).
+const pct = (x) => (x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`);
 const hrs = (h) => (h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`);
 
 function neighbors(st, r) {
@@ -164,7 +165,11 @@ export function computeOdds(stateView, config, probe = null, { worldSeed = state
     const what = capSiege.isCapital ? 'capital' : capSiege.landmark ? capSiege.landmark : 'province';
     const pace = capSiege.chancePerAssault <= 0
       ? '; against walls this strong no assault can win right now, so it stands until the walls crumble or the war ends'
-      : `; each assault by ${capSiege.attackerName} wins ${pct(capSiege.chancePerAssault)} of the time${Number.isFinite(capSiege.hoursToFall) ? `, so at this pace it falls in about ${hrs(capSiege.hoursToFall)}` : ''}`;
+      : `; each assault by ${capSiege.attackerName} wins ${pct(capSiege.chancePerAssault)} of the time${
+        !Number.isFinite(capSiege.hoursToFall) ? ''
+          // Wars last about half a day (1.14), so a siege of more than a week won't end in a capture.
+          : capSiege.hoursToFall > 168 ? ', far too slow to take it before the war is likely over'
+          : `, so at this pace it falls in about ${hrs(capSiege.hoursToFall)}`}`;
     questions.push(`Will ${capSiege.place} hold? ${capSiege.defenderName}'s ${what} has ${capSiege.garrison} defenders${pace}.`);
   }
   if (wars[0]) {

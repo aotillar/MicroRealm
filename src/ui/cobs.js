@@ -216,14 +216,15 @@ export function buildAckPayload(
   ackEventsCount = 0,
   flags = 0,
   tickMsOverride = 0,
-  unixEpochSec = 0
+  unixEpochSec = 0,
+  boardIndex = 0
 ) {
   const hasClock = (flags & AckFlags.SET_CLOCK) !== 0 && unixEpochSec > 0;
   const buf = new Uint8Array(hasClock ? 12 : 8);
   const view = new DataView(buf.buffer);
   view.setUint32(0, ackEventsCount >>> 0, true);
   buf[4] = flags & 0xFF;
-  buf[5] = 0;
+  buf[5] = boardIndex & 0xFF; // on a base: which archived island to serve (islands ignore it)
   view.setUint16(6, tickMsOverride & 0xFFFF, true);
   if (hasClock) {
     view.setUint32(8, unixEpochSec >>> 0, true);
@@ -331,6 +332,32 @@ export function parseTapeChunkPayload(bytes) {
     expectedCount,
     records,
   };
+}
+
+/**
+ * A base station's archived islands (`BASE_INDEX`, schemas.md 4): `[count:u8][pad:3]`
+ * then `count` x 24 B. Entry i is `board_index` i in an `ACK`. Returns null if malformed.
+ */
+export function parseBaseIndexPayload(bytes) {
+  const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (buf.byteLength < 4) return null;
+  const n = buf[0];
+  if (buf.byteLength < 4 + n * 24) return null;
+  const v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const o = 4 + i * 24;
+    out.push({
+      boardIndex: i,
+      boardId: v.getUint32(o, true),
+      worldSeed: v.getUint32(o + 4, true),
+      snapshotTick: v.getUint32(o + 8, true),
+      snapshotUnix: v.getUint32(o + 12, true),
+      tapeBytes: v.getUint32(o + 16, true),
+      lastSyncUnix: v.getUint32(o + 20, true),
+    });
+  }
+  return out;
 }
 
 export function parseTelemetryPayload(bytes) {

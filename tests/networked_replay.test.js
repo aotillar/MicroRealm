@@ -43,6 +43,9 @@ test('two islands meet (beacons, catch-up, missions); each replays exactly from 
     const { crc, replay } = replayCrc(b.seed, b.boardId, b.tape, b.engine.state.getTick());
     assert.equal(crc, b.engine.state.computeCrc32() >>> 0, `board ${b.boardId.toString(16)} replays exactly`);
     assert.equal(replay.node.stats.catchUpCount, b.node.stats.catchUpCount);
+    // Each catch-up the replay ran is listed for the clock (tasks.md 2.14).
+    assert.equal(replay.catchUps.length, b.node.stats.catchUpCount);
+    assert.equal(replay.catchUps.reduce((n, c) => n + c.ticks, 0), b.node.stats.catchUpTicksApplied);
   }
 });
 

@@ -81,6 +81,20 @@ test('2.15 repeated news from one island at one place folds into one line; the r
   assert.equal(news.islands[0].schisms, 4, 'the summary still counts every one');
 });
 
+test('an expedition line says who won, and calls the defence a strength, not a head count', () => {
+  const st = sea.young.engine.state;
+  const land = (tick, magA, magB) =>
+    ({ tick, eventType: EventType.FOREIGN_EXPEDITION, salience: 8, causeTag: 0, actorA: 0xF0, actorB: 1, regionId: 5, eraId: 0, magA, magB, auxRef: 0 });
+  const one = (events) => buildNewsFromAbroad({ events, slotToBoard: new Map([[0, 0x12345678]]), stateView: st, worldSeed: st.getWorldSeed() }).items;
+  const [held] = one([land(100, 120, 553)]);
+  assert.match(held.text, /\(strength 120\) lands at .+ and is thrown back by .+'s defence \(strength 553\)\.$/);
+  const [broke] = one([land(100, 140, 90)]);
+  assert.match(broke.text, /, breaks .+'s defence \(strength 90\) and carries off plunder\.$/);
+  const [folded] = one([land(100, 120, 553), land(140, 140, 90), land(180, 110, 300)]);
+  assert.equal(folded.count, 3);
+  assert.match(folded.text, /^3 expeditions from .+ landed at .+ since tick 100, 1 breaking through; the last \(strength 110\) was thrown back by .+'s defence \(strength 300\)\.$/);
+});
+
 test('2.16 no two provinces on an island share a name; one that never collided keeps its old name', () => {
   for (let s = 0; s < 500; s++) {
     const seed = Math.imul(s, 2654435761) >>> 0;
@@ -206,7 +220,9 @@ import { buildLineage, formatLineageText, realmKeyOf } from '../src/chronicler/l
 import { buildBiography, chainOf, formatBiographyText } from '../src/chronicler/biography.js';
 import { buildCausalChain } from '../src/chronicler/sifter.js';
 
-const hist = await buildWorldHistory({ config, seed: 1357758670, boardId: 0x54430001, records: [], targetTick: 2 * 2880 });
+// A world with risings and a reused realm slot in two days (re-picked when the rules change).
+const HIST_SEED = 2654435761;
+const hist = await buildWorldHistory({ config, seed: HIST_SEED, boardId: 0x54430001, records: [], targetTick: 2 * 2880 });
 const lin = buildLineage({ ledger: hist.ledger, events: hist.events, stateView: hist.state });
 
 test('2.8 the family tree holds every realm: living ones standing, extinct ones fallen, risings under their parents', () => {
@@ -270,7 +286,7 @@ test('2.9 biographies agree with the events and the map', () => {
 test('2.9 the chain of causes from all events matches the Gazette\'s chain from the event ring', () => {
   // Recent events are still in the ring, so both ways of following aux_ref must agree.
   const engine = new SimEngine(config);
-  engine.init(1357758670, 0x54430001);
+  engine.init(HIST_SEED, 0x54430001);
   engine.runTicks(2 * 2880);
   const ring = extractEventsFromPool(engine.events, 0);
   const recent = hist.events.filter((e) => e.tick > 2 * 2880 - 600 && e.actorA < FACTION_COUNT).slice(-20);
@@ -319,7 +335,7 @@ test('2.11 the Gazette carries the facts, and a rebuilt back issue reads exactly
   const g2 = compileMorningGazette(world.engine.state, world.engine.events, { ...opts, gazetteState: createGazetteState() });
   assert.equal(g.leadStory, g2.leadStory);
   assert.deepEqual(g.regionalBriefs.map((b) => b.text), g2.regionalBriefs.map((b) => b.text));
-  const again = await buildWorldHistory({ config, seed: 1357758670, boardId: 0x54430001, records: [], targetTick: 2 * 2880 });
+  const again = await buildWorldHistory({ config, seed: HIST_SEED, boardId: 0x54430001, records: [], targetTick: 2 * 2880 });
   assert.deepEqual(again.editions.map((e) => e.gazette.leadStory), hist.editions.map((e) => e.gazette.leadStory));
   assert.ok(hist.editions.length >= 1);
 });

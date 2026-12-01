@@ -677,6 +677,8 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
   const nowEpochMs = options.nowEpochMs ?? Date.now();
   const followTarget = options.followTarget ?? null;
   const tickSeconds = options.tickSeconds ?? 30;
+  // Genesis catch-ups take no wall time (TapeReplay.catchUps, tasks.md 2.14).
+  const catchUps = options.catchUps ?? [];
   // Who held each slot when (lineage.js); without it, names come from the live state.
   const nameLedger = options.nameLedger ?? null;
   const at = (t) => namesAt(nameLedger, stateView, t);
@@ -691,7 +693,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
   const eraName = getEraName(stateView.getEraId());
   const seasonName = getSeasonName(stateView.getGlobalSeason());
 
-  const clockMapper = buildClockMapper(tapeRecords, tick, nowEpochMs, tickSeconds);
+  const clockMapper = buildClockMapper(tapeRecords, tick, nowEpochMs, tickSeconds, catchUps);
   const allPoolEvents = extractEventsFromPool(eventPool, 0);
   const sinceTick = Math.max(0, tick - windowTicks);
   const windowEvents = allPoolEvents.filter((ev) => ev.tick >= sinceTick);

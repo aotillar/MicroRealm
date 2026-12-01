@@ -64,13 +64,28 @@ function dayLabel(epochMs, nowEpochMs) {
  * if the reset was instant (watchdog, software, USB); those times are marked
  * "~". Runs with no anchor keep the "Waking #n +Xm" label, where n is the
  * board's Long Night number for that wake (the LONG_NIGHT event's magA).
+ *
+ * `catchUps` (from `TapeReplay.catchUps`, tasks.md 2.14): a Genesis catch-up runs
+ * thousands of ticks in a few minutes, so its ticks take no wall time. Every tick in
+ * [tick, tick + ticks) reads as the moment the catch-up ran, and the run's other
+ * ticks are counted 30 s apart around it.
  */
 export function buildClockMapper(
   tapeRecords = [],
   currentTick = 0,
   nowEpochMs = Date.now(),
-  tickSeconds = 30
+  tickSeconds = 30,
+  catchUps = []
 ) {
+  const bursts = (Array.isArray(catchUps) ? catchUps : [])
+    .filter((c) => c && c.ticks > 0)
+    .map((c) => ({ tick: c.tick >>> 0, ticks: c.ticks >>> 0 }));
+  // Ticks lived at 30 s apiece up to t: t minus the catch-up ticks before it.
+  const lived = (t) => {
+    let n = t;
+    for (const c of bursts) n -= Math.min(Math.max(t - c.tick, 0), c.ticks);
+    return n;
+  };
   const sessions = [];
   const longNightAt = new Map(); // tick -> the board's Long Night number
   if (Array.isArray(tapeRecords)) {
@@ -144,7 +159,7 @@ export function buildClockMapper(
     const run = runs[runOf(a.tick)];
     if (!run.anchor || a.tick >= run.anchor.tick) run.anchor = { ...a, estimated: false };
   }
-  const wallMs = (run, t) => run.anchor.ms + (t - run.anchor.tick) * tickMs;
+  const wallMs = (run, t) => run.anchor.ms + (lived(t) - lived(run.anchor.tick)) * tickMs;
   for (let changed = true; changed; ) {
     changed = false;
     for (let k = 0; k < runs.length; k++) {
@@ -175,7 +190,7 @@ export function buildClockMapper(
       return `${run.anchor.estimated ? '~' : ''}${formatWallHm(ms)} (${dayLabel(ms, nowEpochMs)})`;
     }
     const wakeNo = longNightAt.get(run.start) || k + 1;
-    return `Waking #${wakeNo} ${formatDurationHm(t - run.start, tickSeconds)}`;
+    return `Waking #${wakeNo} ${formatDurationHm(lived(t) - lived(run.start), tickSeconds)}`;
   }
 
   return {

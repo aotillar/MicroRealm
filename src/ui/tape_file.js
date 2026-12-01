@@ -205,6 +205,12 @@ export class TapeReplay {
     this.inputs = recs.slice(start).filter(isReplayInput);
     this.onStep = onStep;
     this._i = 0;
+    /**
+     * Genesis catch-ups this replay ran, oldest first: `{ tick, ticks }` = the ticks
+     * [tick, tick + ticks) were stepped in one burst (the board runs them in minutes),
+     * not 30 s apart. `buildClockMapper` needs them to time a young island's past (2.14).
+     */
+    this.catchUps = [];
   }
 
   get tick() {
@@ -229,6 +235,8 @@ export class TapeReplay {
     } else {
       this.applyDue();
       this.engine.step();
+      const queued = this.node.pendingCatchUpTicks;
+      if (queued > 0) this.catchUps.push({ tick: this.tick, ticks: queued });
     }
     if (this.onStep) this.onStep(this.tick);
     return this.tick;

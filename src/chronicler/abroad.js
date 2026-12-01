@@ -46,6 +46,37 @@ export function islandName(boardId, labels = null) {
   return `the Isle of ${ISLE_HEADS[h % ISLE_HEADS.length]}${ISLE_TAILS[(h >>> 8) % ISLE_TAILS.length]}`;
 }
 
+/**
+ * One line for an island in a base station's index (tasks.md 3.12), e.g.
+ * "WROOM 2 (d8cddd3c) · tick 7272 · synced 08:55 today". `entry` is a
+ * `parseBaseIndexPayload` entry.
+ */
+export function describeBaseIsland(entry, labels = null, nowEpochMs = Date.now()) {
+  const id = hex(entry.boardId);
+  const name = islandName(entry.boardId, labels);
+  let synced = 'never synced';
+  if (entry.lastSyncUnix > 0) {
+    const d = new Date(entry.lastSyncUnix * 1000);
+    const n = new Date(nowEpochMs);
+    const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const ago = Math.round((day(n) - day(d)) / 86400000);
+    const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    synced = `synced ${hm} ${ago <= 0 ? 'today' : ago === 1 ? 'yesterday' : d.toLocaleDateString([], { weekday: 'short' })}`;
+  }
+  return `${name} (${id}) · tick ${entry.snapshotTick} · ${synced}`;
+}
+
+// A landing (FOREIGN_EXPEDITION): magA is the force that came ashore, magB the defence it met:
+// garrison + walls + terrain, raised on home soil (archipelago.js). It is a strength, not a
+// head count. A force above the defence plunders the province; otherwise it is thrown back.
+const landingBroke = (e) => e.actorB < FACTION_COUNT && e.magA > e.magB;
+function landingOutcome(e, realm, past = false) {
+  if (e.actorB >= FACTION_COUNT) return '';
+  const who = `${realm(e.actorB, e.tick)}'s defence (strength ${e.magB})`;
+  if (past) return landingBroke(e) ? ` broke ${who}` : ` was thrown back by ${who}`;
+  return landingBroke(e) ? `, breaks ${who} and carries off plunder` : ` and is thrown back by ${who}`;
+}
+
 function parsePacket(bytes) {
   if (!bytes || bytes.length < 20) return null;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -148,8 +179,7 @@ export function buildNewsFromAbroad({
         break;
       case EventType.FOREIGN_EXPEDITION:
         isl.expeditions++;
-        text = `An expedition from ${name} (strength ${e.magA}) lands at ${place(e.regionId)}` +
-          (e.actorB < FACTION_COUNT ? ` and meets ${realm(e.actorB, e.tick)}'s defenders (${e.magB}).` : '.');
+        text = `An expedition from ${name} (strength ${e.magA}) lands at ${place(e.regionId)}` + landingOutcome(e, realm) + '.';
         break;
       case EventType.TECH_REVERSE_ENGINEERED:
         isl.techGained += e.magA;
@@ -239,8 +269,13 @@ function foldRepeats(items, { when, realm, place }) {
     let text;
     switch (e.eventType) {
       case EventType.FOREIGN_EXPEDITION:
-        text = `${n} expeditions from ${last.name} landed at ${place(e.regionId)} ${since}` +
-          (e.actorB < FACTION_COUNT ? `; the last (strength ${e.magA}) met ${realm(e.actorB, e.tick)}'s ${e.magB} defenders.` : '.');
+      {
+        const contested = all.filter((i) => i.e.actorB < FACTION_COUNT);
+        const broke = contested.filter((i) => landingBroke(i.e)).length;
+        const tally = contested.length === 0 ? '' : broke === 0 ? ', all thrown back' : broke === contested.length ? ', every one breaking through' : `, ${broke} breaking through`;
+        text = `${n} expeditions from ${last.name} landed at ${place(e.regionId)} ${since}${tally}` +
+          (e.actorB < FACTION_COUNT ? `; the last (strength ${e.magA})${landingOutcome(e, realm, true)}.` : '.');
+      }
         break;
       case EventType.TECH_REVERSE_ENGINEERED:
         text = `${realm(e.actorA, e.tick)} copied ${last.name}'s craft ${n} times at ${place(e.regionId)} ${since}: tech now ${e.magB}.`;

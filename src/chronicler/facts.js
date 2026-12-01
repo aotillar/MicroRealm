@@ -17,7 +17,8 @@ import { siegeWinChance } from './probe.js';
 
 const TICKS_PER_HOUR = 120;
 const hours = (ticks) => Math.max(1, Math.round(ticks / TICKS_PER_HOUR));
-const pct = (x) => `${Math.round(x * 100)}%`;
+// A small chance that is not zero reads "<1%", never "0%" (it still happens).
+const pct = (x) => (x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`);
 const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const count = (n) => (n >= 0 && n < words.length ? words[n] : String(n));
 

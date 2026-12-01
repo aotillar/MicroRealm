@@ -177,6 +177,7 @@ if (burninPath) {
 }
 const g = gz.compileMorningGazette(engine.state, engine.events, {
   tapeRecords: records,
+  catchUps: replay.catchUps,
   nameLedger: ledger,
   mapDiff: ownersThen ? computeMapDiff(ownersThen, engine.state) : null,
   slotToBoard: peerSlotsFromNode(replay.node),

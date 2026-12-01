@@ -12,7 +12,8 @@ import { getFactionName, getRegionName, getCauseTagName } from './names.js';
 import { namesAt } from './lineage.js';
 import { ACTION_NAMES, siegeWinChance } from './probe.js';
 
-const pct = (x) => `${Math.round(x * 100)}%`;
+// A small chance that is not zero reads "<1%", never "0%" (it still happens).
+const pct = (x) => (x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`);
 const TICKS_PER_HOUR = 120;
 
 /** Probability of each action at a decision, exactly as sampleSoftmax weighs them. */

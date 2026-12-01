@@ -222,6 +222,7 @@ export const WireFrameType = Object.freeze({
   ACK: 0x04,
   TELEMETRY: 0x05,
   TAPE_CHUNK: 0x06,
+  BASE_INDEX: 0x07, // base station only (schemas.md 4)
 });
 
 export const ArchipelagoMsgType = Object.freeze({

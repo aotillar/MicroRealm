@@ -801,7 +801,9 @@ export class SimEngine {
           satSubU16(state.getFactionManpower(targetDef), 28 + (atkPower >> 3))
         );
 
-        if (defGar >= 35 && garDmg >= 16 && garDmg * 10 >= defGar * 3 && prng.nextBounded(16) === 0) {
+        // A crushing assault (the largest blow, a roll won by 56 or more) on a real garrison.
+        // Until 2026-12-01 this asked for a blow of 16, past the cap of 10, so it never ran.
+        if (defGar >= 35 && garDmg >= 10 && prng.nextBounded(4) === 0) {
           emitMilestoneEvent(
             state,
             this.events,

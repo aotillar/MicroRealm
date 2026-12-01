@@ -22,6 +22,7 @@ import {
   TapeRecordType,
   buildAckPayload,
   encodeWireFrame,
+  parseBaseIndexPayload,
   parseTapeChunkPayload,
   parseTelemetryPayload,
 } from './cobs.js';
@@ -127,6 +128,12 @@ export class SimDriver {
     this.speedMultiplier = 1;
     this.driverName = 'SimDriver';
     this.status = 'Uninitialized';
+    this._catchUps = [];
+  }
+
+  /** Genesis catch-ups found by the last tape replay (`TapeReplay.catchUps`, tasks.md 2.14). */
+  getCatchUps() {
+    return this._catchUps;
   }
 
   start() {
@@ -323,6 +330,7 @@ export class LocalSimDriver extends SimDriver {
     this.nameLedger.observe(this.engine.state);
     this._ownerRing.fill(0xFF);
     this._recordOwnerSnapshot(0);
+    this._catchUps = [];
     this._tapeRecords = [
       {
         type: TapeRecordType.SESSION,
@@ -418,6 +426,7 @@ export class LocalSimDriver extends SimDriver {
     });
     replay.applyDue(); // inputs stamped with the final tick (e.g. a Long Night at dock time)
     this._tapeRecords = (records ?? []).slice();
+    this._catchUps = replay.catchUps.slice();
     // The tape's dock time belongs to its last tick, so clock stamps match the day it was lived.
     this.clockAnchor = epochSec > 0 ? { tick: this.engine.state.getTick(), epochMs: epochSec * 1000 } : null;
     this.liveNoise = live;
@@ -740,6 +749,12 @@ export class WebSerialDriver extends SimDriver {
     this._tapeRecords = [];
     this._tapeSynced = false;
     this._tapeEventSigs = new Set();
+    // A base station lists the islands it archives (BASE_INDEX, tasks.md 3.12); `_boardIndex`
+    // picks the one it serves. An island never sends the index, so `baseIndex` stays null.
+    this._baseIndex = null;
+    this._boardIndex = 0;
+    this._dropTapeUntilStart = false;
+    this.clockAnchor = null;
 
     this._port = null;
     this._reader = null;
@@ -816,6 +831,10 @@ export class WebSerialDriver extends SimDriver {
     this._readLoopPromise = this._runReadLoop();
 
     // Request full snapshot, annals, telemetry, and chronicle tape, and set wall clock
+    this._baseIndex = null;
+    this._boardIndex = 0;
+    this._dropTapeUntilStart = false;
+    this.clockAnchor = null;
     this._tapeRecords = [];
     this._tapeSynced = false;
     this._tapeEventSigs.clear();
@@ -913,8 +932,48 @@ export class WebSerialDriver extends SimDriver {
     tickMsOverride = 0,
     unixEpochSec = 0
   ) {
-    const payload = buildAckPayload(0, flags, tickMsOverride, unixEpochSec);
+    const payload = buildAckPayload(0, flags, tickMsOverride, unixEpochSec, this._boardIndex);
     return this.sendFrame(WireFrameType.ACK, payload);
+  }
+
+  /** The base station's archived islands (`parseBaseIndexPayload` entries), or null on an island. */
+  get baseIndex() {
+    return this._baseIndex;
+  }
+
+  /** Which of the base's islands this driver shows (`board_index`). */
+  get boardIndex() {
+    return this._boardIndex;
+  }
+
+  /**
+   * Show another island archived on the base (tasks.md 3.12): forget the current world and
+   * ask the base for that island's snapshot, telemetry and tape. The clock isn't set again.
+   */
+  async selectIsland(index) {
+    const i = index | 0;
+    if (!this.connected || !this._baseIndex || i < 0 || i >= this._baseIndex.length || i === this._boardIndex) return false;
+    this._boardIndex = i;
+    this._hasSnapshot = false;
+    this._events = new HistEventPool();
+    this._tapeRecords = [];
+    this._tapeSynced = false;
+    this._tapeEventSigs.clear();
+    this._lastTapeChunkSeq = undefined;
+    this._hwTelemetry = null;
+    // Chunks of the last island's tape may still be on the wire: wait for this one's chunk 0.
+    this._dropTapeUntilStart = true;
+    this._applyBaseClock();
+    this.status = `Base station — loading island ${i + 1} of ${this._baseIndex.length}…`;
+    this._notify('status');
+    return this.requestSync(AckFlags.REQ_SNAPSHOT | AckFlags.REQ_ANNALS | AckFlags.REQ_TELEMETRY | AckFlags.REQ_TAPE);
+  }
+
+  // From a base, "now" for the island is when the base last got its snapshot, not this
+  // moment (same as `espciv pull`, which saves `snapshot_unix` as the pull time).
+  _applyBaseClock() {
+    const e = this._baseIndex?.[this._boardIndex];
+    this.clockAnchor = e && e.snapshotUnix > 0 ? { tick: e.snapshotTick, epochMs: e.snapshotUnix * 1000 } : null;
   }
 
   async requestTapeSync() {
@@ -985,6 +1044,9 @@ export class WebSerialDriver extends SimDriver {
         this._decoder.crcErrors++;
         return;
       }
+      // After picking another island on a base, a snapshot of the last one may still arrive.
+      const want = this._baseIndex?.[this._boardIndex];
+      if (want && this._scratchState.getBoardId() >>> 0 !== want.boardId >>> 0) return;
 
       const incomingSeed = this._scratchState.getWorldSeed();
       const seedChanged = !this._hasSnapshot || incomingSeed !== this._currentSeed;
@@ -1081,11 +1143,31 @@ export class WebSerialDriver extends SimDriver {
       return;
     }
 
+    if (frame.frameType === WireFrameType.BASE_INDEX) {
+      const parsed = parseBaseIndexPayload(frame.payload);
+      if (!parsed) {
+        this._decoder.framingErrors++;
+        return;
+      }
+      const changed = JSON.stringify(parsed) !== JSON.stringify(this._baseIndex);
+      this._baseIndex = parsed;
+      if (this._boardIndex >= parsed.length) this._boardIndex = 0;
+      this._applyBaseClock();
+      if (changed) this._notify('baseIndex');
+      return;
+    }
+
     if (frame.frameType === WireFrameType.TAPE_CHUNK) {
       const parsed = parseTapeChunkPayload(frame.payload);
       if (!parsed) {
         this._decoder.framingErrors++;
         return;
+      }
+      if (this._dropTapeUntilStart) {
+        // The base answers in order (snapshot, then tape), so this island's chunk 0 comes
+        // after its snapshot; anything before that is the last island's.
+        if (parsed.chunkSeq !== 0 || !this._hasSnapshot) return;
+        this._dropTapeUntilStart = false;
       }
       // Each tape request restarts at chunk 0; a repeat of the last chunk's
       // number is a resend after a failed USB write and is already applied.

@@ -50,7 +50,14 @@ export async function buildWorldHistory({
   const ledger = new NameLedger();
   ledger.observe(st);
   const end = targetTick >>> 0;
-  const epochAt = (tick) => nowEpochMs - (end - tick) * TICK_MS;
+  // The wall time at `tick`, counting back from the last tick. A Genesis catch-up takes no
+  // wall time (2.14); one that runs after `tick` isn't known yet when that issue is printed.
+  let replay = null;
+  const epochAt = (tick) => {
+    let ticks = end - tick;
+    for (const c of replay?.catchUps ?? []) ticks -= Math.max(0, Math.min(end, c.tick + c.ticks) - Math.max(tick, c.tick));
+    return nowEpochMs - ticks * TICK_MS;
+  };
 
   const realmKey = (f) => `${f}:${st.getFactionNameSeed(f)}`;
   const realms = new Map();
@@ -116,7 +123,7 @@ export async function buildWorldHistory({
   ownersAt.set(0, owners());
   samplePower();
 
-  const replay = new TapeReplay(engine, records, { onStep: () => ledger.observe(st) });
+  replay = new TapeReplay(engine, records, { onStep: () => ledger.observe(st) });
   while (replay.tick < end) {
     const stop = Math.min(end, replay.tick + chunkTicks);
     while (replay.tick < stop) {
@@ -138,6 +145,7 @@ export async function buildWorldHistory({
           mapDiff: computeMapDiff(before, st),
           windowTicks: TICKS_PER_DAY,
           tapeRecords: records,
+          catchUps: replay.catchUps,
           nowEpochMs: epochAt(t),
           nameLedger: ledger,
           slotToBoard: peerSlotsFromNode(replay.node),
@@ -161,6 +169,7 @@ export async function buildWorldHistory({
     power, realms: [...realms.values()], wars, editions, tick: replay.tick,
     events: allEvents, ledger, probe, state: st, seed: seed >>> 0, nowEpochMs,
     slotToBoard: peerSlotsFromNode(replay.node),
+    catchUps: replay.catchUps,
   };
 }
 

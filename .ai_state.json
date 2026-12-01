@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 1: Pacing (branch phase1-pacing, ready to merge apart from 1.4) then Phase 2: Reading the World",
-  "next_action": "Phase 1, 1.16: flash all islands --fresh then the base --fresh, pull after a night, save new hardware tapes and un-skip tests/networked_replay.test.js.",
+  "next_action": "Phase 1, 1.16: flash all islands --fresh then the base --fresh (now with 1.17), check the base island picker and catch-up clock times, pull after a night, save new hardware tapes and un-skip tests/networked_replay.test.js.",
   "blocked_by": null,
   "milestones": [
     {
@@ -45,6 +45,7 @@
     }
   ],
   "recent_changes": [
+    "Did 2.14 (clock skips Genesis catch-ups), 3.12 (base island picker in the dashboard), 1.17 (winner's decisive battle now fires ~4/day, JS+C++), 2.17 (expedition lines say who won; <1% and slow-siege wording; chainOf sentinel fix), and a simulated week preview for 2.13.",
     "1.14 walls capped at 120 + exhaustion per lost province + home retakes salience 7 (map no longer freezes by day 3); 1.15 per-peer expedition turn persisted in the peer table.",
     "2.15 folds repeated news from abroad into counted lines; 2.16 gives every province a unique name; tape_report times anchored to the pull's snapshot.",
     "First 32 h on the 1.3/1.12/1.13 rules: three boards replay exactly, new hardware fixtures c5/wroom_neighbour_rules, rising odds fixed for 1.3, tasks 1.14 tug-of-war, 1.15 one-neighbour expeditions, 2.15, 2.16 added.",

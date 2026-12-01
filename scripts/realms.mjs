@@ -32,7 +32,7 @@ const config = await sim.loadBalanceConfig(pathToFileURL(path.join(root, 'balanc
 const nowMs = (tape.epochSec || Math.floor(Date.now() / 1000)) * 1000;
 const history = await buildWorldHistory({ config, seed: tape.seed, boardId: tape.boardId, records: tape.records, targetTick: tape.tick, nowEpochMs: nowMs });
 const lineage = buildLineage({ ledger: history.ledger, events: history.events, stateView: history.state });
-const clock = buildClockMapper(tape.records, history.tick, nowMs);
+const clock = buildClockMapper(tape.records, history.tick, nowMs, 30, history.catchUps);
 const fmt = (t) => clock.formatTickTime(t);
 
 console.log(`== Family tree (${lineage.realms.size} realms)\n`);

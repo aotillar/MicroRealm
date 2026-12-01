@@ -95,3 +95,26 @@ test('1.8 clock times carry back across an instant reboot, not across a power cu
   assert.match(cut.formatTickTime(100), /^Waking #1 /);
   assert.equal(cut.formatTickTime(550), '11:35 (today)');
 });
+
+test('2.14 a Genesis catch-up takes no wall time on the clock', () => {
+  const S = TapeRecordType.SESSION;
+  const nowMs = new Date(2026, 10, 28, 12, 0, 0).getTime();
+  // A fresh island boots at tick 0, meets an older one at tick 20 and catches up 3,000 ticks
+  // in a few minutes, then lives 100 more ticks (50 min) until now.
+  const tape = [{ type: S, tick: 0, flags: 0, reasonBoot: 1, unixEpochSec: 0, sessionIndex: 1 }];
+  const catchUps = [{ tick: 20, ticks: 3000 }];
+  const m = buildClockMapper(tape, 3120, nowMs, 30, catchUps);
+  assert.equal(m.formatTickTime(3120), '12:00 (today)');
+  assert.equal(m.formatTickTime(3020), '11:10 (today)', 'the first tick after the catch-up');
+  assert.equal(m.formatTickTime(1500), '11:10 (today)', 'a tick inside the catch-up reads as the moment it ran');
+  assert.equal(m.formatTickTime(20), '11:10 (today)');
+  assert.equal(m.formatTickTime(0), '11:00 (today)', 'boot, 20 ticks before the meeting');
+  // Without the catch-up every tick counts 30 s, and the boot lands a day early.
+  assert.equal(buildClockMapper(tape, 3120, nowMs, 30).formatTickTime(0), '10:00 (yesterday)');
+  // Waking labels (no clock in the run) skip the catch-up too.
+  const cut = [
+    { type: S, tick: 0, flags: 0, reasonBoot: 1, unixEpochSec: 0, sessionIndex: 1 },
+    { type: S, tick: 4000, flags: 0x02, reasonBoot: 1, unixEpochSec: 0, sessionIndex: 2 },
+  ];
+  assert.equal(buildClockMapper(cut, 4100, nowMs, 30, catchUps).formatTickTime(3120), 'Waking #1 +1h00m', '20 ticks before the catch-up, 100 after');
+});
