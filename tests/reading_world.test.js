@@ -1,5 +1,6 @@
 // Phase 2, Reading the World: news from abroad (2.10), mechanics probe (2.5), why cards
-// (2.6), odds and stakes (2.7), lineage trees (2.8), realm biographies (2.9).
+// (2.6), odds and stakes (2.7), lineage trees (2.8), realm biographies (2.9), folded
+// news (2.15), one name per province (2.16).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -13,6 +14,7 @@ import {
   peerSlotsFromTape,
 } from '../src/chronicler/abroad.js';
 import { runSeaLaneScenario } from './sea_lane_scenario.js';
+import { getRegionName } from '../src/chronicler/names.js';
 
 const config = await loadBalanceConfig();
 const sea = runSeaLaneScenario(config);
@@ -53,6 +55,41 @@ test('2.10 news from abroad covers the scripted day: expeditions, storm, reunion
   assert.ok(isl.storms >= 1 && isl.reunions >= 1);
   assert.ok(news.items.every((i) => i.text.includes(isl.name)), 'every item names the island');
   assert.match(isl.summary, /board [0-9a-f]{8}/);
+});
+
+test('2.15 repeated news from one island at one place folds into one line; the rare stays its own', () => {
+  const st = sea.young.engine.state;
+  const ev = (tick, eventType, regionId, magA) =>
+    ({ tick, eventType, salience: 7, causeTag: 0, actorA: 1, actorB: 0xF0, regionId, eraId: 0, magA, magB: 3, auxRef: 0 });
+  const events = [
+    ev(100, EventType.RELIGIOUS_SCHISM, 5, 40),
+    ev(136, EventType.RELIGIOUS_SCHISM, 5, 20),
+    ev(150, EventType.SEA_LANE_STORM, 5, 240),
+    ev(172, EventType.RELIGIOUS_SCHISM, 5, 3),
+    ev(180, EventType.RELIGIOUS_SCHISM, 6, 9), // another shore: its own line
+  ];
+  const news = buildNewsFromAbroad({ events, slotToBoard: new Map([[0, 0x12345678]]), stateView: st, worldSeed: st.getWorldSeed() });
+  assert.equal(news.items.length, 3);
+  const folded = news.items.find((i) => i.count === 3);
+  assert.ok(folded, 'three schisms at one shore fold');
+  assert.equal(folded.tick, 172, 'dated at the latest');
+  assert.equal(folded.firstTick, 100);
+  assert.match(folded.text, /3 times since tick 100 \(unrest now 3\)/);
+  assert.ok(news.items.some((i) => i.eventType === EventType.SEA_LANE_STORM && !i.count));
+  assert.ok(news.items.some((i) => i.tick === 180 && !i.count));
+  assert.deepEqual(news.items.map((i) => i.tick), [150, 172, 180]);
+  assert.equal(news.islands[0].schisms, 4, 'the summary still counts every one');
+});
+
+test('2.16 no two provinces on an island share a name; one that never collided keeps its old name', () => {
+  for (let s = 0; s < 500; s++) {
+    const seed = Math.imul(s, 2654435761) >>> 0;
+    const all = Array.from({ length: REGION_COUNT }, (_, r) => getRegionName(seed, r));
+    assert.equal(new Set(all).size, REGION_COUNT, `seed ${seed}`);
+  }
+  // The C5's world of 2026-11-29: region 17 stays Mossmouth, 33 (its twin) gets a new name.
+  assert.equal(getRegionName(0x1ec33b62, 17), 'Mossmouth');
+  assert.notEqual(getRegionName(0x1ec33b62, 33), 'Mossmouth');
 });
 
 // ---- 2.5 mechanics probe, 2.6 why cards, 2.7 odds -------------------------------

@@ -183,6 +183,9 @@ const g = gz.compileMorningGazette(engine.state, engine.events, {
   islandLabels,
   probe,
   config,
+  // The board's tick is the moment of the dump (from a base pull, the snapshot's time),
+  // not the moment this report runs.
+  nowEpochMs: (dump.pc_epoch_sec || Math.floor(Date.now() / 1000)) * 1000,
 });
 console.log('\n== Gazette (replayed world)\n');
 console.log(gz.formatGazetteText(g));

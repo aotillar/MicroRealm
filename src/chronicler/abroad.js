@@ -174,9 +174,10 @@ export function buildNewsFromAbroad({
       default:
         break;
     }
-    if (text) items.push({ tick: e.tick, timeLabel: when(e.tick), eventType: e.eventType, boardId, text });
+    if (text) items.push({ tick: e.tick, timeLabel: when(e.tick), eventType: e.eventType, boardId, text, e, name });
   }
   items.sort((a, b) => a.tick - b.tick);
+  const folded = foldRepeats(items, { when, realm, place });
 
   const list = [...islands.values()].filter((i) => i.boardId !== 0 || items.some((x) => x.boardId === 0));
   for (const i of list) {
@@ -194,5 +195,65 @@ export function buildNewsFromAbroad({
     if (i.reunions) effects.push(`${i.reunions} reunion${i.reunions === 1 ? '' : 's'}`);
     i.summary = `${i.name} (board ${i.id}): ${parts.length ? parts.join(', ') : 'no ships'}${effects.length ? `; ${effects.join(', ')}` : ''}.`;
   }
-  return { islands: list, items };
+  return { islands: list, items: folded };
+}
+
+// Kinds that repeat all day between neighbours and fold into one line (tasks.md 2.15).
+// First contacts, storms and reunions are rare and stay one line each.
+const FOLDABLE = new Set([
+  EventType.FOREIGN_EXPEDITION,
+  EventType.TECH_REVERSE_ENGINEERED,
+  EventType.PLAGUE_OUTBREAK,
+  EventType.RELIGIOUS_SCHISM,
+]);
+
+/**
+ * Fold repeats: the same kind of news from one island at one place, to the same realm,
+ * becomes a single line with a count and the time it started, dated at the latest.
+ * A single occurrence keeps its own wording. Items come back oldest-latest first.
+ */
+function foldRepeats(items, { when, realm, place }) {
+  const groups = new Map();
+  const out = [];
+  for (const it of items) {
+    const e = it.e;
+    const target = e.eventType === EventType.FOREIGN_EXPEDITION ? e.actorB : e.actorA;
+    const key = FOLDABLE.has(e.eventType) ? `${it.boardId}:${e.eventType}:${e.regionId}:${realm(target, e.tick)}` : null;
+    const g = key !== null ? groups.get(key) : null;
+    if (g) {
+      g.all.push(it);
+      continue;
+    }
+    const fresh = { all: [it] };
+    if (key !== null) groups.set(key, fresh);
+    out.push(fresh);
+  }
+  const lines = out.map(({ all }) => {
+    const last = all[all.length - 1];
+    const strip = ({ e, name, ...rest }) => rest;
+    if (all.length === 1) return strip(last);
+    const first = all[0];
+    const n = all.length;
+    const e = last.e;
+    const since = `since ${first.timeLabel}`;
+    let text;
+    switch (e.eventType) {
+      case EventType.FOREIGN_EXPEDITION:
+        text = `${n} expeditions from ${last.name} landed at ${place(e.regionId)} ${since}` +
+          (e.actorB < FACTION_COUNT ? `; the last (strength ${e.magA}) met ${realm(e.actorB, e.tick)}'s ${e.magB} defenders.` : '.');
+        break;
+      case EventType.TECH_REVERSE_ENGINEERED:
+        text = `${realm(e.actorA, e.tick)} copied ${last.name}'s craft ${n} times at ${place(e.regionId)} ${since}: tech now ${e.magB}.`;
+        break;
+      case EventType.PLAGUE_OUTBREAK:
+        text = `Sickness carried from ${last.name} broke out ${n} times at ${place(e.regionId)} ${since} (latest plague load ${e.magA}).`;
+        break;
+      default: // RELIGIOUS_SCHISM
+        text = `Ideas from ${last.name} split the faith of ${realm(e.actorA, e.tick)} at ${place(e.regionId)} ${n} times ${since} (unrest now ${e.magA}).`;
+        break;
+    }
+    return { ...strip(last), text, count: n, firstTick: first.tick, firstTimeLabel: first.timeLabel };
+  });
+  lines.sort((a, b) => a.tick - b.tick);
+  return lines;
 }

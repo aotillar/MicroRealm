@@ -497,10 +497,37 @@ export function getRegionName(worldSeed, regionId) {
   if (regionId < 0 || regionId >= REGION_COUNT) {
     return `Frontier ${regionId | 0}`;
   }
-  const h = hashCombine(worldSeed, regionId * 131 + 7);
-  const onset = REGION_ONSETS[(h + regionId) % REGION_ONSETS.length];
-  const topo = REGION_TOPO[((h >>> 7) + regionId * 3) % REGION_TOPO.length];
-  return `${onset}${topo}`;
+  return regionNamesFor(worldSeed)[regionId];
+}
+
+// Every province's name on one island, each used once (tasks.md 2.16). Provinces are
+// named in id order; one whose name is already taken by a lower id steps through the
+// next endings, then the next beginnings, until it finds a free one. A province that
+// never collided keeps the name it always had. PC-only: names aren't in the sim state.
+const regionNameCache = new Map();
+function regionNamesFor(worldSeed) {
+  const key = worldSeed >>> 0;
+  let names = regionNameCache.get(key);
+  if (names) return names;
+  names = [];
+  const used = new Set();
+  for (let r = 0; r < REGION_COUNT; r++) {
+    const h = hashCombine(key, r * 131 + 7);
+    const o0 = (h + r) % REGION_ONSETS.length;
+    const t0 = ((h >>> 7) + r * 3) % REGION_TOPO.length;
+    let name = null;
+    for (let i = 0; i < REGION_ONSETS.length * REGION_TOPO.length && name === null; i++) {
+      const o = (o0 + Math.floor(i / REGION_TOPO.length)) % REGION_ONSETS.length;
+      const t = (t0 + i) % REGION_TOPO.length;
+      const candidate = `${REGION_ONSETS[o]}${REGION_TOPO[t]}`;
+      if (!used.has(candidate)) name = candidate;
+    }
+    used.add(name);
+    names.push(name);
+  }
+  if (regionNameCache.size >= 16) regionNameCache.delete(regionNameCache.keys().next().value);
+  regionNameCache.set(key, names);
+  return names;
 }
 
 /**

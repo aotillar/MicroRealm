@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 1: Pacing (branch phase1-pacing, ready to merge apart from 1.4) then Phase 2: Reading the World",
-  "next_action": "Phase 1, 1.14 + 1.15: tug-of-war captures and per-peer expedition toggle (one rules change, one fresh flash); or PC-only 2.15/2.16 first.",
+  "next_action": "Phase 1, 1.14 + 1.15: tug-of-war captures and a per-peer expedition toggle (one rules change, one fresh flash of all boards).",
   "blocked_by": null,
   "milestones": [
     {
@@ -45,11 +45,11 @@
     }
   ],
   "recent_changes": [
+    "2.15 folds repeated news from abroad into counted lines; 2.16 gives every province a unique name; tape_report times anchored to the pull's snapshot.",
     "First 32 h on the 1.3/1.12/1.13 rules: three boards replay exactly, new hardware fixtures c5/wroom_neighbour_rules, rising odds fixed for 1.3, tasks 1.14 tug-of-war, 1.15 one-neighbour expeditions, 2.15, 2.16 added.",
     "Verified 3.13 on hardware: a power-cycled base got the time back from the islands (no PC clock).",
     "Flashed fresh worlds on the new rules to all four boards (base, C5, WROOM 2, WROOM 3); espciv pull no longer overwrites a fuller worlds/ file with a partial one.",
     "Rules round for the fresh flash: 1.12 war exhaustion (rest only in peace; 35% of wars end exhausted), 1.3 separatist risings need unrest >= 100 (24 -> 8.5/day), 1.13 contact familiarity + rotating landings (foreign contact 45% -> 10% of big events), 3.13 islands hand the clock back to a base; JS + C++ parity, goldens, soaks pass, all firmware builds.",
-    "Pulled the first base-station day (all three worlds replay exactly); fixed 2.11 facts telling 'now' facts of a realm whose slot was since reused; added 1.13 (contact spam between islands that live together).",
-    "Pulled the first overnight base run (C5 + WROOM 2 + WROOM 3 side by side, ~12 h): all three worlds replay exactly (events and WorldState CRC match)."
+    "Pulled the first base-station day (all three worlds replay exactly); fixed 2.11 facts telling 'now' facts of a realm whose slot was since reused; added 1.13 (contact spam between islands that live together)."
   ]
 }

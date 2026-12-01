@@ -111,10 +111,12 @@ Open work only. Finished phases live in `history.md`. Design background and the 
   - Read a week of a real world's editions with the new layers. Pass if the designer can follow a few realms' stories and wants to know what happens next.
 - [ ] **2.14 BUILD: Clock times across a Genesis catch-up**
   - A young island that meets an older one runs its catch-up in minutes, but the clock mapper counts 30 s per tick within a powered run, so every event before the catch-up gets a time hours too early (a fresh WROOM's first contact read "05:00 yesterday"). The replay knows exactly when a catch-up ran (`TapeReplay` / `node.pendingCatchUpTicks`); pass those spans to `buildClockMapper` so ticks inside a catch-up share the real moment it happened. PC-only.
-- [ ] **2.15 BUILD: Fold repeated news from abroad**
+- [x] **2.15 BUILD: Fold repeated news from abroad**
   - On the 2026-12-01 pull, every island's NEWS FROM ABROAD listed the same two lines eight times ("Ideas from the Isle of Norel split the faith of Empire of Stormonvale at Stonecliff (unrest 2)", "An expedition ... lands at Highport"). Fold repeats from one island at one place into a single line with a count and the time span ("4 times since 04:32"), and leave room for the rare item that's actually different. PC-only.
-- [ ] **2.16 BUILD: Two provinces with the same name**
+  - Done 2026-12-01: `abroad.js` folds expeditions, copied tech, plagues and schisms from one island at one place against one realm into a line dated at the latest, with a count and when it started ("Ideas from the Isle of Norith split the faith of Republic of Stormulgard at Dawnwood 6 times since 23:19 (yesterday) (unrest now 2)."). First contacts, storms and reunions stay one line each; the island summary still counts every one. On the C5's pull, 8 lines that were the same two now cover the whole night. Found on the way: `tape_report.mjs` stamped the board's last tick with the time the report ran, not the pull's snapshot time (the dashboard already used the snapshot); fixed.
+- [x] **2.16 BUILD: Two provinces with the same name**
   - Every world on the 2026-12-01 pull has 2-4 pairs of provinces sharing a name (C5: two Mossmouths, two Mistmouths; WROOM 2: Mossmoor, Fernridge, Highcairn, Stonefen twice each). The Gazette then says "Free Ports sacked Mossmouth" and "Covenant holds Mossmouth" about different places. `getRegionName` should skip a name already used on that island (deterministic, PC-only: names aren't in the sim state, so old tapes still replay).
+  - Done 2026-12-01: `getRegionName` names an island's provinces in id order and gives a province whose name is taken the next free ending (then beginning). Only the later of a pair changes (the C5's region 33 Mossmouth is now Mossfield; 17 stays Mossmouth). Test: 500 seeds, 48 distinct names each.
 
 **Phase 2 Gate:** A week of back issues, with charts, causes, why cards and realm pages, that the designer reads for pleasure.
 
