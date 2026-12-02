@@ -12,6 +12,7 @@ import {
   loadBalanceConfig,
   SimEngine,
 } from '../../src/sim/index.js';
+import { anyLockedHegemon, lockBoundTicks } from './lock_check.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -84,8 +85,7 @@ function fmtNum(v, decimals = 2) {
 function runSingleSeed(engine, seed, ticks, config, eventTypeCounts) {
   const soakCfg = config.soak_invariants;
   const floorFactions = soakCfg.min_factions_95pct_floor;
-  const megastateRegionLimit = Math.floor((REGION_COUNT * soakCfg.max_megastate_share_pct) / 100);
-  const maxMegastateStreakLimit = soakCfg.max_megastate_consecutive_ticks;
+  const maxLockStreakLimit = lockBoundTicks(config);
   const maxPeaceStreakLimit = soakCfg.max_global_peace_consecutive_ticks;
 
   engine.init(seed);
@@ -98,8 +98,8 @@ function runSingleSeed(engine, seed, ticks, config, eventTypeCounts) {
   let ticksWithFloorFactions = 0;
 
   let maxRegionsHeldEver = 0;
-  let megastateStreak = 0;
-  let maxMegastateStreak = 0;
+  let lockStreak = 0;
+  let maxLockStreak = 0;
 
   let peaceStreak = 0;
   let maxPeaceStreak = 0;
@@ -128,7 +128,7 @@ function runSingleSeed(engine, seed, ticks, config, eventTypeCounts) {
       }
     }
 
-    // Invariant 1 & 2: Active factions and megastate region share
+    // Invariant 1: Active factions (and the largest realm, reported)
     const activeFactions = state.getActiveFactions();
     if (activeFactions < minActiveFactions) {
       minActiveFactions = activeFactions;
@@ -173,13 +173,12 @@ function runSingleSeed(engine, seed, ticks, config, eventTypeCounts) {
     if (maxRegionsThisTick > maxRegionsHeldEver) {
       maxRegionsHeldEver = maxRegionsThisTick;
     }
-    if (maxRegionsThisTick > megastateRegionLimit) {
-      megastateStreak++;
-      if (megastateStreak > maxMegastateStreak) {
-        maxMegastateStreak = megastateStreak;
-      }
+    // Invariant 2: no hegemon out of reach of every fall route from outside (lock_check.js)
+    if (anyLockedHegemon(state)) {
+      lockStreak++;
+      if (lockStreak > maxLockStreak) maxLockStreak = lockStreak;
     } else {
-      megastateStreak = 0;
+      lockStreak = 0;
     }
 
     // Invariant 3: Global peace streak
@@ -220,7 +219,7 @@ function runSingleSeed(engine, seed, ticks, config, eventTypeCounts) {
   const worldAgeHr = state.getWorldAgeHr();
 
   const inv1 = extinctionTicks === 0 && ticksWithFloorFactions / ticks > 0.95;
-  const inv2 = maxMegastateStreak <= maxMegastateStreakLimit;
+  const inv2 = maxLockStreak <= maxLockStreakLimit;
   const inv3 = maxPeaceStreak <= maxPeaceStreakLimit;
   const inv4 =
     popSaturatedTicks === 0 &&
@@ -239,7 +238,7 @@ function runSingleSeed(engine, seed, ticks, config, eventTypeCounts) {
   }
   if (!inv2) {
     failures.push(
-      `Inv2(NoMegastate): maxMegastateStreak=${maxMegastateStreak} > ${maxMegastateStreakLimit} (maxShare=${maxRegionShareEverPct.toFixed(1)}%)`
+      `Inv2(NoLockedHegemon): maxLockStreak=${maxLockStreak} > ${maxLockStreakLimit} (largest realm ${maxRegionShareEverPct.toFixed(1)}% of the island)`
     );
   }
   if (!inv3) {
@@ -252,11 +251,8 @@ function runSingleSeed(engine, seed, ticks, config, eventTypeCounts) {
       `Inv4(NoSaturation): popSatTicks=${popSaturatedTicks}, treasSatTicks=${treasurySaturatedTicks}, zeroPopTicks=${zeroGlobalPopTicks}, zeroTreasTicks=${zeroGlobalTreasuryTicks}`
     );
   }
-  if (!inv5) {
-    failures.push(
-      `Inv5(StoryDensity): eventsPerTick=${eventsPerTick.toFixed(4)} outside [${soakCfg.min_events_per_tick}, ${soakCfg.max_events_per_tick}]`
-    );
-  }
+  // Story density is reported, not a gate (tasks.md 1.18): the designer accepts fewer, bigger
+  // events, and the floor mostly counted the season notices that were removed.
 
   return {
     seed,
@@ -265,13 +261,13 @@ function runSingleSeed(engine, seed, ticks, config, eventTypeCounts) {
     inv3,
     inv4,
     inv5,
-    passed: inv1 && inv2 && inv3 && inv4 && inv5,
+    passed: inv1 && inv2 && inv3 && inv4,
     failures,
     minActiveFactions,
     pctTicksAtLeast3Factions,
     maxRegionsHeldEver,
     maxRegionShareEverPct,
-    maxMegastateStreak,
+    maxLockStreak,
     maxPeaceStreak,
     maxRegionPopEver,
     minGlobalPop,
@@ -340,7 +336,7 @@ async function main() {
   );
   console.log(`Ticks per seed: ${ticks} (total simulated ticks: ${(seedCount * ticks).toLocaleString('en-US')})`);
   console.log(
-    `Thresholds: floor>=${config.soak_invariants.min_factions_95pct_floor} (>95%), megastate<=${config.soak_invariants.max_megastate_share_pct}% (<= ${config.soak_invariants.max_megastate_consecutive_ticks} ticks), peace<=${config.soak_invariants.max_global_peace_consecutive_ticks} ticks, events/tick in [${config.soak_invariants.min_events_per_tick}, ${config.soak_invariants.max_events_per_tick}]`
+    `Thresholds: floor>=${config.soak_invariants.min_factions_95pct_floor} (>95%), no hegemon out of reach > ${lockBoundTicks(config)} ticks (the longest truce + a politics pulse), peace<=${config.soak_invariants.max_global_peace_consecutive_ticks} ticks, events/tick in [${config.soak_invariants.min_events_per_tick}, ${config.soak_invariants.max_events_per_tick}]`
   );
 
   const t0 = performance.now();
@@ -376,10 +372,10 @@ async function main() {
 
   console.log('\n--- Invariant Pass Summary ---');
   console.log(`Inv 1 (No Extinction / >=3 factions >95%): ${inv1Pass} / ${seedCount}`);
-  console.log(`Inv 2 (No Permanent Megastate):             ${inv2Pass} / ${seedCount}`);
+  console.log(`Inv 2 (No Hegemon Out of Reach):            ${inv2Pass} / ${seedCount}`);
   console.log(`Inv 3 (No Eternal Hugbox):                  ${inv3Pass} / ${seedCount}`);
   console.log(`Inv 4 (No Saturation / Flatline):           ${inv4Pass} / ${seedCount}`);
-  console.log(`Inv 5 (Healthy Story Density):              ${inv5Pass} / ${seedCount}`);
+  console.log(`Inv 5 (Story Density, reported only):       ${inv5Pass} / ${seedCount} in range`);
   console.log(`Overall Seeds Passed:                       ${allPass} / ${seedCount}`);
   console.log(`Total Elapsed Time:                         ${elapsedMs.toFixed(1)} ms`);
 
@@ -387,7 +383,7 @@ async function main() {
     ['minActiveFactions', results.map((r) => r.minActiveFactions), 0],
     ['pctTicksAtLeast3Factions', results.map((r) => r.pctTicksAtLeast3Factions), 2],
     ['maxRegionShareEverPct', results.map((r) => r.maxRegionShareEverPct), 2],
-    ['maxMegastateStreak', results.map((r) => r.maxMegastateStreak), 0],
+    ['maxLockStreak', results.map((r) => r.maxLockStreak), 0],
     ['maxPeaceStreak', results.map((r) => r.maxPeaceStreak), 0],
     ['maxRegionPopEver', results.map((r) => r.maxRegionPopEver), 0],
     ['minGlobalPop', results.map((r) => r.minGlobalPop), 0],

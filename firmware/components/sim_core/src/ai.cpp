@@ -16,7 +16,6 @@ inline constexpr uint8_t FORTIFY_WALL_CAP = 120;
 void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
   WorldState& state = engine.state;
   Xoshiro128PP& prng = engine.prng;
-  const BalanceConfig::AntiStagnation& anti = engine.config.anti_stagnation;
   const BalanceConfig::Ai& ai_cfg = engine.config.ai;
 
   int32_t* scores = engine.ai_scores_;
@@ -31,10 +30,8 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
   const uint16_t treasury = self.treasury;
   const uint16_t manpower = self.manpower;
   const uint8_t num_regions = self.num_regions;
-  const uint8_t decadence = self.decadence;
   const uint8_t war_exhaustion = self.war_exhaustion;
   const uint8_t legitimacy = self.legitimacy;
-  const uint16_t peace_ticks = self.peace_ticks;
   const uint16_t war_ticks = self.war_ticks;
   const uint8_t tech_level = self.tech_level;
   const uint8_t cap_region = self.capital_region;
@@ -49,7 +46,6 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
   const int32_t rationality = self.traits[TraitIndex::RATIONALITY];
   const int32_t mercy = self.traits[TraitIndex::MERCY];
 
-  const int32_t gov_cap = anti.governing_cap_base + clamp_int(asr32(rationality + 80, 5), 0, 5);
 
   uint8_t expand_region = REGION_UNOWNED;
   int32_t expand_score = -1;
@@ -83,14 +79,12 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
       if (n >= REGION_COUNT) continue;
       const uint8_t n_owner = state.regions[n].owner_id;
       if (n_owner == REGION_UNOWNED) {
-        if (state.regions[n].climate_mod == 0u) {
-          const int32_t p_score =
-              static_cast<int32_t>(state.regions[n].prosperity) +
-              (static_cast<int32_t>(state.regions[n].population) >> 1);
-          if (p_score > expand_score) {
-            expand_score = p_score;
-            expand_region = static_cast<uint8_t>(n);
-          }
+        const int32_t p_score =
+            static_cast<int32_t>(state.regions[n].prosperity) +
+            (static_cast<int32_t>(state.regions[n].population) >> 1);
+        if (p_score > expand_score) {
+          expand_score = p_score;
+          expand_region = static_cast<uint8_t>(n);
         }
       } else if (n_owner != faction_id && n_owner < FACTION_COUNT) {
         is_border_owned = true;
@@ -224,16 +218,6 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
     }
     s += c_bold;
 
-    const int32_t c_peace =
-        peace_ticks >= anti.peace_boredom_ticks
-            ? 45 + clamp_int((static_cast<int32_t>(peace_ticks) - anti.peace_boredom_ticks) >> 1, 0, 75)
-            : 0;
-    if (c_peace > best_term) {
-      best_term = c_peace;
-      best_cause = CauseTag::PEACE_BOREDOM;
-    }
-    s += c_peace;
-
     const int32_t c_grudge = max_target_grudge >> 1;
     if (c_grudge > best_term) {
       best_term = c_grudge;
@@ -270,14 +254,9 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
     s += c_bias;
 
     s -= war_exhaustion >> 1;
-    if (war_ticks > anti.war_boredom_ticks) s -= 45;
     if ((alive_flags & FactionAliveFlags::HEROIC_AGE) != 0u) s += 30;
     if ((alive_flags & FactionAliveFlags::DARK_AGE) != 0u) s -= 25;
-    s -= static_cast<int32_t>(self.action_cd[MacroAction::WAR_RAID]) * 18;
     if (concurrent_wars >= 1) s -= 45;
-    if (concurrent_wars == 0) {
-      s -= static_cast<int32_t>(self.action_cd[7]) * 8;
-    }
 
     scores[MacroAction::WAR_RAID] = s;
     causes[MacroAction::WAR_RAID] = best_cause;
@@ -318,7 +297,6 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
       best_cause = CauseTag::RECENT_WIN_BIAS;
     }
     s += c_bias;
-    s -= static_cast<int32_t>(self.action_cd[MacroAction::FORTIFY_ISOLATE]) * 18;
 
     scores[MacroAction::FORTIFY_ISOLATE] = s;
     causes[MacroAction::FORTIFY_ISOLATE] = best_cause;
@@ -357,7 +335,6 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
       best_cause = CauseTag::RECENT_WIN_BIAS;
     }
     s += c_bias;
-    s -= static_cast<int32_t>(self.action_cd[MacroAction::TRADE_DIPLO]) * 18;
 
     scores[MacroAction::TRADE_DIPLO] = s;
     causes[MacroAction::TRADE_DIPLO] = best_cause;
@@ -369,7 +346,7 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
     uint8_t best_cause = CauseTag::GOLD_GREED;
     int32_t s = 35;
 
-    const int32_t c_exp = expand_region != REGION_UNOWNED ? (num_regions < gov_cap ? 90 : 30) : 0;
+    const int32_t c_exp = expand_region != REGION_UNOWNED ? 90 : 0;
     if (c_exp > best_term) {
       best_term = c_exp;
       best_cause = CauseTag::GOLD_GREED;
@@ -396,8 +373,6 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
       best_cause = CauseTag::RECENT_WIN_BIAS;
     }
     s += c_bias;
-    if (num_regions >= gov_cap + 3) s -= 40;
-    s -= static_cast<int32_t>(self.action_cd[MacroAction::EXPAND_SETTLE]) * 18;
 
     scores[MacroAction::EXPAND_SETTLE] = s;
     causes[MacroAction::EXPAND_SETTLE] = best_cause;
@@ -436,7 +411,6 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
       best_cause = CauseTag::RECENT_WIN_BIAS;
     }
     s += c_bias;
-    s -= static_cast<int32_t>(self.action_cd[MacroAction::SUBVERT_SPY]) * 18;
 
     scores[MacroAction::SUBVERT_SPY] = s;
     causes[MacroAction::SUBVERT_SPY] = best_cause;
@@ -448,12 +422,13 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
     uint8_t best_cause = CauseTag::DECADENCE_ROT;
     int32_t s = 25;
 
-    const int32_t c_dec = (decadence >> 1) + avg_unrest;
-    if (c_dec > best_term) {
-      best_term = c_dec;
+    // The urge for a festival comes from what it still fixes: unrest, and low legitimacy below.
+    const int32_t c_unrest = avg_unrest;
+    if (c_unrest > best_term) {
+      best_term = c_unrest;
       best_cause = CauseTag::DECADENCE_ROT;
     }
-    s += c_dec;
+    s += c_unrest;
 
     const int32_t c_legit = legitimacy < 180 ? ((180 - legitimacy) >> 1) : 0;
     if (c_legit > best_term) {
@@ -475,7 +450,6 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
       best_cause = CauseTag::RECENT_WIN_BIAS;
     }
     s += c_bias;
-    s -= static_cast<int32_t>(self.action_cd[MacroAction::FESTIVAL_REFORM]) * 18;
 
     scores[MacroAction::FESTIVAL_REFORM] = s;
     causes[MacroAction::FESTIVAL_REFORM] = best_cause;
@@ -487,7 +461,7 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
       best_war_target != FACTION_NONE &&
       (self.diplomacy[best_war_target].truce_flags & DiplomacyTruceFlags::AT_WAR) != 0u;
   if (!has_border_peer || best_war_target == FACTION_NONE || manpower < 140u ||
-      (!target_at_war && (concurrent_wars >= 2 || self.action_cd[7] > 0u))) {
+      (!target_at_war && concurrent_wars >= 2)) {
     veto_mask |= 1u << MacroAction::WAR_RAID;
   }
   if (treasury < 45u || lowest_fort_region == REGION_UNOWNED) {
@@ -523,7 +497,6 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
   }
 
   const uint8_t chosen_cause = causes[arm];
-  state.factions[faction_id].action_cd[arm] = static_cast<uint8_t>(ai_cfg.action_cooldown_base);
 
   // --- Execute Chosen Action & Compute Integer Payoff ---
   int32_t reward = 0;
@@ -543,7 +516,6 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
           DiplomacyTruceFlags::AT_WAR);
       state.factions[faction_id].peace_ticks = 0u;
       state.factions[target].peace_ticks = 0u;
-      state.factions[faction_id].action_cd[7] = 36u;
       state.factions[faction_id].diplomacy[target].opinion =
           sat_add_i8(state.factions[faction_id].diplomacy[target].opinion, -35);
       state.factions[target].diplomacy[faction_id].opinion =
@@ -733,7 +705,8 @@ void run_faction_decision_pulse(SimEngine& engine, uint8_t faction_id) {
     }
   } else {
     state.factions[faction_id].treasury = sat_sub_u16(treasury, 45);
-    state.factions[faction_id].decadence = sat_sub_u8(decadence, 8);
+    // Reform treats symptoms (tasks.md 1.18): it restores legitimacy and calms unrest, but rot
+    // stays until the realm sheds land or falls back to a fair share.
     state.factions[faction_id].legitimacy = sat_add_u8(legitimacy, 10);
     if (war_ticks == 0u) state.factions[faction_id].war_exhaustion = sat_sub_u8(war_exhaustion, 8);
     const uint16_t next_renown = sat_add_u16(state.factions[faction_id].renown, 10);

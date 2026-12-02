@@ -95,26 +95,16 @@ export function validateBalanceConfig(cfg) {
     }
   }
   checkIntRange(errors, 'ai', ai, 'bandit_ewma_alpha_q8', 0, 256);
-  checkIntRange(errors, 'ai', ai, 'action_cooldown_base', 0, 255);
 
   // anti_stagnation
   checkIntRange(errors, 'anti_stagnation', anti, 'politics_pulse_ticks', 1, 0x7FFFFFFF);
   checkIntRange(errors, 'anti_stagnation', anti, 'era_pulse_ticks', 1, 0x7FFFFFFF);
-  checkIntRange(errors, 'anti_stagnation', anti, 'season_duration_ticks', 1, 0x7FFFFFFF);
-  checkIntRange(errors, 'anti_stagnation', anti, 'governing_cap_base', 1, 48);
-  checkIntRange(errors, 'anti_stagnation', anti, 'excess_region_loyalty_penalty', 0, 255);
   checkIntRange(errors, 'anti_stagnation', anti, 'hegemon_region_share_pct', 1, 100);
   checkIntRange(errors, 'anti_stagnation', anti, 'hegemon_ae_threshold', 0, 255);
-  checkIntRange(errors, 'anti_stagnation', anti, 'hegemon_initial_lives', 1, 255);
   checkIntRange(errors, 'anti_stagnation', anti, 'partition_min_regions', 1, 48);
   checkIntRange(errors, 'anti_stagnation', anti, 'partition_max_legitimacy', 0, 255);
   checkIntRange(errors, 'anti_stagnation', anti, 'decadence_max_econ_penalty_pct', 0, 100);
   checkIntRange(errors, 'anti_stagnation', anti, 'decadence_max_combat_penalty_pct', 0, 100);
-  checkIntRange(errors, 'anti_stagnation', anti, 'war_boredom_ticks', 1, 0x7FFFFFFF);
-  checkIntRange(errors, 'anti_stagnation', anti, 'peace_boredom_ticks', 1, 0x7FFFFFFF);
-  checkIntRange(errors, 'anti_stagnation', anti, 'post_war_truce_ticks', 0, 0x7FFFFFFF);
-  checkIntRange(errors, 'anti_stagnation', anti, 'razed_resettlement_lockout_ticks', 0, 255);
-  checkIntRange(errors, 'anti_stagnation', anti, 'recent_uprising_cooldown_ticks', 0, 255);
   checkIntRange(errors, 'anti_stagnation', anti, 'phoenix_min_factions', 1, 16);
   checkIntRange(errors, 'anti_stagnation', anti, 'axelrod_mutation_permille', 0, 1000);
 
@@ -128,8 +118,6 @@ export function validateBalanceConfig(cfg) {
   checkIntRange(errors, 'soak_invariants', soak, 'seeds', 1, 0x7FFFFFFF);
   checkIntRange(errors, 'soak_invariants', soak, 'ticks_per_seed', 1, 0x7FFFFFFF);
   checkIntRange(errors, 'soak_invariants', soak, 'min_factions_95pct_floor', 0, 16);
-  checkIntRange(errors, 'soak_invariants', soak, 'max_megastate_share_pct', 1, 100);
-  checkIntRange(errors, 'soak_invariants', soak, 'max_megastate_consecutive_ticks', 1, 0x7FFFFFFF);
   checkIntRange(errors, 'soak_invariants', soak, 'max_global_peace_consecutive_ticks', 1, 0x7FFFFFFF);
   checkFiniteRange(errors, 'soak_invariants', soak, 'min_events_per_tick', 0, 1000);
   checkFiniteRange(errors, 'soak_invariants', soak, 'max_events_per_tick', 0, 1000);

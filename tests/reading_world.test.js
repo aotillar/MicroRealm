@@ -202,8 +202,10 @@ test('2.7 odds and questions follow the mechanics', () => {
   const { probe, engine } = world;
   const o = computeOdds(engine.state, config, probe);
   for (const w of o.wars) {
-    assert.ok(w.hours >= 0 && w.expectedHoursLeft > 0);
-    if (w.hours >= 12) assert.ok(w.peaceChancePerHour > 0.15 && w.peaceChancePerHour < 0.25);
+    assert.ok(w.hours >= 0 && w.hoursLeftAtMost >= 0);
+    // 1.18: peace comes only from exhaustion, so the tired side's 160 bounds the war.
+    const left = ((160 - Math.max(w.exhaustionA, w.exhaustionB)) * 16) / 120;
+    assert.ok(Math.abs(w.hoursLeftAtMost - Math.max(0, left)) < 1e-9);
   }
   for (const s of o.sieges) assert.ok(s.chancePerAssault >= 0 && s.chancePerAssault <= 1);
   for (const r of o.rulers) assert.ok(r.yearsLeft >= 0 && r.pDieNextHour >= 0 && r.pDieNextHour <= 1);

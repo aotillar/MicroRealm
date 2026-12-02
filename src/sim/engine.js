@@ -36,6 +36,9 @@ import { runFactionDecisionPulse } from './ai.js';
 
 // War exhaustion a realm gains for each province it loses (tasks.md 1.14; engine.cpp mirrors it).
 const LOST_PROVINCE_EXHAUSTION = 16;
+// Decadence a realm above a fair share of the island gains for each province it takes, and a realm
+// sheds for each it loses (tasks.md 1.18: the same per-province weight as the exhaustion above).
+const CONQUEST_ROT = LOST_PROVINCE_EXHAUSTION;
 
 /**
  * Staggered integer Simulation Engine (1 / 4 / 12 / 120 tick pulses).
@@ -288,7 +291,6 @@ export class SimEngine {
     state.setFactionLegitimacy(slot, 185);
     state.setFactionRulerAge(slot, prng.nextRange(20, 34));
     state.setFactionRulerMaxAge(slot, prng.nextRange(58, 84));
-    state.setFactionHegemonLives(slot, anti.hegemon_initial_lives);
     state.setFactionColorHue(slot, prng.nextBounded(256));
     state.setFactionIdeology(slot, prng.nextBounded(8));
     state.setFactionDynastyGen(
@@ -296,7 +298,6 @@ export class SimEngine {
       parentFaction < FACTION_COUNT ? satAddU8(state.getFactionDynastyGen(parentFaction), 1) : 1
     );
     state.setFactionActiveCoalitionTarget(slot, FACTION_NONE);
-    state.setFactionRecentUprisingCd(slot, anti.recent_uprising_cooldown_ticks);
 
     for (let t = 0; t < 8; t++) {
       state.setFactionTrait(slot, t, prng.nextRange(-80, 80));
@@ -630,12 +631,8 @@ export class SimEngine {
       activeFactions++;
       const decadence = state.getFactionDecadence(f);
       const econPenaltyPct = ((decadence * anti.decadence_max_econ_penalty_pct) / 255) | 0;
-      const govCap =
-        anti.governing_cap_base +
-        clampInt((state.getFactionTrait(f, TraitIndex.RATIONALITY) + 80) >> 5, 0, 5);
-      const overExt = numReg > govCap ? numReg - govCap : 0;
 
-      let taxEffPct = clampInt(100 - econPenaltyPct - overExt * 4, 20, 115);
+      let taxEffPct = clampInt(100 - econPenaltyPct, 20, 115);
       if ((aliveFlags & FactionAliveFlags.GOLDEN_AGE) !== 0) taxEffPct += 20;
       if ((aliveFlags & FactionAliveFlags.DARK_AGE) !== 0) taxEffPct -= 15;
 
@@ -647,7 +644,9 @@ export class SimEngine {
       const manpower = state.getFactionManpower(f);
       const atWar = this._factionAtWar[f] !== 0;
 
-      const armyUpkeep = (manpower >> 7) + (atWar ? manpower >> 7 : 0);
+      // War chest: the army's upkeep is paid again for every war the realm is fighting, so long or
+      // many wars empty the treasury (and a broke realm can't besiege, _stepWarSieges).
+      const armyUpkeep = (manpower >> 7) * (1 + this._factionWarCount[f]);
       const fortUpkeep = numReg * 2 + (this._factionFortTotals[f] >> 5);
       const bureauSink = treasury >> 6;
       const netGold = income - (armyUpkeep + fortUpkeep + bureauSink);
@@ -697,6 +696,7 @@ export class SimEngine {
       }
       const atkManpower = state.getFactionManpower(atk);
       if (atkManpower < 80) continue;
+      if (state.getFactionTreasury(atk) <= 20) continue;
       if (prng.nextBounded(24) !== 0) continue;
 
       let targetN = REGION_UNOWNED;
@@ -746,7 +746,11 @@ export class SimEngine {
         ((state.getFactionDecadence(targetDef) * anti.decadence_max_combat_penalty_pct) / 255) | 0;
 
       let atkBase = 40 + clampInt(atkManpower >> 5, 0, 80) + (atkTech - defTech) * 3;
-      if ((state.getFactionAliveFlags(atk) & FactionAliveFlags.HEROIC_AGE) !== 0) {
+      // The heroic comeback strikes up, not down: only against a bigger realm (tasks.md 1.18).
+      if (
+        (state.getFactionAliveFlags(atk) & FactionAliveFlags.HEROIC_AGE) !== 0 &&
+        state.getFactionNumRegions(targetDef) > state.getFactionNumRegions(atk)
+      ) {
         atkBase += 20;
       }
       const atkPower = clampInt(((atkBase * (100 - atkPen)) / 100) | 0, 10, 200);
@@ -839,6 +843,19 @@ export class SimEngine {
           if (this._factionRegionCounts[targetDef] > 0) {
             this._factionRegionCounts[targetDef]--;
           }
+          // Rot by conquest: a realm already holding more than a fair share of the island rots a
+          // little with every province it takes; the loser sheds some of its rot with the land.
+          {
+            let aliveN = 0;
+            for (let q = 0; q < FACTION_COUNT; q++) {
+              if ((state.getFactionAliveFlags(q) & FactionAliveFlags.ALIVE) !== 0) aliveN++;
+            }
+            const fairShare = (REGION_COUNT / (aliveN > 0 ? aliveN : 1)) | 0;
+            if (this._factionRegionCounts[atk] > fairShare) {
+              state.setFactionDecadence(atk, satAddU8(state.getFactionDecadence(atk), CONQUEST_ROT));
+            }
+            state.setFactionDecadence(targetDef, satSubU8(state.getFactionDecadence(targetDef), CONQUEST_ROT));
+          }
 
           state.setFactionRenown(atk, satAddU16(state.getFactionRenown(atk), 20));
           state.setFactionEraScore(atk, satAddI16(state.getFactionEraScore(atk), 15));
@@ -925,45 +942,22 @@ export class SimEngine {
 
     let activeFactions = this._recomputeRegionCounts();
 
-    // 1. Cooldowns & Razed Lockouts
-    for (let f = 0; f < FACTION_COUNT; f++) {
-      if ((state.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) !== 0) {
-        state.setFactionRecentUprisingCd(f, satSubU8(state.getFactionRecentUprisingCd(f), pulseTicks));
-      }
-    }
-    for (let r = 0; r < REGION_COUNT; r++) {
-      const lock = state.getRegionClimateMod(r);
-      if (lock > 0) {
-        state.setRegionClimateMod(r, satSubU8(lock, pulseTicks));
-      }
-    }
-
-    // 2. Governing Cap, Overextension, Separatism & Decadence
+    // 1. Decadence & Legitimacy (tasks.md 1.18). Rot comes from conquest (_stepWarSieges) and
+    //    fades one step a pulse once the realm is back at or under a fair share of the island.
+    //    Rot drains legitimacy (decadence / 32 a pulse) against a steady recovery of 2.
     for (let f = 0; f < FACTION_COUNT; f++) {
       if ((state.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) === 0) continue;
-      const govCap =
-        anti.governing_cap_base +
-        clampInt((state.getFactionTrait(f, TraitIndex.RATIONALITY) + 80) >> 5, 0, 5);
       const numReg = state.getFactionNumRegions(f);
-      const overExt = numReg > govCap ? numReg - govCap : 0;
-      if (overExt > 0) {
-        state.setFactionDecadence(f, satAddU8(state.getFactionDecadence(f), clampInt(overExt, 1, 8)));
-        state.setFactionLegitimacy(f, satSubU8(state.getFactionLegitimacy(f), clampInt(overExt, 1, 6)));
-      } else {
-        state.setFactionDecadence(f, satSubU8(state.getFactionDecadence(f), 2));
-        state.setFactionLegitimacy(f, satAddU8(state.getFactionLegitimacy(f), 2));
-      }
+      const fairShare = (REGION_COUNT / (activeFactions > 0 ? activeFactions : 1)) | 0;
+      if (numReg <= fairShare) state.setFactionDecadence(f, satSubU8(state.getFactionDecadence(f), 1));
+      const legitDelta = 2 - (state.getFactionDecadence(f) >> 5);
+      state.setFactionLegitimacy(f, clampInt(state.getFactionLegitimacy(f) + legitDelta, 0, 255));
     }
 
     for (let r = 0; r < REGION_COUNT; r++) {
       const owner = state.getRegionOwnerId(r);
       if (owner >= FACTION_COUNT) continue;
       const core = state.getRegionCoreOwnerId(r);
-      const govCap =
-        anti.governing_cap_base +
-        clampInt((state.getFactionTrait(owner, TraitIndex.RATIONALITY) + 80) >> 5, 0, 5);
-      const numReg = state.getFactionNumRegions(owner);
-      const overExt = numReg > govCap ? numReg - govCap : 0;
 
       let culturalDist = 0;
       for (let axis = 0; axis < 4; axis++) {
@@ -972,14 +966,14 @@ export class SimEngine {
       }
 
       if (core !== owner) {
-        const sepDelta = 2 + (overExt > 0 ? 3 : 0) + (culturalDist > 6 ? 2 : 0);
+        const sepDelta = 2 + (culturalDist > 6 ? 2 : 0);
         state.setRegionSeparatism(r, satAddU8(state.getRegionSeparatism(r), sepDelta));
       } else {
         state.setRegionSeparatism(r, satSubU8(state.getRegionSeparatism(r), 4));
       }
 
       const unrestDelta =
-        (overExt > 0 ? (anti.excess_region_loyalty_penalty >> 3) + (overExt >> 1) : -4) +
+        -4 +
         (culturalDist > 8 ? 3 : 0) +
         (state.getFactionWarExhaustion(owner) >> 6) -
         (state.getRegionGarrison(r) >> 5);
@@ -992,7 +986,6 @@ export class SimEngine {
       if (owner >= FACTION_COUNT) continue;
       if (state.getFactionCapitalRegion(owner) === r) continue;
       if (state.getFactionNumRegions(owner) < 3) continue;
-      if (state.getFactionRecentUprisingCd(owner) !== 0) continue;
 
       const unrest = state.getRegionUnrest(r);
       const sep = state.getRegionSeparatism(r);
@@ -1019,8 +1012,6 @@ export class SimEngine {
       } else if (activeFactions < 8) {
         rebelSlot = this._findFreeFactionSlot();
       }
-
-      state.setFactionRecentUprisingCd(owner, anti.recent_uprising_cooldown_ticks);
 
       if (rebelSlot !== FACTION_NONE) {
         const ownerTech = state.getFactionTechLevel(owner);
@@ -1062,7 +1053,6 @@ export class SimEngine {
         state.setRegionOwnerId(r, REGION_UNOWNED);
         state.setRegionUnrest(r, 0);
         state.setRegionSeparatism(r, 0);
-        state.setRegionClimateMod(r, anti.razed_resettlement_lockout_ticks);
         this._onLandmarkTransfer(r, FACTION_NONE, owner);
         emitMilestoneEvent(
           state,
@@ -1115,7 +1105,7 @@ export class SimEngine {
 
       const doPartition =
         numReg >= anti.partition_min_regions &&
-        (legit <= anti.partition_max_legitimacy || numReg >= 18) &&
+        legit <= anti.partition_max_legitimacy &&
         (activeFactions < 9 || numReg >= 16);
 
       if (doPartition) {
@@ -1247,7 +1237,25 @@ export class SimEngine {
       }
     }
 
-    // 6. Border Matrix, Grudge/AE Decay, Idle Alliance Decay & War Boredom White Peace
+    // 5b. Assimilation (tasks.md 1.18): the crown's culture is its seat's, and a held province that
+    //     shares it on 3 of 4 axes (within +/-1, the drift rule's own match) becomes the realm's own.
+    for (let f = 0; f < FACTION_COUNT; f++) {
+      if ((state.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) === 0) continue;
+      const capR = state.getFactionCapitalRegion(f);
+      if (capR >= REGION_COUNT) continue;
+      for (let axis = 0; axis < 4; axis++) state.setFactionCulture(f, axis, state.getRegionCulture(capR, axis));
+    }
+    for (let r = 0; r < REGION_COUNT; r++) {
+      const o = state.getRegionOwnerId(r);
+      if (o >= FACTION_COUNT || state.getRegionCoreOwnerId(r) === o) continue;
+      let m = 0;
+      for (let axis = 0; axis < 4; axis++) {
+        const d = state.getRegionCulture(r, axis) - state.getFactionCulture(o, axis);
+        if (d >= -1 && d <= 1) m++;
+      }
+      if (m >= 3) state.setRegionCoreOwnerId(r, o);
+    }
+    // 6. Border Matrix, Grudge/AE Decay, Alliance Drift & Peace by Exhaustion
     this._borderPairs.fill(0);
     for (let r = 0; r < REGION_COUNT; r++) {
       const a = state.getRegionOwnerId(r);
@@ -1274,7 +1282,6 @@ export class SimEngine {
       }
     }
 
-    const truceQuarter = clampInt(anti.post_war_truce_ticks >> 2, 1, 63);
     for (let a = 0; a < FACTION_COUNT; a++) {
       if ((state.getFactionAliveFlags(a) & FactionAliveFlags.ALIVE) === 0) continue;
       for (let b = a + 1; b < FACTION_COUNT; b++) {
@@ -1294,7 +1301,7 @@ export class SimEngine {
           state.setDiplomacyOpinion(b, a, satAddI8(state.getDiplomacyOpinion(b, a), -1));
           if (
             (tfA & DiplomacyTruceFlags.ALLIED) !== 0 &&
-            state.getFactionPeaceTicks(a) > 80 &&
+            state.getDiplomacyOpinion(a, b) < 0 &&
             prng.nextBounded(6) === 0
           ) {
             state.setDiplomacyTruceFlags(a, b, tfA & ~DiplomacyTruceFlags.ALLIED);
@@ -1307,27 +1314,18 @@ export class SimEngine {
           const pairWarTicks = pairHours * 120;
           const weA = state.getFactionWarExhaustion(a);
           const weB = state.getFactionWarExhaustion(b);
-          if (
-            (pairWarTicks >= anti.war_boredom_ticks && prng.nextBounded(48) === 0) ||
-            weA >= 160 ||
-            weB >= 160
-          ) {
+          if (weA >= 160 || weB >= 160) {
             if (this.probe !== null) {
               this.probe.onPeace({
                 tick: state.getTick(), a, b, pairWarTicks, exhaustionA: weA, exhaustionB: weB,
-                byExhaustion: weA >= 160 || weB >= 160,
+                byExhaustion: true,
               });
             }
-            state.setDiplomacyTruceFlags(
-              a,
-              b,
-              (tfA & ~(DiplomacyTruceFlags.AT_WAR | DiplomacyTruceFlags.TRUCE_MASK)) | truceQuarter
-            );
-            state.setDiplomacyTruceFlags(
-              b,
-              a,
-              (tfB & ~(DiplomacyTruceFlags.AT_WAR | DiplomacyTruceFlags.TRUCE_MASK)) | truceQuarter
-            );
+            // The truce lasts as long as the more exhausted side needs to recover at peace
+            // (exhaustion / 4 decision pulses), counted down each pulse.
+            const truce = clampInt((weA > weB ? weA : weB) >> 2, 1, 63);
+            state.setDiplomacyTruceFlags(a, b, (tfA & ~(DiplomacyTruceFlags.AT_WAR | DiplomacyTruceFlags.TRUCE_MASK)) | truce);
+            state.setDiplomacyTruceFlags(b, a, (tfB & ~(DiplomacyTruceFlags.AT_WAR | DiplomacyTruceFlags.TRUCE_MASK)) | truce);
             state.setFactionWarExhaustion(a, satSubU8(weA, 40));
             state.setFactionWarExhaustion(b, satSubU8(weB, 40));
             emitMilestoneEvent(
@@ -1348,44 +1346,7 @@ export class SimEngine {
       }
     }
 
-    // 7. Eternal Hugbox Guard (never exceed global peace cap)
-    if (this._globalPeaceTicks >= 160) {
-      let bestA = FACTION_NONE;
-      let bestB = FACTION_NONE;
-      let lowestOp = 999;
-      for (let a = 0; a < FACTION_COUNT; a++) {
-        if ((state.getFactionAliveFlags(a) & FactionAliveFlags.ALIVE) === 0) continue;
-        for (let b = a + 1; b < FACTION_COUNT; b++) {
-          if ((state.getFactionAliveFlags(b) & FactionAliveFlags.ALIVE) === 0) continue;
-          if (this._borderPairs[a * FACTION_COUNT + b] === 0) continue;
-          const op = state.getDiplomacyOpinion(a, b) + state.getDiplomacyOpinion(b, a);
-          if (op < lowestOp) {
-            lowestOp = op;
-            bestA = a;
-            bestB = b;
-          }
-        }
-      }
-      if (bestA !== FACTION_NONE && bestB !== FACTION_NONE) {
-        this._declareWarPair(bestA, bestB);
-        this._globalPeaceTicks = 0;
-        emitMilestoneEvent(
-          state,
-          this.events,
-          this._lastFactionEvent,
-          EventType.WAR_DECLARED,
-          8,
-          CauseTag.PEACE_BOREDOM,
-          bestA,
-          bestB,
-          state.getFactionCapitalRegion(bestB),
-          state.getFactionManpower(bestA),
-          state.getFactionManpower(bestB)
-        );
-      }
-    }
-
-    // 8. Hegemon 3-Lives Coalition & Imperial Fatigue Fracture
+    // 8. Hegemon Coalition (tasks.md 1.18): a coalition lasts as long as its war
     const hegemonThresh = ((REGION_COUNT * anti.hegemon_region_share_pct + 99) / 100) | 0; // 19
     for (let f = 0; f < FACTION_COUNT; f++) {
       let flags = state.getFactionAliveFlags(f);
@@ -1393,30 +1354,47 @@ export class SimEngine {
 
       const numReg = state.getFactionNumRegions(f);
       let maxAe = 0;
-      let coalitionWars = 0;
       for (let p = 0; p < FACTION_COUNT; p++) {
         if (p === f || (state.getFactionAliveFlags(p) & FactionAliveFlags.ALIVE) === 0) continue;
         const ae = state.getDiplomacyAeThreat(p, f);
         if (ae > maxAe) maxAe = ae;
-        if ((state.getDiplomacyTruceFlags(p, f) & DiplomacyTruceFlags.AT_WAR) !== 0) {
-          coalitionWars++;
-        }
       }
 
+      // A coalition member stands down once it has made peace with its target.
+      for (let p = 0; p < FACTION_COUNT; p++) {
+        if (
+          state.getFactionActiveCoalitionTarget(p) === f &&
+          (state.getDiplomacyTruceFlags(p, f) & DiplomacyTruceFlags.AT_WAR) === 0
+        ) {
+          state.setFactionActiveCoalitionTarget(p, FACTION_NONE);
+        }
+      }
       const isHegemon =
         numReg >= hegemonThresh || (maxAe > anti.hegemon_ae_threshold && numReg >= 8);
       if (isHegemon) {
         flags |= FactionAliveFlags.HEGEMON;
         state.setFactionAliveFlags(f, flags);
 
-        const coalCd = state.getFactionActionCd(f, 6);
-        if (coalitionWars === 0 && coalCd === 0) {
+        // A new coalition forms only while none is fighting this hegemon, from realms that are
+        // out of truce with it (recovered from their last war with it).
+        let coalitionActive = 0;
+        for (let p = 0; p < FACTION_COUNT; p++) {
+          if (
+            p !== f &&
+            (state.getFactionAliveFlags(p) & FactionAliveFlags.ALIVE) !== 0 &&
+            state.getFactionActiveCoalitionTarget(p) === f &&
+            (state.getDiplomacyTruceFlags(p, f) & DiplomacyTruceFlags.AT_WAR) !== 0
+          ) {
+            coalitionActive++;
+          }
+        }
+        if (coalitionActive === 0) {
           let joined = 0;
           let leader = FACTION_NONE;
           for (let p = 0; p < FACTION_COUNT && joined < 3; p++) {
             if (p === f || (state.getFactionAliveFlags(p) & FactionAliveFlags.ALIVE) === 0) continue;
             const tf = state.getDiplomacyTruceFlags(p, f);
-            if ((tf & DiplomacyTruceFlags.AT_WAR) !== 0) continue;
+            if ((tf & (DiplomacyTruceFlags.AT_WAR | DiplomacyTruceFlags.TRUCE_MASK)) !== 0) continue;
             if (
               this._borderPairs[p * FACTION_COUNT + f] !== 0 ||
               state.getDiplomacyAeThreat(p, f) >= 25 ||
@@ -1429,9 +1407,6 @@ export class SimEngine {
             }
           }
           if (joined > 0) {
-            const livesLeft = satSubU8(state.getFactionHegemonLives(f), 1);
-            state.setFactionHegemonLives(f, livesLeft);
-            state.setFactionActionCd(f, 6, 16);
             emitMilestoneEvent(
               state,
               this.events,
@@ -1443,48 +1418,8 @@ export class SimEngine {
               leader,
               state.getFactionCapitalRegion(f),
               numReg,
-              livesLeft
+              joined
             );
-          }
-        }
-
-        if (state.getFactionHegemonLives(f) === 0 || numReg >= 30) {
-          const cap = state.getFactionCapitalRegion(f);
-          let candCount = 0;
-          for (let r = 0; r < REGION_COUNT; r++) {
-            if (state.getRegionOwnerId(r) === f && r !== cap) {
-              this._candidateRegions[candCount++] = r;
-            }
-          }
-          const freeSlot = this._findFreeFactionSlot();
-          if (freeSlot !== FACTION_NONE && candCount >= 2) {
-            const splitN = clampInt(numReg >> 1, 2, candCount);
-            const newCap = this._candidateRegions[candCount - 1];
-            this._spawnNewFactionAt(freeSlot, newCap, f, state.getFactionTechLevel(f));
-            this._onLandmarkTransfer(newCap, freeSlot, f);
-            for (let i = candCount - 2; i >= candCount - splitN && i >= 0; i--) {
-              const reg = this._candidateRegions[i];
-              state.setRegionOwnerId(reg, freeSlot);
-              state.setRegionSeparatism(reg, 0);
-              state.setRegionUnrest(reg, 5);
-              this._onLandmarkTransfer(reg, freeSlot, f);
-            }
-            state.setFactionHegemonLives(f, anti.hegemon_initial_lives);
-            state.setFactionDecadence(f, satSubU8(state.getFactionDecadence(f), 40));
-            emitMilestoneEvent(
-              state,
-              this.events,
-              this._lastFactionEvent,
-              EventType.CONFEDERATE_PARTITION,
-              13,
-              CauseTag.HEGEMON_THREAT,
-              freeSlot,
-              f,
-              newCap,
-              numReg,
-              splitN
-            );
-            activeFactions = this._recomputeRegionCounts();
           }
         }
       } else {
@@ -1492,6 +1427,26 @@ export class SimEngine {
       }
     }
 
+    // 8b. Ages are relative (tasks.md 1.18): each pulse, every realm's era score is measured
+    //     against its rivals' average, so golden means ahead of the pack and dark behind it.
+    {
+      let eraSum = 0;
+      let eraN = 0;
+      for (let f = 0; f < FACTION_COUNT; f++) {
+        if ((state.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) !== 0) {
+          eraSum += state.getFactionEraScore(f);
+          eraN++;
+        }
+      }
+      if (eraN > 0) {
+        const eraMean = (eraSum / eraN) | 0;
+        for (let f = 0; f < FACTION_COUNT; f++) {
+          if ((state.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) !== 0) {
+            state.setFactionEraScore(f, clampInt(state.getFactionEraScore(f) - eraMean, -32768, 32767));
+          }
+        }
+      }
+    }
     // 9. Dark -> Heroic / Golden Age Rubber-Banding
     for (let f = 0; f < FACTION_COUNT; f++) {
       let flags = state.getFactionAliveFlags(f);
@@ -1544,7 +1499,7 @@ export class SimEngine {
       let spawnR = REGION_UNOWNED;
       let candCount = 0;
       for (let r = 0; r < REGION_COUNT; r++) {
-        if (state.getRegionOwnerId(r) === REGION_UNOWNED && state.getRegionClimateMod(r) === 0) {
+        if (state.getRegionOwnerId(r) === REGION_UNOWNED) {
           this._candidateRegions[candCount++] = r;
         }
       }
@@ -1583,7 +1538,7 @@ export class SimEngine {
       while (lo !== 0 && claimed < 1) {
         const n = 31 - Math.clz32((lo & -lo) >>> 0);
         lo = (lo & (lo - 1)) >>> 0;
-        if (state.getRegionOwnerId(n) === REGION_UNOWNED && state.getRegionClimateMod(n) === 0) {
+        if (state.getRegionOwnerId(n) === REGION_UNOWNED) {
           state.setRegionOwnerId(n, slot);
           state.setRegionCoreOwnerId(n, slot);
           for (let axis = 0; axis < 4; axis++) {
@@ -1740,47 +1695,14 @@ export class SimEngine {
     this._stepFactionEconomyAndClocks(tick);
     this._stepWarSieges();
 
-    // Season rotation clock (biased by external relative die temperature delta when available)
+    // Seasons no longer rotate on a timer (tasks.md 1.18): the island keeps its starting season,
+    // Plenty, until climate comes from the radio traffic around the board (tasks.md 1.19).
     const anti = cfg.anti_stagnation;
-    const nextSeasonTicks = state.getSeasonTicks() + 1;
-    if (nextSeasonTicks >= anti.season_duration_ticks) {
-      state.setSeasonTicks(0);
-      const curSeason = state.getGlobalSeason();
-      const tempDelta = state.getTempDeltaC();
-      let nextSeason = (curSeason + 1) % 5;
-      if (tempDelta >= 4 && curSeason !== GlobalSeason.SUN_DROUGHT) {
-        nextSeason = GlobalSeason.SUN_DROUGHT;
-      } else if (tempDelta <= -4 && curSeason !== GlobalSeason.ICE) {
-        nextSeason = GlobalSeason.ICE;
-      }
-      state.setGlobalSeason(nextSeason);
-      emitMilestoneEvent(
-        state,
-        this.events,
-        this._lastFactionEvent,
-        EventType.SEASON_SHIFT,
-        5,
-        CauseTag.NONE,
-        FACTION_NONE,
-        FACTION_NONE,
-        REGION_WORLDWIDE,
-        nextSeason,
-        tick & 0x7FFF
-      );
-    } else {
-      state.setSeasonTicks(nextSeasonTicks);
-    }
 
     // Tick 4: Fuzzy AI Decision Pulse
     if (tick % cfg.ai.decision_pulse_ticks === 0) {
       for (let f = 0; f < FACTION_COUNT; f++) {
         if ((state.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) === 0) continue;
-        for (let cd = 0; cd < 8; cd++) {
-          const curCd = state.getFactionActionCd(f, cd);
-          if (curCd > 0) {
-            state.setFactionActionCd(f, cd, curCd - 1);
-          }
-        }
         for (let p = 0; p < FACTION_COUNT; p++) {
           const tf = state.getDiplomacyTruceFlags(f, p);
           const truce = tf & DiplomacyTruceFlags.TRUCE_MASK;

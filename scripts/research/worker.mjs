@@ -5,6 +5,7 @@ import { appendFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from '
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { variantSpec } from './variants.mjs';
+import { anyLockedHegemon, lockBoundTicks } from '../soak/lock_check.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const [variantName, daysArg, outFile, ...seedArgs] = process.argv.slice(2);
@@ -31,13 +32,38 @@ function buildSim() {
 }
 const simDir = buildSim();
 const sim = await import(pathToFileURL(path.join(simDir, 'index.js')).href);
+
+// Fall routes: which rule moved a province out of a realm, read from the line of the (patched)
+// sim that called setRegionOwnerId, or that called _spawnNewFactionAt which did. Measurement only.
+const srcLines = {
+  'engine.js': readFileSync(path.join(simDir, 'engine.js'), 'utf8').split('\n'),
+  'ai.js': readFileSync(path.join(simDir, 'ai.js'), 'utf8').split('\n'),
+};
+const ROUTES = [
+  [/setRegionOwnerId\(targetN, atk\)/, 'war'], // a siege won (coalition when the winner is in one against the loser)
+  [/rebelSlot|REGION_UNOWNED/, 'rebellion'], // a province rises (and its neighbour may join), or rebels raze it
+  [/heirSlot/, 'succession'], // partition when a ruler dies
+  [/freeSlot/, 'split'], // the scripted hegemon split ("3 lives" or 30 provinces)
+  [/spawnR/, 'phoenix'],
+  [/expandRegion/, 'expand'],
+];
+function routeOfCall() {
+  for (const fr of new Error().stack.split('\n')) {
+    const m = fr.match(/[/\\](engine|ai)\.js:(\d+):\d+/);
+    if (!m) continue;
+    const line = srcLines[`${m[1]}.js`][Number(m[2]) - 1] ?? '';
+    for (const [re, k] of ROUTES) if (re.test(line)) return k;
+  }
+  return 'other';
+}
+const ROUTE_KEYS = ['war', 'coalition', 'rebellion', 'succession', 'split', 'other'];
 const { ALIVE, GOLDEN_AGE: GOLDEN, DARK_AGE: DARK, HEROIC_AGE: HEROIC } = sim.FactionAliveFlags;
 const { AT_WAR } = sim.DiplomacyTruceFlags;
 const baseConfig = await sim.loadBalanceConfig(pathToFileURL(path.join(root, 'balance.json')));
 const config = structuredClone(baseConfig);
 for (const [sec, o] of Object.entries(spec.config)) config[sec] = { ...config[sec], ...o };
 const inv = config.soak_invariants;
-const megaLimit = Math.floor((R * inv.max_megastate_share_pct) / 100);
+const lockLimit = lockBoundTicks(config);
 
 const quant = (a, p) => {
   if (!a.length) return null;
@@ -62,6 +88,38 @@ for (const seedStr of seedArgs) {
     return slot;
   };
 
+  // Empires (realms that reached 19 provinces): every province lost afterwards, by route, and
+  // the loser's state at that moment against the rules' own lines (partition legitimacy 165,
+  // the war chest's broke line 20 gold, exhaustion peace 160, decadence 96 = drains legitimacy).
+  const emp = new Map();
+  const reachedSeed = new Int32Array(F).fill(-1);
+  const lastLossHr = new Map();
+  let curHr = 0;
+  const setOwner = s.setRegionOwnerId.bind(s);
+  s.setRegionOwnerId = (r, o) => {
+    const old = s.getRegionOwnerId(r);
+    if (old < F && old !== o) {
+      const key = `${old}:${s.getFactionNameSeed(old)}`;
+      lastLossHr.set(key, curHr);
+      const E = emp.get(key);
+      if (E) {
+        let route = routeOfCall();
+        if (route === 'war' && o < F && s.getFactionActiveCoalitionTarget(o) === old) route = 'coalition';
+        if (route === 'phoenix' || route === 'expand') route = 'other';
+        E.loss[route]++;
+        E.n++;
+        if (s.getFactionLegitimacy(old) <= 165) E.lowLegit++;
+        if (s.getFactionTreasury(old) <= 20) E.broke++;
+        if (s.getFactionWarExhaustion(old) >= 160) E.exhausted++;
+        if (s.getFactionDecadence(old) >= 96) E.decadent++;
+      }
+    }
+    setOwner(r, o);
+  };
+  let firstEmpireHr = null;
+  let domStart = null, quietDomMax = 0;
+  const leadDec = [], leadLegit = [];
+
   let noise = seed;
   let prev = new Uint8Array(R).fill(255);
   let changes = 0;
@@ -70,11 +128,12 @@ for (const seedStr of seedArgs) {
   const life = new Map();
   const lead = [];
   const cnt = new Uint8Array(F);
-  let maxPeaceStreak = 0, megaStreak = 0, maxMegaStreak = 0, zeroRealmTicks = 0, floorTicks = 0;
+  let maxPeaceStreak = 0, lockStreak = 0, maxLockStreak = 0, zeroRealmTicks = 0, floorTicks = 0;
   let half = 0, longestHalf = 0, halfKey = null, minRealms = 99, under3 = 0;
   let satHours = 0, zeroPopHours = 0, zeroTreasHours = 0;
 
   for (let t = 0; t <= days * TPD; t++) {
+    curHr = t / H;
     if (t > 0) {
       // Radio noise, stirred in every 12 ticks as on a board.
       if (t % 12 === 0) {
@@ -97,10 +156,16 @@ for (const seedStr of seedArgs) {
     for (let f = 0; f < F; f++) {
       if (cnt[f] > top) top = cnt[f];
       if (s.getFactionAliveFlags(f) & ALIVE) alive++;
+      if (cnt[f] >= 19 && reachedSeed[f] !== s.getFactionNameSeed(f)) {
+        reachedSeed[f] = s.getFactionNameSeed(f);
+        const key = `${f}:${reachedSeed[f]}`;
+        if (!emp.has(key)) emp.set(key, { loss: Object.fromEntries(ROUTE_KEYS.map((k) => [k, 0])), n: 0, lowLegit: 0, broke: 0, exhausted: 0, decadent: 0 });
+        if (firstEmpireHr === null) firstEmpireHr = t / H;
+      }
     }
     if (alive === 0) zeroRealmTicks++;
     if (alive >= inv.min_factions_95pct_floor) floorTicks++;
-    if (top > megaLimit) { megaStreak++; maxMegaStreak = Math.max(maxMegaStreak, megaStreak); } else megaStreak = 0;
+    if (anyLockedHegemon(s)) { lockStreak++; maxLockStreak = Math.max(maxLockStreak, lockStreak); } else lockStreak = 0;
     maxPeaceStreak = Math.max(maxPeaceStreak, engine._globalPeaceTicks);
     if (t % TPD === 0) daily.push(own);
     if (t % H) continue;
@@ -124,6 +189,17 @@ for (const seedStr of seedArgs) {
     }
     const v = [...counts.entries()].sort((a, b) => b[1] - a[1]);
     const n1 = v[0]?.[1] ?? 0;
+    if (v.length) {
+      const lf = Number(v[0][0].split(':')[0]);
+      leadDec.push(s.getFactionDecadence(lf));
+      leadLegit.push(s.getFactionLegitimacy(lf));
+    }
+    // Lock-in check: how long a realm holding half the island went without losing a province.
+    if (n1 >= R / 2) {
+      const k = v[0][0];
+      if (domStart?.k !== k) domStart = { k, hr };
+      quietDomMax = Math.max(quietDomMax, hr - Math.max(domStart.hr, lastLossHr.get(k) ?? -1));
+    } else domStart = null;
     let hhi = 0;
     for (const [, c] of v) hhi += (c / R) ** 2;
 
@@ -209,6 +285,7 @@ for (const seedStr of seedArgs) {
   const lifes = [...life.values()].map((L) => (L.last - L.first + 1) / 24);
   const founders = [...life.values()].filter((L) => L.first === 0);
   const hegemons = [...life.values()].filter((L) => L.peak >= 19);
+  const bigLifes = [...life.values()].filter((L) => L.peak >= 10).map((L) => (L.last - L.first + 1) / 24);
   const weekly = [];
   for (let d = 7; d < daily.length; d++) {
     let diff = 0;
@@ -238,6 +315,14 @@ for (const seedStr of seedArgs) {
     ages: seg.filter((x) => x.k || x.len >= 48).length, reignMedianD: quant(reigns, 0.5), reignMaxD: reigns.length ? Math.max(...reigns) : 0,
     distinctRealms: life.size, realmLifeMedianD: quant(lifes, 0.5),
     foundersAliveFrac: founders.length ? founders.filter((L) => L.last === lastHr).length / founders.length : null,
+    firstEmpireD: firstEmpireHr === null ? null : firstEmpireHr / 24,
+    bigRealms: bigLifes.length, bigRealmLifeMedianD: quant(bigLifes, 0.5),
+    quietDominanceMaxD: quietDomMax / 24,
+    leaderDecadence: mean(leadDec), leaderLegitimacy: mean(leadLegit),
+    // every empire (peak 19+): provinces lost after first reaching 19, by route, and the state it was in
+    empires: [...life.entries()].filter(([k, L]) => L.peak >= 19 && emp.has(k)).map(([k, L]) => ({
+      fell: L.fell || L.last < lastHr, died: L.last < lastHr, peak: L.peak, lifeD: (L.last - L.first + 1) / 24, ...emp.get(k),
+    })),
     // motion
     changesPerDay: changes / days, weeklyMapChange: mean(weekly), warsAtOnce: mean(pick('wars')),
     warsPerDay: perDay(1), peacesPerDay: perDay(2), capturesPerDay: perDay(4), sacksPerDay: perDay(5),
@@ -252,9 +337,9 @@ for (const seedStr of seedArgs) {
     // story
     eventsPerDay: evTotal / days, eventEvenness: evenness,
     // the brief's soak invariants, measured over the whole run (saturation sampled hourly)
-    maxPeaceStreakTicks: maxPeaceStreak, maxMegastateStreakTicks: maxMegaStreak,
+    maxPeaceStreakTicks: maxPeaceStreak, maxLockStreakTicks: maxLockStreak,
     inv1NoExtinction: zeroRealmTicks === 0 && floorTicks / ticks > 0.95,
-    inv2NoMegastate: maxMegaStreak <= inv.max_megastate_consecutive_ticks,
+    inv2NoLockedHegemon: maxLockStreak <= lockLimit,
     inv3NoHugbox: maxPeaceStreak <= inv.max_global_peace_consecutive_ticks,
     inv4NoSaturation: satHours === 0 && zeroPopHours === 0 && zeroTreasHours === 0,
     inv5StoryDensity: eventsPerTick >= inv.min_events_per_tick && eventsPerTick <= inv.max_events_per_tick,

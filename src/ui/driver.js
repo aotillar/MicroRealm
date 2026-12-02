@@ -62,6 +62,7 @@ function deepCloneMutable(obj) {
 }
 
 function defaultBalanceFallback() {
+  // Mirrors balance.json, for when it can't be fetched.
   return {
     meta: {
       schema_version: 1,
@@ -76,26 +77,16 @@ function defaultBalanceFallback() {
       softmax_temp_base: 20,
       softmax_temp_max: 30,
       bandit_ewma_alpha_q8: 51,
-      action_cooldown_base: 4,
     },
     anti_stagnation: {
       politics_pulse_ticks: 12,
       era_pulse_ticks: 120,
-      season_duration_ticks: 400,
-      governing_cap_base: 8,
-      excess_region_loyalty_penalty: 18,
       hegemon_region_share_pct: 38,
       hegemon_ae_threshold: 55,
-      hegemon_initial_lives: 3,
       partition_min_regions: 10,
       partition_max_legitimacy: 165,
       decadence_max_econ_penalty_pct: 66,
       decadence_max_combat_penalty_pct: 25,
-      war_boredom_ticks: 480,
-      peace_boredom_ticks: 140,
-      post_war_truce_ticks: 120,
-      razed_resettlement_lockout_ticks: 25,
-      recent_uprising_cooldown_ticks: 120,
       phoenix_min_factions: 3,
       axelrod_mutation_permille: 12,
     },
@@ -109,8 +100,6 @@ function defaultBalanceFallback() {
       seeds: 100,
       ticks_per_seed: 20000,
       min_factions_95pct_floor: 3,
-      max_megastate_share_pct: 75,
-      max_megastate_consecutive_ticks: 500,
       max_global_peace_consecutive_ticks: 300,
       min_events_per_tick: 0.045,
       max_events_per_tick: 0.5,

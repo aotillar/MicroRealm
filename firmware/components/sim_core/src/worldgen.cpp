@@ -56,7 +56,7 @@ uint32_t bfs_mark_connected(const WorldState& state,
 
 void generate_world(WorldState& state,
                     Xoshiro128PP& prng,
-                    const BalanceConfig& config,
+                    const BalanceConfig& /*config: no balance value shapes the starting map today*/,
                     uint32_t seed,
                     uint32_t board_id) {
   int16_t xs[REGION_COUNT]{};
@@ -370,7 +370,6 @@ void generate_world(WorldState& state,
     capitals[f] = static_cast<int16_t>(best_r);
   }
 
-  const uint8_t hegemon_lives = static_cast<uint8_t>(config.anti_stagnation.hegemon_initial_lives);
 
   for (uint32_t f = 0; f < num_init; f++) {
     const uint32_t cap = static_cast<uint32_t>(capitals[f]);
@@ -396,7 +395,6 @@ void generate_world(WorldState& state,
     fac.legitimacy = static_cast<uint8_t>(prng.next_range(160, 220));
     fac.ruler_age = static_cast<uint8_t>(prng.next_range(18, 38));
     fac.ruler_max_age = static_cast<uint8_t>(prng.next_range(55, 85));
-    fac.hegemon_lives = hegemon_lives;
     fac.color_hue = static_cast<uint8_t>(((f * 256u) / num_init) & 0xFFu);
     fac.ideology = static_cast<uint8_t>(prng.next_bounded(8u));
     fac.dynasty_gen = 1u;

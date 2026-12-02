@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 1: Pacing (branch phase1-pacing, ready to merge apart from 1.4) then Phase 2: Reading the World",
-  "next_action": "Phase 1, 1.18: realignment review with the designer on the before/after page, choose the rule set to port to the real JS + C++ sim (firmware changes need the designer's OK).",
+  "next_action": "Phase 1, 1.23: with the designer at the boards, flash every island --fresh, then the base --fresh, and run 1.16's checks; then Phase 2 presentation at month scale.",
   "blocked_by": null,
   "milestones": [
     {
@@ -45,11 +45,11 @@
     }
   ],
   "recent_changes": [
-    "Committed the long-run research bench (scripts/research, incl. page builder) and the 1.18 research log.",
-    "Ran the rule matrix on the reconnected rule set (v2) and published a before/after comparison page (1.18).",
-    "Research: fixed the heroic-age massacre (bonus only vs bigger realms), calibrated economy costs, and ran the full reconnected rule set for a simulated year: cycles keep turning, realms live ~89 days (1.18).",
-    "Research round plaster1: reconnected coalition, decadence-to-partition and a relative age cycle on the assimilation base; every rule now does something measurable (1.18).",
-    "Research: culture-based assimilation (crown culture from the capital, provinces matching it become core) with the brief's snowball brakes off gives rising and falling empires over 180 days with long-lived realms; economy costs make empires bigger (1.18).",
-    "Economy research rounds econ1-3: war chest and slow levy regrowth make gold and manpower bind; manpower-based battle strength raises conquest but turns into churn (realm life 34 -> 4-6 days) because conquered land never assimilates (1.18)."
+    "Ported the long-run rules to C++ (bit-exact parity, sea-lane and peer-table tests), replaced the megastate soak invariant with a rule-bounded 'no hegemon out of reach' check, all three firmware builds clean (1.22).",
+    "Ported the long-run rules (1.18 candidate) to the JS sim on branch phase1-longrun: reproduces the bench bit for bit over 24 worlds x a year; soak 100/100 with story density reported only; C++ parity pending 1.22; month-long world saved for the designer (1.20).",
+    "v3.3: rot by conquest gives empires that form (~2/yr) and fall with inner causes (low legitimacy, rot, empty treasury); toll truce replaces the last cooldown safely; candidate @v33conquest+truceByToll (1.18).",
+    "Designer: rates are fine, outcome-fitted durations are not; built rot-while-dominant, rot-by-conquest and a toll-based truce; started v33-365d (1.18).",
+    "Cooldowns one at a time on v3.2-fair: six replacements are safe; truce-until-both-recover raises extinctions and shortens realm lives (1.18).",
+    "v3.2 round: moving where rot starts brings empires back but rot stops draining legitimacy (knife edge at decadence 96); cooldown bundle raises extinctions on this base; running cooldowns one at a time (1.18)."
   ]
 }

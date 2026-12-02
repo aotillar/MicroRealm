@@ -52,13 +52,9 @@ const TWEAKPANE_CDN =
 const TUNING_PARAMS = [
   { folder: 'Fuzzy AI', section: 'ai', key: 'softmax_temp_base', label: 'Softmax Temp', min: 15, max: 30, step: 1 },
   { folder: 'Fuzzy AI', section: 'ai', key: 'bandit_ewma_alpha_q8', label: 'Bandit Alpha (Q8)', min: 10, max: 180, step: 1 },
-  { folder: 'Fuzzy AI', section: 'ai', key: 'action_cooldown_base', label: 'Action Cooldown', min: 1, max: 12, step: 1 },
-  { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'governing_cap_base', label: 'Governing Cap', min: 2, max: 12, step: 1 },
   { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'hegemon_region_share_pct', label: 'Hegemon Share %', min: 20, max: 70, step: 1 },
   { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'partition_min_regions', label: 'Partition Min Reg', min: 4, max: 20, step: 1 },
   { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'partition_max_legitimacy', label: 'Partition Max Legit', min: 40, max: 200, step: 5 },
-  { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'war_boredom_ticks', label: 'War Boredom Ticks', min: 40, max: 720, step: 20 },
-  { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'peace_boredom_ticks', label: 'Peace Boredom Ticks', min: 20, max: 200, step: 4 },
   { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'phoenix_min_factions', label: 'Phoenix Min Factions', min: 2, max: 8, step: 1 },
   { folder: 'Anti-Stagnation', section: 'anti_stagnation', key: 'axelrod_mutation_permille', label: 'Cultural Mutation ‰', min: 0, max: 100, step: 2 },
 ];

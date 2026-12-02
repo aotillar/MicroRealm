@@ -6,9 +6,9 @@
 // edition then ends with a few open questions built from the biggest stakes.
 //
 // Mechanics mirrored here (engine.js): a siege assault needs atk + U[0,55) to beat
-// def + U[0,55) and strips 2..10 garrison when it wins; a war past 12 h ends on 1 in 48
-// politics pulses (one pulse per 6 min) or at once when a side's exhaustion hits 160;
-// a ruler ages a year every 2 pulses and dies at a hidden max age, or earlier within
+// def + U[0,55) and strips 2..10 garrison when it wins; a war ends when a side's
+// exhaustion reaches 160 (checked each politics pulse), and a realm at war gains 1
+// exhaustion every 16 ticks plus 16 for each province it loses (tasks.md 1.18); a ruler ages a year every 2 pulses and dies at a hidden max age, or earlier within
 // 14 years of it; a province rises on 1 in 20 pulses once unrest >= 145, or once
 // unrest >= 100 and unrest + separatism >= 210 (tasks.md 1.3).
 
@@ -26,6 +26,8 @@ import { getFactionName, getRegionName, getMonarchTitleAndName, getLandmarkName 
 import { siegeWinChance } from './probe.js';
 
 const TICKS_PER_HOUR = 120;
+const PEACE_EXHAUSTION = 160; // engine.js: a side this worn out makes peace
+const WAR_TICKS_PER_EXHAUSTION = 16; // engine.js: +1 exhaustion every 16 ticks at war
 const TICK_HOURS = 1 / TICKS_PER_HOUR;
 
 const alive = (st, f) => (st.getFactionAliveFlags(f) & FactionAliveFlags.ALIVE) !== 0;
@@ -105,14 +107,10 @@ export function computeOdds(stateView, config, probe = null, { worldSeed = state
       const hours = st.getDiplomacyTruceFlags(a, b) & DiplomacyTruceFlags.TRUCE_MASK;
       const exA = st.getFactionWarExhaustion(a);
       const exB = st.getFactionWarExhaustion(b);
-      const boredHours = anti.war_boredom_ticks / TICKS_PER_HOUR;
-      const meanRollHours = (48 * pulseTicks) / TICKS_PER_HOUR; // expected wait once past boredom
-      const toBoredom = Math.max(0, boredHours - hours);
-      wars.push({
-        a, b, aName: name(a), bName: name(b), hours, exhaustionA: exA, exhaustionB: exB,
-        expectedHoursLeft: toBoredom + meanRollHours,
-        peaceChancePerHour: hours >= boredHours ? 1 - (47 / 48) ** (TICKS_PER_HOUR / pulseTicks) : 0,
-      });
+      // Peace comes when the more tired side reaches 160; with no more losses that takes this long
+      // (each lost province brings it closer by 16).
+      const hoursLeftAtMost = (Math.max(0, PEACE_EXHAUSTION - Math.max(exA, exB)) * WAR_TICKS_PER_EXHAUSTION) / TICKS_PER_HOUR;
+      wars.push({ a, b, aName: name(a), bName: name(b), hours, exhaustionA: exA, exhaustionB: exB, hoursLeftAtMost });
     }
   }
   wars.sort((x, y) => y.hours - x.hours);
@@ -152,7 +150,6 @@ export function computeOdds(stateView, config, probe = null, { worldSeed = state
     // What stops a rising even past the line (engine.js, separatist rebellions).
     let blocked = null;
     if (st.getFactionNumRegions(owner) < 3) blocked = 'its realm is too small to lose it';
-    else if (st.getFactionRecentUprisingCd(owner) !== 0) blocked = 'its realm just put down a rising';
     else if (landmarkAt.has(r) && u < 230) blocked = 'a landmark garrison holds it';
     unrest.push({ region: r, place: place(r), owner, ownerName: name(owner), unrest: u, separatism: s, ready: over >= 0 && !blocked, blocked });
   }
@@ -167,17 +164,14 @@ export function computeOdds(stateView, config, probe = null, { worldSeed = state
       ? '; against walls this strong no assault can win right now, so it stands until the walls crumble or the war ends'
       : `; each assault by ${capSiege.attackerName} wins ${pct(capSiege.chancePerAssault)} of the time${
         !Number.isFinite(capSiege.hoursToFall) ? ''
-          // Wars last about half a day (1.14), so a siege of more than a week won't end in a capture.
+          // Wars rarely outlast a week, so a siege that slow won't end in a capture.
           : capSiege.hoursToFall > 168 ? ', far too slow to take it before the war is likely over'
           : `, so at this pace it falls in about ${hrs(capSiege.hoursToFall)}`}`;
     questions.push(`Will ${capSiege.place} hold? ${capSiege.defenderName}'s ${what} has ${capSiege.garrison} defenders${pace}.`);
   }
   if (wars[0]) {
     const w = wars[0];
-    const tired = Math.max(w.exhaustionA, w.exhaustionB) >= 80
-      ? `exhaustion ${w.exhaustionA} and ${w.exhaustionB} of the 160 that forces peace`
-      : `neither side is worn out (exhaustion ${w.exhaustionA} and ${w.exhaustionB} of 160), so only war-weariness ends it`;
-    questions.push(`Will the war between ${w.aName} and ${w.bName} end? Hour ${w.hours}; ${tired}${w.peaceChancePerHour > 0 ? `: about a ${pct(w.peaceChancePerHour)} chance of peace each hour` : `, possible from hour 12`}.`);
+    questions.push(`Will the war between ${w.aName} and ${w.bName} end? Hour ${w.hours}; exhaustion ${w.exhaustionA} and ${w.exhaustionB} of the ${PEACE_EXHAUSTION} that forces peace, so it ends within ${hrs(w.hoursLeftAtMost)}, sooner if either side keeps losing provinces.`);
   }
   const old = rulers.find((r) => r.yearsLeft <= 10);
   if (old) {

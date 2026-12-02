@@ -369,8 +369,6 @@ export function generateWorld(stateView, prng, config, seed, boardId = 0x5443000
     _capitals[f] = bestR;
   }
 
-  const hegemonLives = config.anti_stagnation.hegemon_initial_lives;
-
   for (let f = 0; f < numInit; f++) {
     const cap = _capitals[f];
     stateView.setRegionOwnerId(cap, f);
@@ -394,7 +392,6 @@ export function generateWorld(stateView, prng, config, seed, boardId = 0x5443000
     stateView.setFactionLegitimacy(f, prng.nextRange(160, 220));
     stateView.setFactionRulerAge(f, prng.nextRange(18, 38));
     stateView.setFactionRulerMaxAge(f, prng.nextRange(55, 85));
-    stateView.setFactionHegemonLives(f, hegemonLives);
     stateView.setFactionColorHue(f, (((f * 256) / numInit) | 0) & 0xFF);
     stateView.setFactionIdeology(f, prng.nextBounded(8));
     stateView.setFactionDynastyGen(f, 1);

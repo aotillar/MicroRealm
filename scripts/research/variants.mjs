@@ -116,6 +116,114 @@ function assimilatePatch(need) {
   ].join('\n') };
 }
 
+// The coalition forms unless one is already fighting the hegemon (was: unless the hegemon is at
+// war with anyone). Shared by coalitionFix and coalitionUntilSafe.
+const EXTRAS_COALITION_FORM = {
+  file: E,
+  find: 'if (coalitionWars === 0 && coalCd === 0) {',
+  replace: [
+    'let coalitionActive = 0;',
+    '        for (let p = 0; p < FACTION_COUNT; p++) {',
+    '          if (p !== f && (state.getFactionAliveFlags(p) & FactionAliveFlags.ALIVE) !== 0 &&',
+    '              state.getFactionActiveCoalitionTarget(p) === f &&',
+    '              (state.getDiplomacyTruceFlags(p, f) & DiplomacyTruceFlags.AT_WAR) !== 0) coalitionActive++;',
+    '        }',
+    '        if (coalitionActive === 0 && coalCd === 0) {',
+  ].join('\n'),
+};
+
+// Decadence moves one step a politics pulse toward a target set by how far the realm is past a
+// starting line, reaching 255 at the whole island; rot drains legitimacy (decadence / 32 a pulse)
+// while a healthy realm recovers 2. Replaces the base rule the same way decadenceDominance does.
+function decadencePatch(from) {
+  const line = from === 'hegemon'
+    ? '      const rotFrom = ((REGION_COUNT * anti.hegemon_region_share_pct + 99) / 100) | 0;'
+    : '      const rotFrom = (REGION_COUNT / (activeFactions > 0 ? activeFactions : 1)) | 0;';
+  return {
+    file: E,
+    find: [
+      '      if (overExt > 0) {',
+      '        state.setFactionDecadence(f, satAddU8(state.getFactionDecadence(f), clampInt(overExt, 1, 8)));',
+      '        state.setFactionLegitimacy(f, satSubU8(state.getFactionLegitimacy(f), clampInt(overExt, 1, 6)));',
+      '      } else {',
+      '        state.setFactionDecadence(f, satSubU8(state.getFactionDecadence(f), 2));',
+      '        state.setFactionLegitimacy(f, satAddU8(state.getFactionLegitimacy(f), 2));',
+      '      }',
+    ].join('\n'),
+    replace: [
+      line,
+      '      const domTarget = numReg > rotFrom ? clampInt((((numReg - rotFrom) * 255) / (REGION_COUNT - rotFrom)) | 0, 0, 255) : 0;',
+      '      const dec0 = state.getFactionDecadence(f);',
+      '      if (dec0 < domTarget) state.setFactionDecadence(f, dec0 + 1);',
+      '      else if (dec0 > domTarget) state.setFactionDecadence(f, dec0 - 1);',
+      '      const legitDelta = 2 - (state.getFactionDecadence(f) >> 5) - (overExt > 0 ? clampInt(overExt, 1, 6) : 0);',
+      '      state.setFactionLegitimacy(f, clampInt(state.getFactionLegitimacy(f) + legitDelta, 0, 255));',
+    ].join('\n'),
+  };
+}
+
+// Round v3.3: rot that builds over an empire's life, not from its size now. Both replace the base
+// decadence rule; rot drains legitimacy (decadence / 32 a pulse) while a healthy realm recovers 2.
+//   dominant: +1 a politics pulse while above a fair share of the island, -1 while at or below it
+//             (the pace the sim's decadence already moved at).
+//   conquest: fades 1 a pulse only while at or below a fair share; conquest adds it (rotByConquest).
+const DECADENCE_BASE = [
+  '      if (overExt > 0) {',
+  '        state.setFactionDecadence(f, satAddU8(state.getFactionDecadence(f), clampInt(overExt, 1, 8)));',
+  '        state.setFactionLegitimacy(f, satSubU8(state.getFactionLegitimacy(f), clampInt(overExt, 1, 6)));',
+  '      } else {',
+  '        state.setFactionDecadence(f, satSubU8(state.getFactionDecadence(f), 2));',
+  '        state.setFactionLegitimacy(f, satAddU8(state.getFactionLegitimacy(f), 2));',
+  '      }',
+].join('\n');
+function rotPatch(mode) {
+  return {
+    file: E,
+    find: DECADENCE_BASE,
+    replace: [
+      '      const fairShare = (REGION_COUNT / (activeFactions > 0 ? activeFactions : 1)) | 0;',
+      '      const dec0 = state.getFactionDecadence(f);',
+      mode === 'dominant'
+        ? '      state.setFactionDecadence(f, numReg > fairShare ? satAddU8(dec0, 1) : satSubU8(dec0, 1));'
+        : '      if (numReg <= fairShare) state.setFactionDecadence(f, satSubU8(dec0, 1));',
+      '      const legitDelta = 2 - (state.getFactionDecadence(f) >> 5) - (overExt > 0 ? clampInt(overExt, 1, 6) : 0);',
+      '      state.setFactionLegitimacy(f, clampInt(state.getFactionLegitimacy(f) + legitDelta, 0, 255));',
+    ].join('\n'),
+  };
+}
+// Each province a realm takes while above a fair share adds 16 rot (the sim's own per-province
+// magnitude: a lost province already costs 16 war exhaustion); each province lost takes 16 away.
+const ROT_BY_CONQUEST = {
+  file: E,
+  find: [
+    '          this._factionRegionCounts[atk]++;',
+    '          if (this._factionRegionCounts[targetDef] > 0) {',
+    '            this._factionRegionCounts[targetDef]--;',
+    '          }',
+  ].join('\n'),
+  replace: [
+    '          this._factionRegionCounts[atk]++;',
+    '          if (this._factionRegionCounts[targetDef] > 0) {',
+    '            this._factionRegionCounts[targetDef]--;',
+    '          }',
+    '          {',
+    '            let aliveN = 0;',
+    '            for (let q = 0; q < FACTION_COUNT; q++) if ((state.getFactionAliveFlags(q) & FactionAliveFlags.ALIVE) !== 0) aliveN++;',
+    '            const fairN = (REGION_COUNT / (aliveN > 0 ? aliveN : 1)) | 0;',
+    '            if (this._factionRegionCounts[atk] > fairN) state.setFactionDecadence(atk, satAddU8(state.getFactionDecadence(atk), LOST_PROVINCE_EXHAUSTION));',
+    '            state.setFactionDecadence(targetDef, satSubU8(state.getFactionDecadence(targetDef), LOST_PROVINCE_EXHAUSTION));',
+    '          }',
+  ].join('\n'),
+};
+// A truce whose length comes from the war's toll: at peace it is set to the more exhausted side's
+// exhaustion / 4 decision pulses (the time that side needs to recover at peace), counted down as
+// before. Unlike truceByRecovery it can't stall while a realm fights elsewhere.
+const TRUCE_BY_TOLL = ['A', 'B'].map((x) => ({
+  file: E,
+  find: `              (tf${x} & ~(DiplomacyTruceFlags.AT_WAR | DiplomacyTruceFlags.TRUCE_MASK)) | truceQuarter`,
+  replace: `              (tf${x} & ~(DiplomacyTruceFlags.AT_WAR | DiplomacyTruceFlags.TRUCE_MASK)) | clampInt((weA > weB ? weA : weB) >> 2, 1, 63)`,
+}));
+
 // New rules a run can switch ON (appended to a variant as "|on:a+b"). Research candidates only.
 export const EXTRAS = {
   // Wealth is power: attack strength from the attacker's share of both realms' manpower,
@@ -205,19 +313,7 @@ export const EXTRAS = {
   coalitionFix: {
     label: 'Coalition: forms unless one is already fighting; dissolves under a fair share',
     patches: [
-      {
-        file: E,
-        find: 'if (coalitionWars === 0 && coalCd === 0) {',
-        replace: [
-          'let coalitionActive = 0;',
-          '        for (let p = 0; p < FACTION_COUNT; p++) {',
-          '          if (p !== f && (state.getFactionAliveFlags(p) & FactionAliveFlags.ALIVE) !== 0 &&',
-          '              state.getFactionActiveCoalitionTarget(p) === f &&',
-          '              (state.getDiplomacyTruceFlags(p, f) & DiplomacyTruceFlags.AT_WAR) !== 0) coalitionActive++;',
-          '        }',
-          '        if (coalitionActive === 0 && coalCd === 0) {',
-        ].join('\n'),
-      },
+      EXTRAS_COALITION_FORM,
       {
         file: E,
         find: ['      const isHegemon =', '        numReg >= hegemonThresh || (maxAe > anti.hegemon_ae_threshold && numReg >= 8);'].join('\n'),
@@ -327,6 +423,118 @@ export const EXTRAS = {
       { file: E, find: '      if (atkManpower < 80) continue;', replace: ['      if (atkManpower < 80) continue;', '      if (state.getFactionTreasury(atk) <= 20) continue;'].join('\n') },
     ],
   },
+  // Round v3 (task 1.18 realignment): no scripted split. A hegemon is no longer cut in half on
+  // its third coalition or at 30 provinces; it falls by the routes the world has (wars,
+  // coalitions, rebellion, succession), driven by state.
+  noScriptedSplit: {
+    label: 'No scripted split ("3 lives" or 30 provinces)',
+    patches: [{ file: E, find: 'if (state.getFactionHegemonLives(f) === 0 || numReg >= 30) {', replace: 'if (false) { // (research) no scripted split' }],
+  },
+  // Round v3: the coalition forms as in coalitionFix, but stands down once its target is no
+  // longer a hegemon (was: only once it is back under a fair share, about 6 provinces).
+  coalitionUntilSafe: {
+    label: 'Coalition: forms unless one is fighting; stands down once the target is no hegemon',
+    patches: [
+      EXTRAS_COALITION_FORM,
+      {
+        file: E,
+        find: ['      const isHegemon =', '        numReg >= hegemonThresh || (maxAe > anti.hegemon_ae_threshold && numReg >= 8);'].join('\n'),
+        replace: [
+          '      const isHegemon =',
+          '        numReg >= hegemonThresh || (maxAe > anti.hegemon_ae_threshold && numReg >= 8);',
+          '      if (!isHegemon) {',
+          '        for (let p = 0; p < FACTION_COUNT; p++) {',
+          '          if (state.getFactionActiveCoalitionTarget(p) === f) state.setFactionActiveCoalitionTarget(p, FACTION_NONE);',
+          '        }',
+          '      }',
+        ].join('\n'),
+      },
+    ],
+  },
+  // Round v3: no timers. War boredom (white-peace roll and the AI's war fatigue after 1,440
+  // ticks), peace boredom (360), the island peace guard (160) and seasons (400) never trigger.
+  // With seasons off the island stays in season 0, Plenty.
+  noClocks: {
+    label: 'No timers: war/peace boredom, peace guard, seasons',
+    config: anti({ war_boredom_ticks: 0x7fffffff, peace_boredom_ticks: 0x7fffffff, season_duration_ticks: 0x7fffffff }),
+    patches: [{ file: E, find: 'if (this._globalPeaceTicks >= 160) {', replace: 'if (false) { // (research) no peace guard' }],
+  },
+  // Round v3.1: reform treats symptoms. A festival restores legitimacy and calms unrest, but no
+  // longer erases decadence, which follows dominance alone; the AI's urge for one comes from
+  // unrest and low legitimacy (what it still fixes), not decadence.
+  festivalLegitOnly: {
+    label: 'Festivals restore legitimacy, not decadence',
+    patches: [
+      { file: 'ai.js', find: '    state.setFactionDecadence(factionId, satSubU8(decadence, 8));', replace: '    // (research) festivals no longer erase decadence' },
+      { file: 'ai.js', find: '    const cDec = (decadence >> 1) + avgUnrest;', replace: '    const cDec = avgUnrest;' },
+    ],
+  },
+  // Round v3.1: a coalition lasts as long as its war. Members stand down when they make peace
+  // with the target (not at a size line); a new one forms only while the realm is a hegemon, no
+  // coalition is fighting it, and from realms out of truce with it (recovered from the last war).
+  coalitionByWar: {
+    label: 'Coalition lasts as long as its war; members must be out of truce to join',
+    patches: [
+      EXTRAS_COALITION_FORM,
+      {
+        file: E,
+        find: ['      const isHegemon =', '        numReg >= hegemonThresh || (maxAe > anti.hegemon_ae_threshold && numReg >= 8);'].join('\n'),
+        replace: [
+          '      for (let p = 0; p < FACTION_COUNT; p++) {',
+          '        if (state.getFactionActiveCoalitionTarget(p) === f &&',
+          '            (state.getDiplomacyTruceFlags(p, f) & DiplomacyTruceFlags.AT_WAR) === 0) state.setFactionActiveCoalitionTarget(p, FACTION_NONE);',
+          '      }',
+          '      const isHegemon =',
+          '        numReg >= hegemonThresh || (maxAe > anti.hegemon_ae_threshold && numReg >= 8);',
+        ].join('\n'),
+      },
+      { file: E, find: '            if ((tf & DiplomacyTruceFlags.AT_WAR) !== 0) continue;', replace: '            if ((tf & (DiplomacyTruceFlags.AT_WAR | DiplomacyTruceFlags.TRUCE_MASK)) !== 0) continue;' },
+    ],
+  },
+  // Round v3.2: where rot starts. v3.1's dominance rot (fair share -> 3x fair share) caps
+  // realms near 18 provinces. Two placements on lines the island already has, both reaching
+  // full rot only at the whole island: from the hegemon line, or from a fair share.
+  decadenceFromHegemon: { label: 'Decadence from the hegemon line up to the whole island', patches: [decadencePatch('hegemon')] },
+  decadenceFromFair: { label: 'Decadence from a fair share up to the whole island', patches: [decadencePatch('fair')] },
+  // Round v3.3: rot over an empire's life (see rotPatch), and a truce set by the war's toll.
+  rotWhileDominant: { label: 'Rot grows while above a fair share, fades below it', patches: [rotPatch('dominant')] },
+  rotByConquest: { label: 'Rot grows with each province taken above a fair share', patches: [rotPatch('conquest'), ROT_BY_CONQUEST] },
+  truceByToll: { label: "Truce length from the war's toll (exhaustion / 4 pulses)", patches: TRUCE_BY_TOLL },
+  // Round v3b: cooldowns become state, one at a time (task 1.18 realignment).
+  // A truce lasts until both sides have recovered from the war (exhaustion back to 0), not 120 ticks.
+  truceByRecovery: {
+    label: 'Truce until both sides recover (exhaustion 0), not 120 ticks',
+    patches: [{
+      file: E,
+      find: '            state.setDiplomacyTruceFlags(f, p, (tf & ~DiplomacyTruceFlags.TRUCE_MASK) | (truce - 1));',
+      replace: [
+        '            if (state.getFactionWarExhaustion(f) === 0 && state.getFactionWarExhaustion(p) === 0) {',
+        '              state.setDiplomacyTruceFlags(f, p, tf & ~DiplomacyTruceFlags.TRUCE_MASK);',
+        '            }',
+      ].join('\n'),
+    }],
+  },
+  // No 36-pulse lockout on declaring another war; exhaustion and wars in progress already weigh in.
+  noWarDeclCd: {
+    label: 'No cooldown after declaring a war',
+    patches: [{ file: 'ai.js', find: '      state.setFactionActionCd(factionId, 7, 36);', replace: '      // (research) no war-declaration cooldown' }],
+  },
+  // No 240-tick lock on further risings in a realm (or in a newborn one); unrest alone decides.
+  noUprisingCd: { label: 'No uprising cooldown', config: anti({ recent_uprising_cooldown_ticks: 0 }) },
+  // Razed land can be resettled at once (was locked 25 ticks).
+  noResettleLock: { label: 'No resettlement lockout', config: anti({ razed_resettlement_lockout_ticks: 0 }) },
+  // No coalition cooldown (with coalitionByWar a realm joins only once out of truce with the target).
+  noCoalitionCd: {
+    label: 'No coalition cooldown',
+    patches: [{ file: E, find: '            state.setFactionActionCd(f, 6, 16);', replace: '            // (research) no coalition cooldown' }],
+  },
+  // No repeat penalty on the AI's last action (was 4 decision pulses of -18 a pulse).
+  noActionCd: { label: 'No AI repeat cooldown', config: { ai: { action_cooldown_base: 0 } } },
+  // Bordering allies drift apart once their opinion has soured, not after 80 ticks of peace.
+  allianceByOpinion: {
+    label: 'Alliances lapse when opinion sours, not after 80 ticks of peace',
+    patches: [{ file: E, find: '            state.getFactionPeaceTicks(a) > 80 &&', replace: '            state.getDiplomacyOpinion(a, b) < 0 &&' }],
+  },
   // Defence has a price: each point of garrison refilled costs the owner 8 manpower.
   levy: {
     label: 'Levy: garrisons refill from manpower',
@@ -404,13 +612,49 @@ export const VARIANTS = {
   allOff: [...BRIEF_SNOWBALL, 'rebellion', 'siegeLimit', 'warBoredom', 'peaceGuard'],
 };
 
+// Named candidates ("@name" as a variant), so long rule lists get short, distinct file names.
+const FULL_ON = 'crownCulture+assimilate3+decadenceDominance+partitionByRot+ageRelative+heroicVsBigger';
+const V32_ON = 'crownCulture+assimilate3+partitionByRot+ageRelative+heroicVsBigger+coalitionByWar+noScriptedSplit+noClocks+festivalLegitOnly+warChest';
+const V33_ON = `${V32_ON}+noWarDeclCd+noUprisingCd+noResettleLock+noCoalitionCd+noActionCd+allianceByOpinion`;
+export const PRESETS = {
+  today: 'off:',
+  // The reconnected "full set" of the 1.18 year run.
+  fullSet: `off:govCap|on:${FULL_ON}+coalitionFix`,
+  // Column 3 with the age fix, so it differs from the full set only in the snowball brakes.
+  col3fair: 'off:govCap+coalition+partition+decadence|on:crownCulture+assimilate3+ageRelative+heroicVsBigger',
+  // v3 (realignment 2026-12-01): no scripted split, coalition until the target is safe, no timers,
+  // the mild war chest as the treasury route.
+  v3: `off:govCap|on:${FULL_ON}+coalitionUntilSafe+noScriptedSplit+noClocks+warChest`,
+  v3noChest: `off:govCap|on:${FULL_ON}+coalitionUntilSafe+noScriptedSplit+noClocks`,
+  // v3.1 (2026-12-01): festivals restore legitimacy only; a coalition lasts as long as its war.
+  v31: `off:govCap|on:${FULL_ON}+coalitionByWar+noScriptedSplit+noClocks+festivalLegitOnly+warChest`,
+  v31noChest: `off:govCap|on:${FULL_ON}+coalitionByWar+noScriptedSplit+noClocks+festivalLegitOnly`,
+  // v3.2: v3.1 with rot starting at the hegemon line or a fair share, reaching full at the whole island.
+  v32hegemon: `off:govCap|on:${V32_ON}+decadenceFromHegemon`,
+  v32fair: `off:govCap|on:${V32_ON}+decadenceFromFair`,
+  // v3.3: rot over an empire's life, with the six cooldown replacements that held up (not the truce).
+  v33dominant: `off:govCap|on:${V33_ON}+rotWhileDominant`,
+  v33conquest: `off:govCap|on:${V33_ON}+rotByConquest`,
+};
+// The seven cooldown replacements of round v3b, for "@preset+" + COOLDOWNS.join('+').
+export const COOLDOWNS = ['truceByRecovery', 'noWarDeclCd', 'noUprisingCd', 'noResettleLock', 'noCoalitionCd', 'noActionCd', 'allianceByOpinion'];
+// "@name" is a preset; "@name+a+b" adds EXTRAS rules a and b to it.
+const resolvePreset = (v) => {
+  if (!v.startsWith('@')) return v;
+  const [name, ...more] = v.slice(1).split('+');
+  const p = PRESETS[name];
+  if (!p) throw new Error(`unknown preset @${name}`);
+  if (!more.length) return p;
+  return p.includes('|on:') ? `${p}+${more.join('+')}` : `${p}|on:${more.join('+')}`;
+};
+
 /**
  * The factors a variant switches off. A variant is a name above, or "off:" followed by
  * factor keys joined with "+" ("off:" alone is the sim as it is; "off:*" is every rule off),
  * optionally followed by "|on:" and EXTRAS keys joined with "+" (new candidate rules).
  */
 export function factorsOff(variant) {
-  variant = variant.split('|')[0];
+  variant = resolvePreset(variant).split('|')[0];
   if (variant.startsWith('v2:off:')) {
     const rest = variant.slice(7);
     if (rest === '*') return [...FACTOR_KEYS_V2];
@@ -428,6 +672,7 @@ export function factorsOff(variant) {
 
 /** The balance.json overrides and source patches for a variant. */
 export function variantSpec(variant) {
+  variant = resolvePreset(variant);
   if (variant.startsWith('v2:')) {
     const off = factorsOff(variant);
     const config = structuredClone(V2_BASE.config);

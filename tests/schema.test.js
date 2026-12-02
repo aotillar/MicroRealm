@@ -1047,9 +1047,9 @@ test('8. loadBalanceConfig() returns frozen validated config and validator rejec
 
   // Missing key
   const missingKey = cloneCfg();
-  delete missingKey.anti_stagnation.hegemon_initial_lives;
+  delete missingKey.anti_stagnation.partition_min_regions;
   assert.equal(validateBalanceConfig(missingKey).valid, false);
-  assert.throws(() => assertValidBalanceConfig(missingKey), /hegemon_initial_lives/);
+  assert.throws(() => assertValidBalanceConfig(missingKey), /partition_min_regions/);
 
   // Missing section
   const missingSection = cloneCfg();

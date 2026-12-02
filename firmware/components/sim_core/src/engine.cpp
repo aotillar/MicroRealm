@@ -11,6 +11,9 @@ namespace sim_core {
 
 // War exhaustion a realm gains for each province it loses (tasks.md 1.14; engine.js mirrors it).
 inline constexpr uint8_t LOST_PROVINCE_EXHAUSTION = 16;
+// Decadence a realm above a fair share of the island gains for each province it takes, and a realm
+// sheds for each it loses (tasks.md 1.18: the same per-province weight as the exhaustion above).
+inline constexpr uint8_t CONQUEST_ROT = LOST_PROVINCE_EXHAUSTION;
 
 SimEngine::SimEngine(const BalanceConfig& cfg) : config(cfg) {}
 
@@ -196,7 +199,6 @@ void SimEngine::spawn_new_faction_at(uint8_t slot,
                                      uint8_t region_id,
                                      uint8_t parent_faction,
                                      int32_t tech_base) {
-  const BalanceConfig::AntiStagnation& anti = config.anti_stagnation;
 
   clear_all_diplomacy_for(slot);
   Region& reg = state.regions[region_id];
@@ -225,13 +227,11 @@ void SimEngine::spawn_new_faction_at(uint8_t slot,
   fac.legitimacy = 185u;
   fac.ruler_age = static_cast<uint8_t>(prng.next_range(20, 34));
   fac.ruler_max_age = static_cast<uint8_t>(prng.next_range(58, 84));
-  fac.hegemon_lives = static_cast<uint8_t>(anti.hegemon_initial_lives);
   fac.color_hue = static_cast<uint8_t>(prng.next_bounded(256u));
   fac.ideology = static_cast<uint8_t>(prng.next_bounded(8u));
   fac.dynasty_gen =
       parent_faction < FACTION_COUNT ? sat_add_u8(state.factions[parent_faction].dynasty_gen, 1) : 1u;
   fac.active_coalition_target = FACTION_NONE;
-  fac.recent_uprising_cd = static_cast<uint8_t>(anti.recent_uprising_cooldown_ticks);
 
   for (int t = 0; t < 8; t++) {
     fac.traits[t] = static_cast<int8_t>(prng.next_range(-80, 80));
@@ -542,12 +542,8 @@ void SimEngine::step_faction_economy_and_clocks(uint32_t tick) {
     active_factions++;
     const uint8_t decadence = fac.decadence;
     const int32_t econ_penalty_pct = (decadence * anti.decadence_max_econ_penalty_pct) / 255;
-    const int32_t gov_cap =
-        anti.governing_cap_base +
-        clamp_int(asr32(static_cast<int32_t>(fac.traits[TraitIndex::RATIONALITY]) + 80, 5), 0, 5);
-    const int32_t over_ext = num_reg > gov_cap ? num_reg - gov_cap : 0;
 
-    int32_t tax_eff_pct = clamp_int(100 - econ_penalty_pct - over_ext * 4, 20, 115);
+    int32_t tax_eff_pct = clamp_int(100 - econ_penalty_pct, 20, 115);
     if ((alive_flags & FactionAliveFlags::GOLDEN_AGE) != 0u) tax_eff_pct += 20;
     if ((alive_flags & FactionAliveFlags::DARK_AGE) != 0u) tax_eff_pct -= 15;
 
@@ -560,7 +556,9 @@ void SimEngine::step_faction_economy_and_clocks(uint32_t tick) {
     const uint16_t manpower = fac.manpower;
     const bool at_war = faction_at_war_[f] != 0u;
 
-    const int32_t army_upkeep = (manpower >> 7) + (at_war ? (manpower >> 7) : 0);
+    // War chest: the army's upkeep is paid again for every war the realm is fighting, so long or
+    // many wars empty the treasury (and a broke realm can't besiege, step_war_sieges).
+    const int32_t army_upkeep = (manpower >> 7) * (1 + static_cast<int32_t>(faction_war_count_[f]));
     const int32_t fort_upkeep = static_cast<int32_t>(num_reg) * 2 + (faction_fort_totals_[f] >> 5);
     const int32_t bureau_sink = treasury >> 6;
     const int32_t net_gold = income - (army_upkeep + fort_upkeep + bureau_sink);
@@ -605,6 +603,7 @@ void SimEngine::step_war_sieges() {
     }
     const uint16_t atk_manpower = state.factions[atk].manpower;
     if (atk_manpower < 80u) continue;
+    if (state.factions[atk].treasury <= 20u) continue;
     if (prng.next_bounded(24u) != 0u) continue;
 
     uint8_t target_n = REGION_UNOWNED;
@@ -635,7 +634,9 @@ void SimEngine::step_war_sieges() {
         (state.factions[target_def].decadence * anti.decadence_max_combat_penalty_pct) / 255;
 
     int32_t atk_base = 40 + clamp_int(atk_manpower >> 5, 0, 80) + (atk_tech - def_tech) * 3;
-    if ((state.factions[atk].alive_flags & FactionAliveFlags::HEROIC_AGE) != 0u) {
+    // The heroic comeback strikes up, not down: only against a bigger realm (tasks.md 1.18).
+    if ((state.factions[atk].alive_flags & FactionAliveFlags::HEROIC_AGE) != 0u &&
+        state.factions[target_def].num_regions > state.factions[atk].num_regions) {
       atk_base += 20;
     }
     const int32_t atk_power = clamp_int((atk_base * (100 - atk_pen)) / 100, 10, 200);
@@ -713,6 +714,19 @@ void SimEngine::step_war_sieges() {
         faction_region_counts_[atk]++;
         if (faction_region_counts_[target_def] > 0u) {
           faction_region_counts_[target_def]--;
+        }
+        // Rot by conquest: a realm already holding more than a fair share of the island rots a
+        // little with every province it takes; the loser sheds some of its rot with the land.
+        {
+          int32_t alive_n = 0;
+          for (uint32_t q = 0; q < FACTION_COUNT; q++) {
+            if ((state.factions[q].alive_flags & FactionAliveFlags::ALIVE) != 0u) alive_n++;
+          }
+          const int32_t fair_share = static_cast<int32_t>(REGION_COUNT) / (alive_n > 0 ? alive_n : 1);
+          if (static_cast<int32_t>(faction_region_counts_[atk]) > fair_share) {
+            state.factions[atk].decadence = sat_add_u8(state.factions[atk].decadence, CONQUEST_ROT);
+          }
+          state.factions[target_def].decadence = sat_sub_u8(state.factions[target_def].decadence, CONQUEST_ROT);
         }
 
         state.factions[atk].renown = sat_add_u16(state.factions[atk].renown, 20);
@@ -795,36 +809,18 @@ void SimEngine::step_politics_pulse() {
 
   uint8_t active_factions = recompute_region_counts();
 
-  // 1. Cooldowns & Razed Lockouts
-  for (uint32_t f = 0; f < FACTION_COUNT; f++) {
-    if ((state.factions[f].alive_flags & FactionAliveFlags::ALIVE) != 0u) {
-      state.factions[f].recent_uprising_cd =
-          sat_sub_u8(state.factions[f].recent_uprising_cd, pulse_ticks);
-    }
-  }
-  for (uint32_t r = 0; r < REGION_COUNT; r++) {
-    const uint8_t lock = state.regions[r].climate_mod;
-    if (lock > 0u) {
-      state.regions[r].climate_mod = sat_sub_u8(lock, pulse_ticks);
-    }
-  }
-
-  // 2. Governing Cap, Overextension, Separatism & Decadence
+  // 1. Decadence & Legitimacy (tasks.md 1.18). Rot comes from conquest (step_war_sieges) and
+  //    fades one step a pulse once the realm is back at or under a fair share of the island.
+  //    Rot drains legitimacy (decadence / 32 a pulse) against a steady recovery of 2.
   for (uint32_t f = 0; f < FACTION_COUNT; f++) {
     Faction& fac = state.factions[f];
     if ((fac.alive_flags & FactionAliveFlags::ALIVE) == 0u) continue;
-    const int32_t gov_cap =
-        anti.governing_cap_base +
-        clamp_int(asr32(static_cast<int32_t>(fac.traits[TraitIndex::RATIONALITY]) + 80, 5), 0, 5);
     const int32_t num_reg = fac.num_regions;
-    const int32_t over_ext = num_reg > gov_cap ? num_reg - gov_cap : 0;
-    if (over_ext > 0) {
-      fac.decadence = sat_add_u8(fac.decadence, clamp_int(over_ext, 1, 8));
-      fac.legitimacy = sat_sub_u8(fac.legitimacy, clamp_int(over_ext, 1, 6));
-    } else {
-      fac.decadence = sat_sub_u8(fac.decadence, 2);
-      fac.legitimacy = sat_add_u8(fac.legitimacy, 2);
-    }
+    const int32_t fair_share =
+        static_cast<int32_t>(REGION_COUNT) / (active_factions > 0u ? static_cast<int32_t>(active_factions) : 1);
+    if (num_reg <= fair_share) fac.decadence = sat_sub_u8(fac.decadence, 1);
+    const int32_t legit_delta = 2 - (static_cast<int32_t>(fac.decadence) >> 5);
+    fac.legitimacy = clamp_u8(static_cast<int32_t>(fac.legitimacy) + legit_delta);
   }
 
   for (uint32_t r = 0; r < REGION_COUNT; r++) {
@@ -832,14 +828,6 @@ void SimEngine::step_politics_pulse() {
     const uint8_t owner = reg.owner_id;
     if (owner >= FACTION_COUNT) continue;
     const uint8_t core = reg.core_owner_id;
-    const int32_t gov_cap =
-        anti.governing_cap_base +
-        clamp_int(asr32(static_cast<int32_t>(state.factions[owner].traits[TraitIndex::RATIONALITY]) + 80,
-                        5),
-                  0,
-                  5);
-    const int32_t num_reg = state.factions[owner].num_regions;
-    const int32_t over_ext = num_reg > gov_cap ? num_reg - gov_cap : 0;
 
     int32_t cultural_dist = 0;
     for (int axis = 0; axis < 4; axis++) {
@@ -849,14 +837,14 @@ void SimEngine::step_politics_pulse() {
     }
 
     if (core != owner) {
-      const int32_t sep_delta = 2 + (over_ext > 0 ? 3 : 0) + (cultural_dist > 6 ? 2 : 0);
+      const int32_t sep_delta = 2 + (cultural_dist > 6 ? 2 : 0);
       reg.separatism = sat_add_u8(reg.separatism, sep_delta);
     } else {
       reg.separatism = sat_sub_u8(reg.separatism, 4);
     }
 
     const int32_t unrest_delta =
-        (over_ext > 0 ? (anti.excess_region_loyalty_penalty >> 3) + (over_ext >> 1) : -4) +
+        -4 +
         (cultural_dist > 8 ? 3 : 0) + (state.factions[owner].war_exhaustion >> 6) -
         (reg.garrison >> 5);
     reg.unrest = clamp_u8(static_cast<int32_t>(reg.unrest) + unrest_delta);
@@ -869,7 +857,6 @@ void SimEngine::step_politics_pulse() {
     if (owner >= FACTION_COUNT) continue;
     if (state.factions[owner].capital_region == r) continue;
     if (state.factions[owner].num_regions < 3u) continue;
-    if (state.factions[owner].recent_uprising_cd != 0u) continue;
 
     const uint8_t unrest = reg.unrest;
     const uint8_t sep = reg.separatism;
@@ -888,9 +875,6 @@ void SimEngine::step_politics_pulse() {
     } else if (active_factions < 8u) {
       rebel_slot = find_free_faction_slot();
     }
-
-    state.factions[owner].recent_uprising_cd =
-        static_cast<uint8_t>(anti.recent_uprising_cooldown_ticks);
 
     if (rebel_slot != FACTION_NONE) {
       const uint8_t owner_tech = state.factions[owner].tech_level;
@@ -927,7 +911,6 @@ void SimEngine::step_politics_pulse() {
       reg.owner_id = REGION_UNOWNED;
       reg.unrest = 0u;
       reg.separatism = 0u;
-      reg.climate_mod = static_cast<uint8_t>(anti.razed_resettlement_lockout_ticks);
       on_landmark_transfer(static_cast<uint8_t>(r), FACTION_NONE, owner);
       emit_milestone_event(state,
                            events,
@@ -979,7 +962,7 @@ void SimEngine::step_politics_pulse() {
 
     const bool do_partition =
         num_reg >= anti.partition_min_regions &&
-        (legit <= anti.partition_max_legitimacy || num_reg >= 18u) &&
+        legit <= anti.partition_max_legitimacy &&
         (active_factions < 9u || num_reg >= 16u);
 
     if (do_partition) {
@@ -1101,7 +1084,26 @@ void SimEngine::step_politics_pulse() {
     }
   }
 
-  // 6. Border Matrix, Grudge/AE Decay, Idle Alliance Decay & War Boredom White Peace
+  // 5b. Assimilation (tasks.md 1.18): the crown's culture is its seat's, and a held province that
+  //     shares it on 3 of 4 axes (within +/-1, the drift rule's own match) becomes the realm's own.
+  for (uint32_t f = 0; f < FACTION_COUNT; f++) {
+    if ((state.factions[f].alive_flags & FactionAliveFlags::ALIVE) == 0u) continue;
+    const uint8_t cap_r = state.factions[f].capital_region;
+    if (cap_r >= REGION_COUNT) continue;
+    for (int axis = 0; axis < 4; axis++) state.factions[f].culture[axis] = state.regions[cap_r].culture[axis];
+  }
+  for (uint32_t r = 0; r < REGION_COUNT; r++) {
+    const uint8_t o = state.regions[r].owner_id;
+    if (o >= FACTION_COUNT || state.regions[r].core_owner_id == o) continue;
+    int32_t m = 0;
+    for (int axis = 0; axis < 4; axis++) {
+      const int32_t d = static_cast<int32_t>(state.regions[r].culture[axis]) -
+                        static_cast<int32_t>(state.factions[o].culture[axis]);
+      if (d >= -1 && d <= 1) m++;
+    }
+    if (m >= 3) state.regions[r].core_owner_id = o;
+  }
+  // 6. Border Matrix, Grudge/AE Decay, Alliance Drift & Peace by Exhaustion
   std::memset(border_pairs_, 0, sizeof(border_pairs_));
   for (uint32_t r = 0; r < REGION_COUNT; r++) {
     const uint8_t a = state.regions[r].owner_id;
@@ -1119,7 +1121,6 @@ void SimEngine::step_politics_pulse() {
     }
   }
 
-  const uint8_t truce_quarter = static_cast<uint8_t>(clamp_int(anti.post_war_truce_ticks >> 2, 1, 63));
   for (uint32_t a = 0; a < FACTION_COUNT; a++) {
     if ((state.factions[a].alive_flags & FactionAliveFlags::ALIVE) == 0u) continue;
     for (uint32_t b = a + 1u; b < FACTION_COUNT; b++) {
@@ -1141,7 +1142,7 @@ void SimEngine::step_politics_pulse() {
             sat_add_i8(state.factions[a].diplomacy[b].opinion, -1);
         state.factions[b].diplomacy[a].opinion =
             sat_add_i8(state.factions[b].diplomacy[a].opinion, -1);
-        if ((tf_a & DiplomacyTruceFlags::ALLIED) != 0u && state.factions[a].peace_ticks > 80u &&
+        if ((tf_a & DiplomacyTruceFlags::ALLIED) != 0u && state.factions[a].diplomacy[b].opinion < 0 &&
             prng.next_bounded(6u) == 0u) {
           state.factions[a].diplomacy[b].truce_flags =
               static_cast<uint8_t>(tf_a & ~DiplomacyTruceFlags::ALLIED);
@@ -1155,14 +1156,14 @@ void SimEngine::step_politics_pulse() {
         const int32_t pair_war_ticks = static_cast<int32_t>(pair_hours) * 120;
         const uint8_t we_a = state.factions[a].war_exhaustion;
         const uint8_t we_b = state.factions[b].war_exhaustion;
-        if ((pair_war_ticks >= anti.war_boredom_ticks && prng.next_bounded(48u) == 0u) ||
-            we_a >= 160u || we_b >= 160u) {
+        if (we_a >= 160u || we_b >= 160u) {
+          // The truce lasts as long as the more exhausted side needs to recover at peace
+          // (exhaustion / 4 decision pulses), counted down each pulse.
+          const uint8_t truce = static_cast<uint8_t>(clamp_int((we_a > we_b ? we_a : we_b) >> 2, 1, 63));
           state.factions[a].diplomacy[b].truce_flags = static_cast<uint8_t>(
-              (tf_a & ~(DiplomacyTruceFlags::AT_WAR | DiplomacyTruceFlags::TRUCE_MASK)) |
-              truce_quarter);
+              (tf_a & ~(DiplomacyTruceFlags::AT_WAR | DiplomacyTruceFlags::TRUCE_MASK)) | truce);
           state.factions[b].diplomacy[a].truce_flags = static_cast<uint8_t>(
-              (tf_b & ~(DiplomacyTruceFlags::AT_WAR | DiplomacyTruceFlags::TRUCE_MASK)) |
-              truce_quarter);
+              (tf_b & ~(DiplomacyTruceFlags::AT_WAR | DiplomacyTruceFlags::TRUCE_MASK)) | truce);
           state.factions[a].war_exhaustion = sat_sub_u8(we_a, 40);
           state.factions[b].war_exhaustion = sat_sub_u8(we_b, 40);
           emit_milestone_event(state,
@@ -1181,43 +1182,7 @@ void SimEngine::step_politics_pulse() {
     }
   }
 
-  // 7. Eternal Hugbox Guard
-  if (global_peace_ticks_ >= 160u) {
-    uint8_t best_a = FACTION_NONE;
-    uint8_t best_b = FACTION_NONE;
-    int32_t lowest_op = 999;
-    for (uint32_t a = 0; a < FACTION_COUNT; a++) {
-      if ((state.factions[a].alive_flags & FactionAliveFlags::ALIVE) == 0u) continue;
-      for (uint32_t b = a + 1u; b < FACTION_COUNT; b++) {
-        if ((state.factions[b].alive_flags & FactionAliveFlags::ALIVE) == 0u) continue;
-        if (border_pairs_[a * FACTION_COUNT + b] == 0u) continue;
-        const int32_t op = static_cast<int32_t>(state.factions[a].diplomacy[b].opinion) +
-                           static_cast<int32_t>(state.factions[b].diplomacy[a].opinion);
-        if (op < lowest_op) {
-          lowest_op = op;
-          best_a = static_cast<uint8_t>(a);
-          best_b = static_cast<uint8_t>(b);
-        }
-      }
-    }
-    if (best_a != FACTION_NONE && best_b != FACTION_NONE) {
-      declare_war_pair(best_a, best_b);
-      global_peace_ticks_ = 0u;
-      emit_milestone_event(state,
-                           events,
-                           last_faction_event_,
-                           EventType::WAR_DECLARED,
-                           8,
-                           CauseTag::PEACE_BOREDOM,
-                           best_a,
-                           best_b,
-                           state.factions[best_b].capital_region,
-                           static_cast<int16_t>(state.factions[best_a].manpower),
-                           static_cast<int16_t>(state.factions[best_b].manpower));
-    }
-  }
-
-  // 8. Hegemon 3-Lives Coalition & Imperial Fatigue Fracture
+  // 8. Hegemon Coalition (tasks.md 1.18): a coalition lasts as long as its war
   const int32_t hegemon_thresh = (static_cast<int32_t>(REGION_COUNT) * anti.hegemon_region_share_pct + 99) / 100;
   for (uint32_t f = 0; f < FACTION_COUNT; f++) {
     uint8_t flags = state.factions[f].alive_flags;
@@ -1225,30 +1190,42 @@ void SimEngine::step_politics_pulse() {
 
     const uint8_t num_reg = state.factions[f].num_regions;
     uint8_t max_ae = 0u;
-    int32_t coalition_wars = 0;
     for (uint32_t p = 0; p < FACTION_COUNT; p++) {
       if (p == f || (state.factions[p].alive_flags & FactionAliveFlags::ALIVE) == 0u) continue;
       const uint8_t ae = state.factions[p].diplomacy[f].ae_threat;
       if (ae > max_ae) max_ae = ae;
-      if ((state.factions[p].diplomacy[f].truce_flags & DiplomacyTruceFlags::AT_WAR) != 0u) {
-        coalition_wars++;
-      }
     }
 
+    // A coalition member stands down once it has made peace with its target.
+    for (uint32_t p = 0; p < FACTION_COUNT; p++) {
+      if (state.factions[p].active_coalition_target == f &&
+          (state.factions[p].diplomacy[f].truce_flags & DiplomacyTruceFlags::AT_WAR) == 0u) {
+        state.factions[p].active_coalition_target = FACTION_NONE;
+      }
+    }
     const bool is_hegemon =
         num_reg >= hegemon_thresh || (max_ae > anti.hegemon_ae_threshold && num_reg >= 8u);
     if (is_hegemon) {
       flags |= FactionAliveFlags::HEGEMON;
       state.factions[f].alive_flags = flags;
 
-      const uint8_t coal_cd = state.factions[f].action_cd[6];
-      if (coalition_wars == 0 && coal_cd == 0u) {
+      // A new coalition forms only while none is fighting this hegemon, from realms that are
+      // out of truce with it (recovered from their last war with it).
+      int32_t coalition_active = 0;
+      for (uint32_t p = 0; p < FACTION_COUNT; p++) {
+        if (p != f && (state.factions[p].alive_flags & FactionAliveFlags::ALIVE) != 0u &&
+            state.factions[p].active_coalition_target == f &&
+            (state.factions[p].diplomacy[f].truce_flags & DiplomacyTruceFlags::AT_WAR) != 0u) {
+          coalition_active++;
+        }
+      }
+      if (coalition_active == 0) {
         int32_t joined = 0;
         uint8_t leader = FACTION_NONE;
         for (uint32_t p = 0; p < FACTION_COUNT && joined < 3; p++) {
           if (p == f || (state.factions[p].alive_flags & FactionAliveFlags::ALIVE) == 0u) continue;
           const uint8_t tf = state.factions[p].diplomacy[f].truce_flags;
-          if ((tf & DiplomacyTruceFlags::AT_WAR) != 0u) continue;
+          if ((tf & (DiplomacyTruceFlags::AT_WAR | DiplomacyTruceFlags::TRUCE_MASK)) != 0u) continue;
           if (border_pairs_[p * FACTION_COUNT + f] != 0u ||
               state.factions[p].diplomacy[f].ae_threat >= 25u || joined == 0) {
             declare_war_pair(static_cast<uint8_t>(p), static_cast<uint8_t>(f));
@@ -1258,9 +1235,6 @@ void SimEngine::step_politics_pulse() {
           }
         }
         if (joined > 0) {
-          const uint8_t lives_left = sat_sub_u8(state.factions[f].hegemon_lives, 1);
-          state.factions[f].hegemon_lives = lives_left;
-          state.factions[f].action_cd[6] = 16u;
           emit_milestone_event(state,
                                events,
                                last_faction_event_,
@@ -1271,52 +1245,36 @@ void SimEngine::step_politics_pulse() {
                                leader,
                                state.factions[f].capital_region,
                                static_cast<int16_t>(num_reg),
-                               static_cast<int16_t>(lives_left));
+                               static_cast<int16_t>(joined));
         }
       }
 
-      if (state.factions[f].hegemon_lives == 0u || num_reg >= 30u) {
-        const uint8_t cap = state.factions[f].capital_region;
-        int32_t cand_count = 0;
-        for (uint32_t r = 0; r < REGION_COUNT; r++) {
-          if (state.regions[r].owner_id == f && r != cap) {
-            candidate_regions_[cand_count++] = static_cast<uint8_t>(r);
-          }
-        }
-        const uint8_t free_slot = find_free_faction_slot();
-        if (free_slot != FACTION_NONE && cand_count >= 2) {
-          const int32_t split_n = clamp_int(num_reg >> 1, 2, cand_count);
-          const uint8_t new_cap = candidate_regions_[cand_count - 1];
-          spawn_new_faction_at(free_slot, new_cap, static_cast<uint8_t>(f), state.factions[f].tech_level);
-          on_landmark_transfer(new_cap, free_slot, static_cast<uint8_t>(f));
-          for (int32_t i = cand_count - 2; i >= cand_count - split_n && i >= 0; i--) {
-            const uint8_t reg = candidate_regions_[i];
-            state.regions[reg].owner_id = free_slot;
-            state.regions[reg].separatism = 0u;
-            state.regions[reg].unrest = 5u;
-            on_landmark_transfer(reg, free_slot, static_cast<uint8_t>(f));
-          }
-          state.factions[f].hegemon_lives = static_cast<uint8_t>(anti.hegemon_initial_lives);
-          state.factions[f].decadence = sat_sub_u8(state.factions[f].decadence, 40);
-          emit_milestone_event(state,
-                               events,
-                               last_faction_event_,
-                               EventType::CONFEDERATE_PARTITION,
-                               13,
-                               CauseTag::HEGEMON_THREAT,
-                               free_slot,
-                               static_cast<uint8_t>(f),
-                               new_cap,
-                               static_cast<int16_t>(num_reg),
-                               static_cast<int16_t>(split_n));
-          active_factions = recompute_region_counts();
-        }
-      }
     } else {
       state.factions[f].alive_flags = static_cast<uint8_t>(flags & ~FactionAliveFlags::HEGEMON);
     }
   }
 
+  // 8b. Ages are relative (tasks.md 1.18): each pulse, every realm's era score is measured
+  //     against its rivals' average, so golden means ahead of the pack and dark behind it.
+  {
+    int32_t era_sum = 0;
+    int32_t era_n = 0;
+    for (uint32_t f = 0; f < FACTION_COUNT; f++) {
+      if ((state.factions[f].alive_flags & FactionAliveFlags::ALIVE) != 0u) {
+        era_sum += state.factions[f].era_score;
+        era_n++;
+      }
+    }
+    if (era_n > 0) {
+      const int32_t era_mean = era_sum / era_n;
+      for (uint32_t f = 0; f < FACTION_COUNT; f++) {
+        if ((state.factions[f].alive_flags & FactionAliveFlags::ALIVE) != 0u) {
+          state.factions[f].era_score =
+              static_cast<int16_t>(clamp_int(static_cast<int32_t>(state.factions[f].era_score) - era_mean, -32768, 32767));
+        }
+      }
+    }
+  }
   // 9. Dark -> Heroic / Golden Age Rubber-Banding
   for (uint32_t f = 0; f < FACTION_COUNT; f++) {
     uint8_t flags = state.factions[f].alive_flags;
@@ -1370,7 +1328,7 @@ void SimEngine::step_politics_pulse() {
     uint8_t spawn_r = REGION_UNOWNED;
     int32_t cand_count = 0;
     for (uint32_t r = 0; r < REGION_COUNT; r++) {
-      if (state.regions[r].owner_id == REGION_UNOWNED && state.regions[r].climate_mod == 0u) {
+      if (state.regions[r].owner_id == REGION_UNOWNED) {
         candidate_regions_[cand_count++] = static_cast<uint8_t>(r);
       }
     }
@@ -1408,7 +1366,7 @@ void SimEngine::step_politics_pulse() {
     while (lo != 0u && claimed < 1) {
       const uint32_t n = static_cast<uint32_t>(__builtin_ctz(lo));
       lo &= (lo - 1u);
-      if (state.regions[n].owner_id == REGION_UNOWNED && state.regions[n].climate_mod == 0u) {
+      if (state.regions[n].owner_id == REGION_UNOWNED) {
         state.regions[n].owner_id = slot;
         state.regions[n].core_owner_id = slot;
         for (int axis = 0; axis < 4; axis++) {
@@ -1561,45 +1519,14 @@ void SimEngine::step() {
   step_faction_economy_and_clocks(tick);
   step_war_sieges();
 
-  // Season rotation clock (biased by relative external die temperature delta)
+  // Seasons no longer rotate on a timer (tasks.md 1.18): the island keeps its starting season,
+  // Plenty, until climate comes from the radio traffic around the board (tasks.md 1.19).
   const BalanceConfig::AntiStagnation& anti = config.anti_stagnation;
-  const int32_t next_season_ticks = static_cast<int32_t>(state.header.season_ticks) + 1;
-  if (next_season_ticks >= anti.season_duration_ticks) {
-    state.header.season_ticks = 0u;
-    const uint8_t cur_season = state.header.global_season;
-    const int8_t temp_delta = static_cast<int8_t>(state.header.reserved[16]);
-    uint8_t next_season = static_cast<uint8_t>((cur_season + 1u) % 5u);
-    if (temp_delta >= 4 && cur_season != GlobalSeason::SUN_DROUGHT) {
-      next_season = GlobalSeason::SUN_DROUGHT;
-    } else if (temp_delta <= -4 && cur_season != GlobalSeason::ICE) {
-      next_season = GlobalSeason::ICE;
-    }
-    state.header.global_season = next_season;
-    emit_milestone_event(state,
-                         events,
-                         last_faction_event_,
-                         EventType::SEASON_SHIFT,
-                         5,
-                         CauseTag::NONE,
-                         FACTION_NONE,
-                         FACTION_NONE,
-                         REGION_WORLDWIDE,
-                         static_cast<int16_t>(next_season),
-                         static_cast<int16_t>(tick & 0x7FFFu));
-  } else {
-    state.header.season_ticks = static_cast<uint16_t>(next_season_ticks);
-  }
 
   // Tick 4: Fuzzy AI Decision Pulse
   if ((tick % static_cast<uint32_t>(config.ai.decision_pulse_ticks)) == 0u) {
     for (uint32_t f = 0; f < FACTION_COUNT; f++) {
       if ((state.factions[f].alive_flags & FactionAliveFlags::ALIVE) == 0u) continue;
-      for (int cd = 0; cd < 8; cd++) {
-        const uint8_t cur_cd = state.factions[f].action_cd[cd];
-        if (cur_cd > 0u) {
-          state.factions[f].action_cd[cd] = static_cast<uint8_t>(cur_cd - 1u);
-        }
-      }
       for (uint32_t p = 0; p < FACTION_COUNT; p++) {
         const uint8_t tf = state.factions[f].diplomacy[p].truce_flags;
         const uint8_t truce = tf & DiplomacyTruceFlags::TRUCE_MASK;

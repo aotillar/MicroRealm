@@ -43,7 +43,7 @@ export const METRICS = [
   ['golden age', 'goldenFrac', 2],
   ['dark age', 'darkFrac', 2],
   ['inv1 no extinction', 'inv1NoExtinction', 2],
-  ['inv2 no megastate', 'inv2NoMegastate', 2],
+  ['inv2 no megastate', 'inv2NoMegastate', 2], ['inv2 no locked hegemon', 'inv2NoLockedHegemon', 2],
   ['inv3 no hugbox', 'inv3NoHugbox', 2],
   ['inv4 no saturation', 'inv4NoSaturation', 2],
   ['inv5 story density', 'inv5StoryDensity', 2],

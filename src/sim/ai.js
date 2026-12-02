@@ -38,7 +38,6 @@ export function runFactionDecisionPulse(engine, factionId) {
   const state = engine.state;
   const prng = engine.prng;
   const cfg = engine.config;
-  const anti = cfg.anti_stagnation;
   const aiCfg = cfg.ai;
 
   const scores = engine._aiScores;
@@ -52,7 +51,6 @@ export function runFactionDecisionPulse(engine, factionId) {
   const treasury = state.getFactionTreasury(factionId);
   const manpower = state.getFactionManpower(factionId);
   const numRegions = state.getFactionNumRegions(factionId);
-  const decadence = state.getFactionDecadence(factionId);
   const warExhaustion = state.getFactionWarExhaustion(factionId);
   const legitimacy = state.getFactionLegitimacy(factionId);
   const peaceTicks = state.getFactionPeaceTicks(factionId);
@@ -69,8 +67,6 @@ export function runFactionDecisionPulse(engine, factionId) {
   const curiosity = state.getFactionTrait(factionId, TraitIndex.CURIOSITY);
   const rationality = state.getFactionTrait(factionId, TraitIndex.RATIONALITY);
   const mercy = state.getFactionTrait(factionId, TraitIndex.MERCY);
-
-  const govCap = anti.governing_cap_base + clampInt((rationality + 80) >> 5, 0, 5);
 
   // Scan owned regions to gather border intelligence, unrest, forts, coastal/portal counts, and expansion slots.
   let expandRegion = REGION_UNOWNED;
@@ -104,12 +100,10 @@ export function runFactionDecisionPulse(engine, factionId) {
       lo = (lo & (lo - 1)) >>> 0;
       const nOwner = state.getRegionOwnerId(n);
       if (nOwner === REGION_UNOWNED) {
-        if (state.getRegionClimateMod(n) === 0) {
-          const pScore = state.getRegionProsperity(n) + (state.getRegionPopulation(n) >> 1);
-          if (pScore > expandScore) {
-            expandScore = pScore;
-            expandRegion = n;
-          }
+        const pScore = state.getRegionProsperity(n) + (state.getRegionPopulation(n) >> 1);
+        if (pScore > expandScore) {
+          expandScore = pScore;
+          expandRegion = n;
         }
       } else if (nOwner !== factionId && nOwner < FACTION_COUNT) {
         isBorderOwned = true;
@@ -125,12 +119,10 @@ export function runFactionDecisionPulse(engine, factionId) {
       hi = (hi & (hi - 1)) >>> 0;
       const nOwner = state.getRegionOwnerId(n);
       if (nOwner === REGION_UNOWNED) {
-        if (state.getRegionClimateMod(n) === 0) {
-          const pScore = state.getRegionProsperity(n) + (state.getRegionPopulation(n) >> 1);
-          if (pScore > expandScore) {
-            expandScore = pScore;
-            expandRegion = n;
-          }
+        const pScore = state.getRegionProsperity(n) + (state.getRegionPopulation(n) >> 1);
+        if (pScore > expandScore) {
+          expandScore = pScore;
+          expandRegion = n;
         }
       } else if (nOwner !== factionId && nOwner < FACTION_COUNT) {
         isBorderOwned = true;
@@ -264,16 +256,6 @@ export function runFactionDecisionPulse(engine, factionId) {
     }
     s += cBold;
 
-    const cPeace =
-      peaceTicks >= anti.peace_boredom_ticks
-        ? 45 + clampInt((peaceTicks - anti.peace_boredom_ticks) >> 1, 0, 75)
-        : 0;
-    if (cPeace > bestTerm) {
-      bestTerm = cPeace;
-      bestCause = CauseTag.PEACE_BOREDOM;
-    }
-    s += cPeace;
-
     const cGrudge = maxTargetGrudge >> 1;
     if (cGrudge > bestTerm) {
       bestTerm = cGrudge;
@@ -310,14 +292,9 @@ export function runFactionDecisionPulse(engine, factionId) {
     s += cBias;
 
     s -= warExhaustion >> 1;
-    if (warTicks > anti.war_boredom_ticks) s -= 45;
     if ((aliveFlags & FactionAliveFlags.HEROIC_AGE) !== 0) s += 30;
     if ((aliveFlags & FactionAliveFlags.DARK_AGE) !== 0) s -= 25;
-    s -= state.getFactionActionCd(factionId, MacroAction.WAR_RAID) * 18;
     if (concurrentWars >= 1) s -= 45;
-    if (concurrentWars === 0) {
-      s -= state.getFactionActionCd(factionId, 7) * 8;
-    }
 
     scores[MacroAction.WAR_RAID] = s;
     causes[MacroAction.WAR_RAID] = bestCause;
@@ -357,7 +334,6 @@ export function runFactionDecisionPulse(engine, factionId) {
       bestCause = CauseTag.RECENT_WIN_BIAS;
     }
     s += cBias;
-    s -= state.getFactionActionCd(factionId, MacroAction.FORTIFY_ISOLATE) * 18;
 
     scores[MacroAction.FORTIFY_ISOLATE] = s;
     causes[MacroAction.FORTIFY_ISOLATE] = bestCause;
@@ -396,7 +372,6 @@ export function runFactionDecisionPulse(engine, factionId) {
       bestCause = CauseTag.RECENT_WIN_BIAS;
     }
     s += cBias;
-    s -= state.getFactionActionCd(factionId, MacroAction.TRADE_DIPLO) * 18;
 
     scores[MacroAction.TRADE_DIPLO] = s;
     causes[MacroAction.TRADE_DIPLO] = bestCause;
@@ -408,7 +383,7 @@ export function runFactionDecisionPulse(engine, factionId) {
     let bestCause = CauseTag.GOLD_GREED;
     let s = 35;
 
-    const cExp = expandRegion !== REGION_UNOWNED ? (numRegions < govCap ? 90 : 30) : 0;
+    const cExp = expandRegion !== REGION_UNOWNED ? 90 : 0;
     if (cExp > bestTerm) {
       bestTerm = cExp;
       bestCause = CauseTag.GOLD_GREED;
@@ -435,8 +410,6 @@ export function runFactionDecisionPulse(engine, factionId) {
       bestCause = CauseTag.RECENT_WIN_BIAS;
     }
     s += cBias;
-    if (numRegions >= govCap + 3) s -= 40;
-    s -= state.getFactionActionCd(factionId, MacroAction.EXPAND_SETTLE) * 18;
 
     scores[MacroAction.EXPAND_SETTLE] = s;
     causes[MacroAction.EXPAND_SETTLE] = bestCause;
@@ -475,7 +448,6 @@ export function runFactionDecisionPulse(engine, factionId) {
       bestCause = CauseTag.RECENT_WIN_BIAS;
     }
     s += cBias;
-    s -= state.getFactionActionCd(factionId, MacroAction.SUBVERT_SPY) * 18;
 
     scores[MacroAction.SUBVERT_SPY] = s;
     causes[MacroAction.SUBVERT_SPY] = bestCause;
@@ -487,12 +459,13 @@ export function runFactionDecisionPulse(engine, factionId) {
     let bestCause = CauseTag.DECADENCE_ROT;
     let s = 25;
 
-    const cDec = (decadence >> 1) + avgUnrest;
-    if (cDec > bestTerm) {
-      bestTerm = cDec;
+    // The urge for a festival comes from what it still fixes: unrest, and low legitimacy below.
+    const cUnrest = avgUnrest;
+    if (cUnrest > bestTerm) {
+      bestTerm = cUnrest;
       bestCause = CauseTag.DECADENCE_ROT;
     }
-    s += cDec;
+    s += cUnrest;
 
     const cLegit = legitimacy < 180 ? ((180 - legitimacy) >> 1) : 0;
     if (cLegit > bestTerm) {
@@ -514,7 +487,6 @@ export function runFactionDecisionPulse(engine, factionId) {
       bestCause = CauseTag.RECENT_WIN_BIAS;
     }
     s += cBias;
-    s -= state.getFactionActionCd(factionId, MacroAction.FESTIVAL_REFORM) * 18;
 
     scores[MacroAction.FESTIVAL_REFORM] = s;
     causes[MacroAction.FESTIVAL_REFORM] = bestCause;
@@ -529,7 +501,7 @@ export function runFactionDecisionPulse(engine, factionId) {
     !hasBorderPeer ||
     bestWarTarget === FACTION_NONE ||
     manpower < 140 ||
-    (!targetAtWar && (concurrentWars >= 2 || state.getFactionActionCd(factionId, 7) > 0))
+    (!targetAtWar && concurrentWars >= 2)
   ) {
     vetoMask |= 1 << MacroAction.WAR_RAID;
   }
@@ -576,7 +548,6 @@ export function runFactionDecisionPulse(engine, factionId) {
   }
 
   const chosenCause = causes[arm];
-  state.setFactionActionCd(factionId, arm, aiCfg.action_cooldown_base);
 
   // --- Execute Chosen Action & Compute Integer Payoff ---
   let reward = 0;
@@ -592,7 +563,6 @@ export function runFactionDecisionPulse(engine, factionId) {
       state.setDiplomacyTruceFlags(target, factionId, (tfB & ~(DiplomacyTruceFlags.ALLIED | DiplomacyTruceFlags.TRUCE_MASK)) | DiplomacyTruceFlags.AT_WAR);
       state.setFactionPeaceTicks(factionId, 0);
       state.setFactionPeaceTicks(target, 0);
-      state.setFactionActionCd(factionId, 7, 36);
       state.setDiplomacyOpinion(factionId, target, satAddI8(state.getDiplomacyOpinion(factionId, target), -35));
       state.setDiplomacyOpinion(target, factionId, satAddI8(state.getDiplomacyOpinion(target, factionId), -45));
       state.setDiplomacyGrudge(target, factionId, satAddU8(state.getDiplomacyGrudge(target, factionId), 20));
@@ -778,7 +748,8 @@ export function runFactionDecisionPulse(engine, factionId) {
   } else {
     // MacroAction.FESTIVAL_REFORM
     state.setFactionTreasury(factionId, satSubU16(treasury, 45));
-    state.setFactionDecadence(factionId, satSubU8(decadence, 8));
+    // Reform treats symptoms (tasks.md 1.18): it restores legitimacy and calms unrest, but rot
+    // stays until the realm sheds land or falls back to a fair share.
     state.setFactionLegitimacy(factionId, satAddU8(legitimacy, 10));
     if (warTicks === 0) state.setFactionWarExhaustion(factionId, satSubU8(warExhaustion, 8));
     const nextRenown = satAddU16(state.getFactionRenown(factionId), 10);

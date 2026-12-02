@@ -21,9 +21,9 @@ typedef struct __attribute__((packed)) {
     uint32_t board_id;          // 8..11  Lower 32 bits of factory eFuse MAC
     uint32_t prng_state[4];     // 12..27 Xoshiro128++ state
     uint8_t  era_id;            // 28     Current WorldEra enum
-    uint8_t  global_season;     // 29     Current GlobalSeason enum
+    uint8_t  global_season;     // 29     Current GlobalSeason enum (stays 0, Plenty, since tasks.md 1.20; 1.19)
     uint16_t era_ticks;         // 30..31 Ticks spent in current era
-    uint16_t season_ticks;      // 32..33 Ticks spent in current season
+    uint16_t season_ticks;      // 32..33 Unused since tasks.md 1.20 (seasons don't rotate): always 0
     uint8_t  storyteller_chaos; // 34     0..255 chaos modulation
     uint8_t  active_factions;   // 35     Cached count of alive factions (0..16)
     uint16_t world_age_hr;      // 36..37 Elapsed real-equivalent hours (for ESP-NOW beacons)
@@ -63,7 +63,7 @@ typedef struct __attribute__((packed)) {
     uint8_t  garrison;          // 28     0..255 standing local defense force
     uint8_t  depletion;         // 29     0..255 resource exhaustion level
     uint8_t  portal_peer_idx;   // 30     0xFF = local/unpaired; 0..19 = ESP-NOW peer slot
-    uint8_t  climate_mod;       // 31     Signed-offset or 0..255 local season/razed lockout timer
+    uint8_t  climate_mod;       // 31     Unused since tasks.md 1.20 (no resettlement lockout): always 0
 } Region;                       // 32 bytes exact
 ```
 
@@ -87,7 +87,7 @@ typedef struct __attribute__((packed)) {
     int16_t  era_score;         // 14..15 Progress toward Golden/Dark/Heroic Age
     int16_t  bandit_bias[6];    // 16..27 EWMA payoff memory for 6 macro actions (Q8.8)
     int8_t   traits[8];         // 28..35 boldness, greed, honor, zeal, paranoia, curiosity, rationality, mercy
-    uint8_t  action_cd[8];      // 36..43 Per-action cooldowns / inertia counters
+    uint8_t  action_cd[8];      // 36..43 Unused since tasks.md 1.20 (no AI or coalition cooldowns): always 0
     uint8_t  culture[4];        // 44..47 Official state 4-axis culture vector
     uint8_t  alive_flags;       // 48     Bit0:Alive, Bit1:Hegemon, Bit2:DarkAge, Bit3:GoldenAge, Bit4:HeroicAge
     uint8_t  capital_region;    // 49     0..47 (0xFF if none)
@@ -97,13 +97,13 @@ typedef struct __attribute__((packed)) {
     uint8_t  legitimacy;        // 53     0..255 (low legitimacy triggers partition)
     uint8_t  ruler_age;         // 54     In sim years/pulses
     uint8_t  ruler_max_age;     // 55     Target mortality curve inflection
-    uint8_t  hegemon_lives;     // 56     Remaining coalition sessions (starts at 3)
+    uint8_t  hegemon_lives;     // 56     Unused since tasks.md 1.20 (no scripted split): always 0
     uint8_t  num_regions;       // 57     Cached province count (0..48)
     uint8_t  color_hue;         // 58     0..255 deterministic map hue
     uint8_t  ideology;          // 59     Domain / ethos enum
     uint8_t  dynasty_gen;       // 60     Dynasty generation counter
     uint8_t  active_coalition_target; // 61 Faction ID or 0xFF
-    uint8_t  recent_uprising_cd;// 62     Rebellion suppression cooldown
+    uint8_t  recent_uprising_cd;// 62     Unused since tasks.md 1.20 (no uprising cooldown): always 0
     uint8_t  reserved;          // 63     Alignment padding
     DiplomacySlot diplomacy[16];// 64..127 Peer relations (16 × 4 B = 64 B)
 } Faction;                      // 128 bytes exact
