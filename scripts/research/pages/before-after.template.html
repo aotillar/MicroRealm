@@ -1,0 +1,349 @@
+<title>ESPCiv Rules Before and After</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a lab notebook page. Rule-by-rule before/after strips first, then the full matrix with a before/after switch, then the world-level comparison. */
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --ink: #16191f;
+  --ink-2: #5a6170;
+  --ink-3: #8b92a0;
+  --rule: #dfe2e8;
+  --accent: #3b4b9e;
+  --accent-soft: #e6e9f6;
+  --pos: #257de0;
+  --neg: #ec4647;
+  --mid: #efefef;
+  --critical: #dc3c3d;
+  --good: #0a7d1f;
+  --on-strong: #ffffff;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-data: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121418; --panel: #1a1d23; --ink: #eceef2; --ink-2: #a7adba; --ink-3: #737a88; --rule: #2c3039;
+    --accent: #9aa8ef; --accent-soft: #262c47; --pos: #338ced; --neg: #eb6263; --mid: #383838; --critical: #eb6263; --good: #3cc45a; --on-strong: #ffffff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121418; --panel: #1a1d23; --ink: #eceef2; --ink-2: #a7adba; --ink-3: #737a88; --rule: #2c3039;
+  --accent: #9aa8ef; --accent-soft: #262c47; --pos: #338ced; --neg: #eb6263; --mid: #383838; --critical: #eb6263; --good: #3cc45a; --on-strong: #ffffff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 56px;
+}
+.wrap { max-width: 1320px; margin: 0 auto; display: grid; gap: 28px; }
+h1, h2 { font-family: var(--font-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(1.7rem, 3.2vw, 2.4rem); font-weight: 700; }
+h2 { font-size: 1.25rem; font-weight: 600; }
+p { margin: 0; max-width: 70ch; }
+.eyebrow { font-family: var(--font-data); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+header { display: grid; gap: 10px; }
+.lede { color: var(--ink-2); font-size: 1.02rem; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 22px; font-family: var(--font-data); font-size: 0.82rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.facts b { color: var(--ink); font-weight: 500; }
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 20px; display: grid; gap: 16px; min-width: 0; }
+.note { font-size: 0.88rem; color: var(--ink-2); }
+.note ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+code { font-family: var(--font-data); font-size: 0.86em; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+.tabs { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.tabs button { font: 500 0.86rem var(--font-body); color: var(--ink-2); background: transparent; border: 0; padding: 8px 14px; cursor: pointer; }
+.tabs button + button { border-left: 1px solid var(--rule); }
+.tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+.tabs button:focus-visible, .check input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check { display: inline-flex; gap: 6px; align-items: center; font-size: 0.86rem; color: var(--ink-2); cursor: pointer; }
+select { font: 0.86rem var(--font-body); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: center; font-size: 0.8rem; color: var(--ink-2); }
+.ramp { display: flex; align-items: center; gap: 8px; }
+.ramp .bar { width: 160px; height: 12px; border-radius: 3px; background: linear-gradient(90deg, var(--neg), var(--mid) 50%, var(--pos)); }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; }
+.swatch.weak { background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--pos) 55%, var(--mid)) 0 3px, var(--mid) 3px 5px); }
+.swatch.none { background: var(--panel); border: 1px solid var(--rule); }
+.scroller { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* rule-by-rule strips */
+table.bya { border-collapse: separate; border-spacing: 0 6px; width: 100%; font-variant-numeric: tabular-nums; }
+.bya th { text-align: left; font: 500 0.7rem var(--font-data); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); padding: 0 12px 2px 0; white-space: nowrap; }
+.bya td { padding: 0 12px 0 0; vertical-align: middle; }
+.bya .rule-name { font-weight: 600; font-size: 0.88rem; white-space: nowrap; }
+.bya .aim { font: 0.68rem var(--font-data); color: var(--ink-3); }
+.strip { display: grid; grid-auto-flow: column; grid-auto-columns: 11px; gap: 2px; }
+.strip i { display: block; width: 11px; height: 14px; border-radius: 2px; }
+.strip i.ns { box-shadow: inset 0 0 0 1px var(--rule); }
+.strip-label { font: 0.66rem var(--font-data); color: var(--ink-3); width: 44px; }
+.pair { display: grid; grid-template-columns: auto auto; gap: 3px 8px; align-items: center; }
+.count { font: 0.78rem var(--font-data); color: var(--ink-2); white-space: nowrap; }
+.arrow { color: var(--ink-3); padding: 0 4px; }
+tr.gone .strip, tr.gone .rule-name { opacity: 0.55; }
+
+.chip { font: 600 0.66rem var(--font-data); letter-spacing: 0.04em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--rule); color: var(--ink-2); white-space: nowrap; }
+.chip.work { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+.chip.pair { border-color: var(--accent); color: var(--accent); }
+.chip.backup { border-style: dashed; }
+.chip.flavour { border-style: dotted; }
+.chip.none { color: var(--ink-3); }
+.chip.broken { border-color: var(--critical); color: var(--critical); }
+.chip.new { border-color: var(--good); color: var(--good); }
+.chip.gone { color: var(--ink-3); text-decoration: line-through; }
+
+/* heat map */
+table.hm { border-collapse: separate; border-spacing: 2px; font-variant-numeric: tabular-nums; }
+.hm th, .hm td { padding: 0; }
+.hm thead th.group { font: 500 0.7rem var(--font-data); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); text-align: left; border-bottom: 1px solid var(--rule); padding-bottom: 4px; white-space: nowrap; }
+.hm thead th.col { height: 128px; vertical-align: bottom; }
+.hm thead th.col span { writing-mode: vertical-rl; transform: rotate(180deg); font: 500 0.78rem var(--font-body); color: var(--ink-2); white-space: nowrap; display: inline-block; padding-bottom: 4px; }
+.hm tbody th { text-align: left; padding-right: 12px; white-space: nowrap; font-weight: 400; }
+.hm .rule-name { font-weight: 600; font-size: 0.86rem; }
+.rule-sub { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
+.cell { width: 30px; height: 30px; border-radius: 4px; position: relative; display: grid; place-items: center; font: 500 0.6rem var(--font-data); cursor: default; }
+.cell.ns { background: transparent; box-shadow: inset 0 0 0 1px var(--rule); }
+.cell.ns::after { content: ""; width: 3px; height: 3px; border-radius: 50%; background: var(--ink-3); opacity: 0.5; }
+.cell.na { background: transparent; box-shadow: inset 0 0 0 1px var(--rule); opacity: 0.35; }
+.cell:hover, .cell:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; z-index: 1; }
+@media (prefers-reduced-motion: no-preference) { .cell { transition: background-color 200ms ease; } }
+
+#tip { position: fixed; pointer-events: none; z-index: 20; max-width: 320px; background: var(--ink); color: var(--bg); border-radius: 8px; padding: 10px 12px; font-size: 0.8rem; line-height: 1.4; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
+#tip .t-head { font-weight: 600; margin-bottom: 4px; }
+#tip .t-num { font-family: var(--font-data); font-size: 0.92rem; margin: 2px 0 4px; }
+#tip .t-help { opacity: 0.75; }
+
+table.ends { width: 100%; border-collapse: collapse; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+.ends th { text-align: left; font: 500 0.7rem var(--font-data); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); padding: 0 10px 6px 0; border-bottom: 1px solid var(--rule); }
+.ends th.num, .ends td.num { text-align: right; }
+.ends td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--rule); }
+.ends td.num { font-family: var(--font-data); white-space: nowrap; }
+.ends td.now { font-weight: 600; }
+.ends tr.g td { font: 500 0.7rem var(--font-data); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); padding-top: 12px; }
+.passbar { display: inline-block; height: 8px; border-radius: 0 4px 4px 0; vertical-align: middle; margin-right: 6px; background: var(--ink-3); }
+.passbar.now { background: var(--accent); }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">ESPCiv · long-run research · task 1.18</div>
+    <h1>The rules, before and after</h1>
+    <p class="lede">The same experiment, run twice: once on the sim as it was built, and once on the reconnected rules. Each cell shows how switching one rule <strong>on</strong> changes one measure of a 90-day world. Grey cells are rules that did nothing.</p>
+    <div class="facts" id="facts"></div>
+  </header>
+
+  <section class="panel" aria-labelledby="bya-title">
+    <h2 id="bya-title">Rule by rule</h2>
+    <p class="note">Each strip is a rule's row from the matrix (across all combinations): one square per measure, coloured where the rule changes it. The count is how many of the ${METRICS_N} measures it clearly moves. "Land truly owned" was not recorded in the first study, so it is blank there.</p>
+    <div class="legend">
+      <div class="ramp"><span>lowers</span><span class="bar" aria-hidden="true"></span><span>raises</span></div>
+      <span><span class="swatch weak"></span>weak evidence</span>
+      <span><span class="swatch none"></span>no measurable change</span>
+    </div>
+    <div class="scroller"><table class="bya" id="bya"></table></div>
+  </section>
+
+  <section class="panel" aria-labelledby="hm-title">
+    <div class="controls">
+      <h2 id="hm-title">The matrix</h2>
+      <div class="tabs" role="tablist" aria-label="Rules">
+        <button role="tab" id="tab-before" data-era="v1" aria-selected="false">Before</button>
+        <button role="tab" id="tab-after" data-era="v2" aria-selected="true">After</button>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Experiment">
+        <button role="tab" data-view="screening" aria-selected="true">Across all combinations</button>
+        <button role="tab" data-view="knockOut" aria-selected="false">Knock-out</button>
+        <button role="tab" data-view="knockIn" aria-selected="false">Knock-in</button>
+      </div>
+      <label class="check"><input type="checkbox" id="show-values"> Show values</label>
+    </div>
+    <p class="note" id="view-note"></p>
+    <div class="scroller"><table class="hm" id="hm"></table></div>
+  </section>
+
+  <section class="panel" aria-labelledby="ends-title">
+    <h2 id="ends-title">The world it makes</h2>
+    <p class="note">Averages over 20 worlds each, 90 days. "Every rule off" is the same world in both studies. The last block is the brief's five standards, as the share of worlds that pass.</p>
+    <div class="scroller"><table class="ends" id="ends"></table></div>
+  </section>
+
+  <section class="panel note" aria-labelledby="what-title">
+    <h2 id="what-title">What changed in the rules</h2>
+    <ul>
+      <li><strong>Assimilation (new):</strong> a realm's culture is its capital's, and spreads through the existing cultural drift. A held province that shares it on 3 of 4 axes becomes the realm's own. Before, conquered land never did.</li>
+      <li><strong>Hegemon coalition:</strong> forms unless one is already fighting the hegemon (it used to need the hegemon at war with nobody), and dissolves once the hegemon is back under a fair share of the island.</li>
+      <li><strong>Decadence:</strong> follows how far a realm is above a fair share of the island, as the brief meant ("prolonged dominance"), and drains legitimacy. Before, it came only from the governing cap and never built up.</li>
+      <li><strong>Partition on succession:</strong> splits a realm with low legitimacy, instead of any realm of 18+ provinces.</li>
+      <li><strong>Dark / heroic / golden ages:</strong> measured against rivals' average, so a realm can fall into a dark age and climb back. The heroic age's siege bonus now applies only against a bigger realm.</li>
+      <li><strong>Governing cap:</strong> removed. Its job is now done by decadence and the coalition.</li>
+      <li>Both studies use the same design: knock-out and knock-in with 20 paired worlds per variant, and 256 random on/off combinations with 6 worlds each, all 90 days on one island. Colours share one scale, so the two matrices compare directly. Nothing here has changed the real sim or the firmware yet.</li>
+    </ul>
+  </section>
+</div>
+<div id="tip" hidden></div>
+
+<script id="data-v1" type="application/json">__DATA_V1__</script>
+<script id="data-v2" type="application/json">__DATA_V2__</script>
+<script>
+const SETS = { v1: JSON.parse(document.getElementById('data-v1').textContent), v2: JSON.parse(document.getElementById('data-v2').textContent) };
+const METRICS = SETS.v1.metrics;
+const SCALE = METRICS.map((m) => m.scale || 1); // one colour scale for both studies: the original spread
+const GROUPS = { shape: 'Map shape', arcs: 'Arcs', motion: 'Motion', inner: 'Inner life', story: 'Story', brief: "Brief's standards" };
+const NAMES = {
+  govCap: 'Governing cap', assimilation: 'Assimilation', coalition: 'Hegemon coalition', partition: 'Partition on succession', decadence: 'Decadence',
+  warBoredom: 'War boredom', peaceBoredom: 'Peace boredom', peaceGuard: 'Island peace guard', ageCycle: 'Dark / heroic / golden ages',
+  seasons: 'Global seasons', cultureDrift: 'Cultural drift', resourceSinks: 'Resource sinks', phoenix: 'Phoenix tribes',
+  rebellion: 'Rebellions', realmCap: 'Realm-count cap', exhaustionPeace: 'Exhaustion peace', siegeLimit: 'One siege per realm',
+};
+const AIM = { govCap: 'snowball', assimilation: 'new', coalition: 'snowball', partition: 'snowball', decadence: 'snowball', warBoredom: 'frozen fronts', peaceBoredom: 'hugbox', peaceGuard: 'hugbox', ageCycle: 'no comeback', seasons: 'stale geography', cultureDrift: 'stale culture', resourceSinks: 'saturation', phoenix: 'extinction' };
+const VERDICT = {
+  v1: {
+    govCap: ['backup', 'Weak'], coalition: ['backup', 'Backup only'], partition: ['work', 'Does the work'], decadence: ['none', 'No effect'],
+    warBoredom: ['pair', 'Redundant pair'], peaceBoredom: ['none', 'No effect'], peaceGuard: ['none', 'No effect'], ageCycle: ['broken', 'Broken'],
+    seasons: ['flavour', 'Flavour'], cultureDrift: ['flavour', 'Flavour'], resourceSinks: ['flavour', 'Flavour'], phoenix: ['backup', 'Backup only'],
+    rebellion: ['work', 'Does the work'], realmCap: ['work', 'Does the work'], exhaustionPeace: ['pair', 'Redundant pair'], siegeLimit: ['none', 'No effect'],
+  },
+  v2: {
+    assimilation: ['work', 'Does the work'], coalition: ['work', 'Does the work'], partition: ['backup', 'Backup only'], decadence: ['backup', 'Weak'],
+    warBoredom: ['pair', 'Redundant pair'], peaceBoredom: ['none', 'No effect'], peaceGuard: ['none', 'No effect'], ageCycle: ['flavour', 'Turns, flavour'],
+    seasons: ['flavour', 'Flavour'], cultureDrift: ['flavour', 'Flavour'], resourceSinks: ['flavour', 'Flavour'], phoenix: ['backup', 'Backup only'],
+    rebellion: ['work', 'Does the work'], realmCap: ['work', 'Does the work'], exhaustionPeace: ['pair', 'Redundant pair'], siegeLimit: ['none', 'No effect'],
+  },
+};
+const ORDER = ['govCap', 'assimilation', 'coalition', 'partition', 'decadence', 'ageCycle', 'rebellion', 'realmCap', 'warBoredom', 'exhaustionPeace', 'peaceBoredom', 'peaceGuard', 'seasons', 'cultureDrift', 'resourceSinks', 'phoenix', 'siegeLimit'];
+const VIEWS = {
+  screening: { strong: 5, weak: 3, note: (d) => `Average change from switching each rule on, over ${d.study.combos} random mixes of the others (${d.study.randomWorlds} worlds).` },
+  knockOut: { strong: 4, weak: 2, note: () => 'What each rule adds to the full rule set: everything on, minus that rule switched off (20 paired worlds).' },
+  knockIn: { strong: 4, weak: 2, note: () => 'What each rule does alone: only that rule on, minus every rule off (20 paired worlds).' },
+};
+let era = 'v2', view = 'screening', showValues = false;
+const fmt = (x, d) => (x == null ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d));
+const plain = (x, d) => (x == null ? '–' : Number(x).toFixed(d));
+const has = (set, k) => SETS[set].factors.some((f) => f.key === k);
+
+document.getElementById('facts').innerHTML = [
+  [(SETS.v1.study.ofatWorlds + SETS.v1.study.randomWorlds).toLocaleString(), 'worlds before'],
+  [(SETS.v2.study.ofatWorlds + SETS.v2.study.randomWorlds).toLocaleString(), 'worlds after'],
+  ['90', 'days each'], ['16', 'rules per study'], [String(METRICS.length), 'measures'],
+].map(([v, l]) => `<span><b>${v}</b> ${l}</span>`).join('');
+
+function style(c, mi, v) {
+  if (!c) return { cls: 'na', bg: '' };
+  const at = Math.abs(c.t);
+  if (at < v.weak || c.e === 0) return { cls: 'ns', bg: '' };
+  const z = Math.min(1, Math.abs(c.e) / SCALE[mi]);
+  const pct = Math.round(18 + 82 * z);
+  const fill = `color-mix(in oklab, ${c.e > 0 ? 'var(--pos)' : 'var(--neg)'} ${pct}%, var(--mid))`;
+  if (at < v.strong) return { cls: 'weak', bg: `repeating-linear-gradient(135deg, ${fill} 0 3px, var(--mid) 3px 5px)`, pct };
+  return { cls: 'sig', bg: fill, pct };
+}
+function clearCount(set, k) {
+  const v = VIEWS.screening;
+  return SETS[set].screening[k].filter((c) => c && Math.abs(c.t) >= v.strong && c.e !== 0).length;
+}
+function strip(set, k) {
+  if (!has(set, k)) return '<span class="count">not in this rule set</span>';
+  const v = VIEWS.screening;
+  return `<span class="strip">${SETS[set].screening[k].map((c, mi) => { const s = style(c, mi, v); return `<i class="${s.cls}" style="${s.bg ? `background:${s.bg}` : ''}" title="${METRICS[mi].label}"></i>`; }).join('')}</span>`;
+}
+function chip(set, k) {
+  if (!has(set, k)) return set === 'v1' ? '<span class="chip new">New</span>' : '<span class="chip gone">Removed</span>';
+  const [c, l] = VERDICT[set][k] ?? ['none', '?'];
+  return `<span class="chip ${c}">${l}</span>`;
+}
+
+(function byRule() {
+  let html = '<thead><tr><th>Rule</th><th>Verdict</th><th>Effects, before and after</th><th>Clear effects</th></tr></thead><tbody>';
+  for (const k of ORDER) {
+    const gone = !has('v2', k);
+    html += `<tr class="${gone ? 'gone' : ''}"><td><div class="rule-name">${NAMES[k]}</div><div class="aim">${AIM[k] ? `brief: ${AIM[k]}` : 'added later'}</div></td>`;
+    html += `<td>${chip('v1', k)}<span class="arrow">→</span>${chip('v2', k)}</td>`;
+    html += `<td><div class="pair"><span class="strip-label">before</span>${strip('v1', k)}<span class="strip-label">after</span>${strip('v2', k)}</div></td>`;
+    const a = has('v1', k) ? clearCount('v1', k) : '–', b = has('v2', k) ? clearCount('v2', k) : '–';
+    html += `<td class="count">${a} → ${b}</td></tr>`;
+  }
+  document.getElementById('bya').innerHTML = html + '</tbody>';
+})();
+
+function render() {
+  const D = SETS[era];
+  const grid = D[view];
+  let groupsRow = [], last = null;
+  METRICS.forEach((m) => { if (m.group !== last) { groupsRow.push([m.group, 1]); last = m.group; } else groupsRow.at(-1)[1]++; });
+  const head1 = '<tr><th></th>' + groupsRow.map(([g, n]) => `<th class="group" colspan="${n}">${GROUPS[g]}</th>`).join('') + '</tr>';
+  const head2 = '<tr><th></th>' + METRICS.map((m) => `<th class="col" scope="col" title="${m.help}"><span>${m.label}</span></th>`).join('') + '</tr>';
+  let body = '';
+  for (const k of ORDER) {
+    const inSet = has(era, k);
+    body += `<tr><th scope="row"><div class="rule-name">${NAMES[k]}</div><div class="rule-sub">${chip(era, k)}</div></th>`;
+    METRICS.forEach((m, mi) => {
+      const c = inSet ? grid[k][mi] : null;
+      const s = style(c, mi, VIEWS[view]);
+      const txt = showValues && (s.cls === 'sig' || s.cls === 'weak') ? fmt(c.e, m.digits) : '';
+      const ink = s.pct > 62 && s.cls === 'sig' ? 'color: var(--on-strong)' : 'color: var(--ink)';
+      body += `<td><div class="cell ${s.cls}" tabindex="0" data-k="${k}" data-m="${mi}" style="${s.bg ? `background:${s.bg};` : ''}${ink}">${txt}</div></td>`;
+    });
+    body += '</tr>';
+  }
+  document.getElementById('hm').innerHTML = `<thead>${head1}${head2}</thead><tbody>${body}</tbody>`;
+  document.getElementById('view-note').textContent = `${era === 'v1' ? 'Before (the sim as built). ' : 'After (the reconnected rules). '}${VIEWS[view].note(D)}`;
+  document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === view)));
+  document.querySelectorAll('[data-era]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.era === era)));
+}
+
+const tip = document.getElementById('tip');
+function showTip(el, x, y) {
+  const k = el.dataset.k, mi = Number(el.dataset.m), m = METRICS[mi];
+  if (!has(era, k)) { tip.innerHTML = `<div class="t-head">${NAMES[k]}</div><div>${era === 'v1' ? 'Added in the new rules.' : 'Removed in the new rules.'}</div>`; }
+  else {
+    const c = SETS[era][view][k][mi];
+    if (!c) { tip.hidden = true; return; }
+    const v = VIEWS[view], at = Math.abs(c.t);
+    const strength = at >= v.strong ? 'clear evidence' : at >= v.weak ? 'weak evidence' : 'no measurable change';
+    let ctx = 'average over every mix of the other rules';
+    if (view === 'knockOut') ctx = `all rules on ${plain(c.on, m.digits)} · with it off ${plain(c.off, m.digits)}`;
+    if (view === 'knockIn') ctx = `only this rule on ${plain(c.on, m.digits)} · every rule off ${plain(c.off, m.digits)}`;
+    const other = era === 'v1' ? 'v2' : 'v1';
+    const oc = has(other, k) ? SETS[other][view][k][mi] : null;
+    const then = oc ? `${era === 'v1' ? 'After' : 'Before'}: ${fmt(oc.e, m.digits)}${Math.abs(oc.t) < VIEWS[view].weak ? ' (no measurable change)' : ''}` : '';
+    tip.innerHTML = `<div class="t-head">${NAMES[k]} on → ${m.label}</div><div class="t-num">${fmt(c.e, m.digits)}</div><div>${ctx}</div><div>${strength} (t = ${at >= 99 ? '>99' : c.t.toFixed(1)})</div>${then ? `<div>${then}</div>` : ''}<div class="t-help">${m.help}</div>`;
+  }
+  tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  tip.style.left = `${Math.max(8, Math.min(window.innerWidth - r.width - 12, x + 14))}px`;
+  tip.style.top = `${Math.max(8, y + 14 + r.height > window.innerHeight ? y - r.height - 10 : y + 14)}px`;
+}
+const hm = document.getElementById('hm');
+hm.addEventListener('pointerover', (e) => { const el = e.target.closest('.cell'); if (el) showTip(el, e.clientX, e.clientY); });
+hm.addEventListener('pointermove', (e) => { const el = e.target.closest('.cell'); if (el) showTip(el, e.clientX, e.clientY); });
+hm.addEventListener('pointerleave', () => { tip.hidden = true; });
+hm.addEventListener('focusin', (e) => { const el = e.target.closest('.cell'); if (el) { const r = el.getBoundingClientRect(); showTip(el, r.right, r.bottom); } });
+hm.addEventListener('focusout', () => { tip.hidden = true; });
+document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { view = b.dataset.view; render(); }));
+document.querySelectorAll('[data-era]').forEach((b) => b.addEventListener('click', () => { era = b.dataset.era; try { history.replaceState(null, '', `#${era === 'v1' ? 'before' : 'after'}`); } catch (e) {} render(); }));
+document.getElementById('show-values').addEventListener('change', (e) => { showValues = e.target.checked; render(); });
+if (location.hash === '#before') era = 'v1';
+render();
+
+(function ends() {
+  let html = '<thead><tr><th>Measure</th><th class="num">Every rule off</th><th class="num">Before (today)</th><th class="num">After (new rules)</th></tr></thead><tbody>';
+  let last = null;
+  METRICS.forEach((m, i) => {
+    if (m.group !== last) { html += `<tr class="g"><td colspan="4">${GROUPS[m.group]}</td></tr>`; last = m.group; }
+    const a = SETS.v1.ends[i], b = SETS.v2.ends[i];
+    const off = a.off ?? b.off; // every rule off is the same world in both studies
+    if (m.group === 'brief') {
+      const bar = (x, now) => `<span class="passbar ${now ? 'now' : ''}" style="width:${Math.round(x * 50)}px"></span>${Math.round(x * 100)}%`;
+      html += `<tr><td title="${m.help}">${m.label}</td><td class="num">${bar(off)}</td><td class="num">${a.today == null ? '–' : bar(a.today)}</td><td class="num now">${bar(b.today, true)}</td></tr>`;
+    } else {
+      html += `<tr><td title="${m.help}">${m.label}</td><td class="num">${plain(off, m.digits)}</td><td class="num">${plain(a.today, m.digits)}</td><td class="num now">${plain(b.today, m.digits)}</td></tr>`;
+    }
+  });
+  document.getElementById('ends').innerHTML = html + '</tbody>';
+})();
+</script>

@@ -1,0 +1,343 @@
+<title>ESPCiv Rule Matrix</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a lab notebook page. Summary line, controls, then one wide heat map (rules down, measures across), then two supporting panels. */
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --ink: #16191f;
+  --ink-2: #5a6170;
+  --ink-3: #8b92a0;
+  --rule: #dfe2e8;
+  --accent: #3b4b9e;
+  --accent-soft: #e6e9f6;
+  --pos: #257de0;          /* diverging: the rule raises the measure */
+  --neg: #ec4647;          /* diverging: the rule lowers the measure */
+  --mid: #efefef;          /* diverging midpoint: no measurable change */
+  --critical: #dc3c3d;
+  --on-strong: #ffffff;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-data: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121418; --panel: #1a1d23; --ink: #eceef2; --ink-2: #a7adba; --ink-3: #737a88; --rule: #2c3039;
+    --accent: #9aa8ef; --accent-soft: #262c47; --pos: #338ced; --neg: #eb6263; --mid: #383838; --critical: #eb6263; --on-strong: #ffffff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121418; --panel: #1a1d23; --ink: #eceef2; --ink-2: #a7adba; --ink-3: #737a88; --rule: #2c3039;
+  --accent: #9aa8ef; --accent-soft: #262c47; --pos: #338ced; --neg: #eb6263; --mid: #383838; --critical: #eb6263; --on-strong: #ffffff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 56px;
+}
+.wrap { max-width: 1320px; margin: 0 auto; display: grid; gap: 28px; }
+h1, h2 { font-family: var(--font-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(1.7rem, 3.2vw, 2.4rem); font-weight: 700; }
+h2 { font-size: 1.25rem; font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+.eyebrow { font-family: var(--font-data); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+header { display: grid; gap: 10px; }
+.lede { color: var(--ink-2); font-size: 1.02rem; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 22px; font-family: var(--font-data); font-size: 0.82rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.facts b { color: var(--ink); font-weight: 500; }
+
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 20px; display: grid; gap: 16px; min-width: 0; }
+.controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+.tabs { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.tabs button { font: 500 0.86rem var(--font-body); color: var(--ink-2); background: transparent; border: 0; padding: 8px 14px; cursor: pointer; }
+.tabs button + button { border-left: 1px solid var(--rule); }
+.tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+.tabs button:focus-visible, .check input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check { display: inline-flex; gap: 6px; align-items: center; font-size: 0.86rem; color: var(--ink-2); cursor: pointer; }
+select { font: 0.86rem var(--font-body); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 8px; }
+.view-note { color: var(--ink-2); font-size: 0.9rem; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: center; font-size: 0.8rem; color: var(--ink-2); }
+.ramp { display: flex; align-items: center; gap: 8px; }
+.ramp .bar { width: 180px; height: 12px; border-radius: 3px; background: linear-gradient(90deg, var(--neg), var(--mid) 50%, var(--pos)); }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; }
+.swatch.weak { background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--pos) 55%, var(--mid)) 0 3px, var(--mid) 3px 5px); }
+.swatch.none { background: var(--panel); border: 1px solid var(--rule); }
+
+/* heat map */
+.scroller { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table.hm { border-collapse: separate; border-spacing: 2px; font-variant-numeric: tabular-nums; }
+.hm th, .hm td { padding: 0; }
+.hm thead th.group { font: 500 0.7rem var(--font-data); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); text-align: left; border-bottom: 1px solid var(--rule); padding-bottom: 4px; white-space: nowrap; }
+.hm thead th.col { height: 128px; vertical-align: bottom; }
+.hm thead th.col span { writing-mode: vertical-rl; transform: rotate(180deg); font: 500 0.78rem var(--font-body); color: var(--ink-2); white-space: nowrap; display: inline-block; padding-bottom: 4px; }
+.hm thead th.col.sel span { color: var(--accent); }
+.hm tbody th { text-align: left; padding-right: 12px; white-space: nowrap; font-weight: 400; }
+.rule-name { font-weight: 600; font-size: 0.86rem; }
+.rule-sub { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
+.aim { font: 0.68rem var(--font-data); color: var(--ink-3); }
+.chip { font: 600 0.66rem var(--font-data); letter-spacing: 0.04em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--rule); color: var(--ink-2); }
+.chip.work { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+.chip.pair { border-color: var(--accent); color: var(--accent); }
+.chip.backup { border-style: dashed; }
+.chip.flavour { border-style: dotted; }
+.chip.none { color: var(--ink-3); }
+.chip.broken { border-color: var(--critical); color: var(--critical); }
+tr.sep td, tr.sep th { padding-top: 10px; }
+.cell { width: 30px; height: 30px; border-radius: 4px; position: relative; display: grid; place-items: center; font: 500 0.6rem var(--font-data); cursor: default; }
+.cell.ns { background: transparent; box-shadow: inset 0 0 0 1px var(--rule); }
+.cell.ns::after { content: ""; width: 3px; height: 3px; border-radius: 50%; background: var(--ink-3); opacity: 0.5; }
+.cell.na { background: transparent; }
+.cell:hover, .cell:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; z-index: 1; }
+
+#tip { position: fixed; pointer-events: none; z-index: 20; max-width: 300px; background: var(--ink); color: var(--bg); border-radius: 8px; padding: 10px 12px; font-size: 0.8rem; line-height: 1.4; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
+#tip .t-head { font-weight: 600; margin-bottom: 4px; }
+#tip .t-num { font-family: var(--font-data); font-size: 0.95rem; margin: 2px 0 4px; }
+#tip .t-help { opacity: 0.75; }
+
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
+@media (max-width: 900px) { .two { grid-template-columns: minmax(0, 1fr); } }
+
+table.ends { width: 100%; border-collapse: collapse; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+.ends th { text-align: left; font: 500 0.7rem var(--font-data); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); padding: 0 8px 6px 0; border-bottom: 1px solid var(--rule); }
+.ends td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--rule); }
+.ends td.num { font-family: var(--font-data); text-align: right; white-space: nowrap; }
+.ends th.num { text-align: right; }
+.ends tr.g td { font: 500 0.7rem var(--font-data); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); padding-top: 12px; }
+.passbar { display: inline-block; height: 8px; border-radius: 0 4px 4px 0; vertical-align: middle; margin-right: 6px; }
+.passbar.today { background: var(--accent); }
+.passbar.off { background: var(--ink-3); }
+
+.ix { display: grid; gap: 8px; }
+.ix-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--rule); font-size: 0.86rem; }
+.ix-row .pair { font-weight: 600; }
+.ix-row .what { color: var(--ink-2); font-size: 0.82rem; grid-column: 1 / -1; }
+.ix-row .val { font-family: var(--font-data); font-size: 0.82rem; }
+.note { font-size: 0.86rem; color: var(--ink-2); }
+.note ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+code { font-family: var(--font-data); font-size: 0.86em; }
+@media (prefers-reduced-motion: no-preference) { .cell { transition: background-color 160ms ease; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">ESPCiv · long-run research · task 1.18</div>
+    <h1>What each rule does to a world</h1>
+    <p class="lede">Each of the sim's 16 rules was switched on and off across thousands of simulated islands, each run for 90 days. Every cell shows how switching one rule <strong>on</strong> changes one measure of the world.</p>
+    <div class="facts" id="facts"></div>
+  </header>
+
+  <section class="panel" aria-labelledby="hm-title">
+    <div class="controls">
+      <h2 id="hm-title">The matrix</h2>
+      <div class="tabs" role="tablist" aria-label="Experiment">
+        <button role="tab" id="tab-screening" data-view="screening" aria-selected="true">Across all combinations</button>
+        <button role="tab" id="tab-knock-out" data-view="knockOut" aria-selected="false">Knock-out</button>
+        <button role="tab" id="tab-knock-in" data-view="knockIn" aria-selected="false">Knock-in</button>
+      </div>
+      <label class="check"><input type="checkbox" id="show-values"> Show values</label>
+      <label class="check">Rows <select id="row-order"><option value="verdict">by verdict</option><option value="brief">brief's order</option></select></label>
+    </div>
+    <p class="view-note" id="view-note"></p>
+    <div class="legend">
+      <div class="ramp"><span>lowers</span><span class="bar" aria-hidden="true"></span><span>raises</span></div>
+      <span><span class="swatch weak"></span>weak evidence</span>
+      <span><span class="swatch none"></span>no measurable change</span>
+      <span>Colour strength is the change measured against how much that measure varies between worlds.</span>
+    </div>
+    <div class="scroller"><table class="hm" id="hm"></table></div>
+  </section>
+
+  <div class="two">
+    <section class="panel" aria-labelledby="ends-title">
+      <h2 id="ends-title">Today's rules vs every rule off</h2>
+      <p class="note">Averages over 20 worlds each, 90 days. The last block is the brief's own five standards, as the share of worlds that pass.</p>
+      <div class="scroller"><table class="ends" id="ends"></table></div>
+    </section>
+    <section class="panel" aria-labelledby="ix-title">
+      <h2 id="ix-title">Rules that change each other</h2>
+      <p class="note">An interaction means one rule's effect depends on whether another rule is on. The strongest twelve pairs, each shown on the measure where it matters most (averaged over every mix of the other rules).</p>
+      <div class="ix" id="ix"></div>
+    </section>
+  </div>
+
+  <section class="panel note" aria-labelledby="how-title">
+    <h2 id="how-title">How this was measured</h2>
+    <ul>
+      <li><strong>Across all combinations:</strong> 256 random on/off mixes of all 16 rules, 6 worlds each. The value is the average change from switching a rule on, whatever the other rules are doing, fitted together with every two-rule interaction.</li>
+      <li><strong>Knock-out:</strong> today's sim with one rule switched off, 20 worlds, compared world for world (same seeds) with today's sim. Shows what a rule adds when everything else is already on.</li>
+      <li><strong>Knock-in:</strong> every rule off except one, compared with every rule off. Shows what a rule can do on its own.</li>
+      <li>One island alone, 30-second ticks, radio noise stirred in as on a board. Each variant ran on a patched copy of the sim (<code>scripts/research/</code>); the real sim and firmware were not changed.</li>
+      <li>"No measurable change" means none showed up at this sample size. A rule may still have a small effect, or one that appears only in rare worlds. Landmarks and rare events (the brief's rules 03 and 04) were not measured.</li>
+    </ul>
+  </section>
+</div>
+<div id="tip" hidden></div>
+
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById('data').textContent);
+const GROUPS = { shape: 'Map shape', arcs: 'Arcs', motion: 'Motion', inner: 'Inner life', story: 'Story', brief: "Brief's standards" };
+const VERDICT = {
+  rebellion: ['work', 'Does the work'], realmCap: ['work', 'Does the work'], partition: ['work', 'Does the work'],
+  warBoredom: ['pair', 'Redundant pair'], exhaustionPeace: ['pair', 'Redundant pair'],
+  coalition: ['backup', 'Backup only'], govCap: ['backup', 'Weak'], phoenix: ['backup', 'Backup only'],
+  seasons: ['flavour', 'Flavour'], cultureDrift: ['flavour', 'Flavour'], resourceSinks: ['flavour', 'Flavour'],
+  decadence: ['none', 'No effect'], peaceBoredom: ['none', 'No effect'], peaceGuard: ['none', 'No effect'], siegeLimit: ['none', 'No effect'],
+  ageCycle: ['broken', 'Broken'],
+};
+const VERDICT_ORDER = ['work', 'pair', 'backup', 'flavour', 'none', 'broken'];
+const NAMES = {
+  govCap: 'Governing cap', coalition: 'Hegemon coalition', partition: 'Partition on succession', decadence: 'Decadence',
+  warBoredom: 'War boredom', peaceBoredom: 'Peace boredom', peaceGuard: 'Island peace guard', ageCycle: 'Dark / heroic / golden ages',
+  seasons: 'Global seasons', cultureDrift: 'Cultural drift', resourceSinks: 'Resource sinks', phoenix: 'Phoenix tribes',
+  rebellion: 'Rebellions', realmCap: 'Realm-count cap', exhaustionPeace: 'Exhaustion peace', siegeLimit: 'One siege per realm',
+};
+const VIEWS = {
+  screening: { strong: 5, weak: 3, note: `Average change from switching each rule on, over ${D.study.combos} random mixes of the others (${D.study.randomWorlds} worlds). The most general view.` },
+  knockOut: { strong: 4, weak: 2, note: 'What each rule adds to today\'s sim: today, minus today with that rule switched off (20 paired worlds).' },
+  knockIn: { strong: 4, weak: 2, note: 'What each rule does alone: only that rule on, minus every rule off (20 paired worlds).' },
+};
+let view = 'screening';
+let order = 'verdict';
+let showValues = false;
+
+const fmt = (x, d) => (x == null ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d));
+const plain = (x, d) => (x == null ? '–' : Number(x).toFixed(d));
+
+document.getElementById('facts').innerHTML = [
+  [`${(D.study.ofatWorlds + D.study.randomWorlds).toLocaleString()}`, 'simulated islands'],
+  [`${D.study.days}`, 'days each'],
+  ['16', 'rules'],
+  [`${D.metrics.length}`, 'measures'],
+  [`${D.study.variants + D.study.combos}`, 'rule combinations'],
+].map(([v, l]) => `<span><b>${v}</b> ${l}</span>`).join('');
+
+function rows() {
+  const keys = D.factors.map((f) => f.key);
+  if (order === 'brief') return keys;
+  return [...keys].sort((a, b) => VERDICT_ORDER.indexOf(VERDICT[a][0]) - VERDICT_ORDER.indexOf(VERDICT[b][0]));
+}
+
+function cellStyle(c, m) {
+  const v = VIEWS[view];
+  if (!c) return { cls: 'na', bg: '' };
+  const at = Math.abs(c.t);
+  if (at < v.weak || c.e === 0) return { cls: 'ns', bg: '' };
+  const z = Math.min(1, Math.abs(c.e) / (m.scale || 1));
+  const pct = Math.round(18 + 82 * z);
+  const pole = c.e > 0 ? 'var(--pos)' : 'var(--neg)';
+  const fill = `color-mix(in oklab, ${pole} ${pct}%, var(--mid))`;
+  if (at < v.strong) return { cls: 'weak', bg: `repeating-linear-gradient(135deg, ${fill} 0 3px, var(--mid) 3px 5px)`, pct };
+  return { cls: 'sig', bg: fill, pct };
+}
+
+function render() {
+  const grid = D[view];
+  const ms = D.metrics;
+  let head1 = '<tr><th></th>';
+  let last = null, span = 0;
+  const groupsRow = [];
+  ms.forEach((m) => { if (m.group !== last) { groupsRow.push([m.group, 1]); last = m.group; } else groupsRow.at(-1)[1]++; });
+  head1 += groupsRow.map(([g, n]) => `<th class="group" colspan="${n}">${GROUPS[g]}</th>`).join('') + '</tr>';
+  const head2 = '<tr><th></th>' + ms.map((m) => `<th class="col" scope="col" title="${m.help}"><span>${m.label}</span></th>`).join('') + '</tr>';
+  let body = '';
+  let prevV = null;
+  for (const k of rows()) {
+    const f = D.factors.find((x) => x.key === k);
+    const [vc, vl] = VERDICT[k];
+    const sep = order === 'verdict' && prevV !== null && prevV !== vc ? ' class="sep"' : '';
+    prevV = vc;
+    const aim = f.brief ? `<span class="aim">brief: ${f.brief}</span>` : '<span class="aim">added later</span>';
+    body += `<tr${sep}><th scope="row"><div class="rule-name">${NAMES[k]}</div><div class="rule-sub"><span class="chip ${vc}">${vl}</span>${aim}</div></th>`;
+    grid[k].forEach((c, mi) => {
+      const m = ms[mi];
+      const s = cellStyle(c, m);
+      const txt = showValues && s.cls !== 'ns' && s.cls !== 'na' ? fmt(c.e, m.digits) : '';
+      const ink = s.pct > 62 && s.cls === 'sig' ? 'color: var(--on-strong)' : 'color: var(--ink)';
+      body += `<td><div class="cell ${s.cls}" tabindex="0" data-k="${k}" data-m="${mi}" style="${s.bg ? `background:${s.bg};` : ''}${ink}">${txt}</div></td>`;
+    });
+    body += '</tr>';
+  }
+  document.getElementById('hm').innerHTML = `<thead>${head1}${head2}</thead><tbody>${body}</tbody>`;
+  document.getElementById('view-note').textContent = VIEWS[view].note;
+  document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === view)));
+}
+
+// Tooltip
+const tip = document.getElementById('tip');
+function showTip(el, x, y) {
+  const k = el.dataset.k, mi = Number(el.dataset.m);
+  const m = D.metrics[mi], c = D[view][k][mi];
+  if (!c) { tip.hidden = true; return; }
+  const v = VIEWS[view];
+  const at = Math.abs(c.t);
+  const strength = at >= v.strong ? 'clear evidence' : at >= v.weak ? 'weak evidence' : 'no measurable change';
+  let ctx = '';
+  if (view === 'knockOut') ctx = `today ${plain(c.on, m.digits)} · with it off ${plain(c.off, m.digits)}`;
+  else if (view === 'knockIn') ctx = `only this rule on ${plain(c.on, m.digits)} · every rule off ${plain(c.off, m.digits)}`;
+  else ctx = 'average over every mix of the other rules';
+  tip.innerHTML = `<div class="t-head">${NAMES[k]} on → ${m.label}</div><div class="t-num">${fmt(c.e, m.digits)}</div><div>${ctx}</div><div>${strength} (t = ${Math.abs(c.t) >= 99 ? '>99' : c.t.toFixed(1)})</div><div class="t-help">${m.help}</div>`;
+  tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  const px = Math.min(window.innerWidth - r.width - 12, x + 14);
+  const py = y + 14 + r.height > window.innerHeight ? y - r.height - 10 : y + 14;
+  tip.style.left = `${Math.max(8, px)}px`;
+  tip.style.top = `${Math.max(8, py)}px`;
+}
+const hm = document.getElementById('hm');
+hm.addEventListener('pointerover', (e) => { const el = e.target.closest('.cell'); if (el) showTip(el, e.clientX, e.clientY); });
+hm.addEventListener('pointermove', (e) => { const el = e.target.closest('.cell'); if (el) showTip(el, e.clientX, e.clientY); });
+hm.addEventListener('pointerleave', () => { tip.hidden = true; });
+hm.addEventListener('focusin', (e) => { const el = e.target.closest('.cell'); if (el) { const r = el.getBoundingClientRect(); showTip(el, r.right, r.bottom); } });
+hm.addEventListener('focusout', () => { tip.hidden = true; });
+
+// Controls
+const HASH = { screening: 'combinations', knockOut: 'knock-out', knockIn: 'knock-in' };
+document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => { view = b.dataset.view; try { history.replaceState(null, '', `#${HASH[view]}`); } catch (e) {} render(); }));
+document.getElementById('show-values').addEventListener('change', (e) => { showValues = e.target.checked; render(); });
+document.getElementById('row-order').addEventListener('change', (e) => { order = e.target.value; render(); });
+function fromHash() { const h = location.hash.slice(1); const v = Object.keys(HASH).find((k) => HASH[k] === h); if (v) view = v; }
+window.addEventListener('hashchange', () => { fromHash(); render(); });
+fromHash();
+render();
+
+// Today vs every rule off
+(function ends() {
+  let html = '<thead><tr><th>Measure</th><th class="num">Today</th><th class="num">Every rule off</th></tr></thead><tbody>';
+  let last = null;
+  D.metrics.forEach((m, i) => {
+    if (m.group !== last) { html += `<tr class="g"><td colspan="3">${GROUPS[m.group]}</td></tr>`; last = m.group; }
+    const e = D.ends[i];
+    if (m.group === 'brief') {
+      const bar = (x, cls) => `<span class="passbar ${cls}" style="width:${Math.round(x * 60)}px"></span>${Math.round(x * 100)}%`;
+      html += `<tr><td title="${m.help}">${m.label}</td><td class="num">${bar(e.today, 'today')}</td><td class="num">${bar(e.off, 'off')}</td></tr>`;
+    } else {
+      html += `<tr><td title="${m.help}">${m.label}</td><td class="num">${plain(e.today, m.digits)}</td><td class="num">${plain(e.off, m.digits)}</td></tr>`;
+    }
+  });
+  document.getElementById('ends').innerHTML = html + '</tbody>';
+})();
+
+// Interactions: the strongest pair per measure, then the rest, top 12
+(function interactions() {
+  const seen = new Set();
+  const pick = [];
+  for (const x of D.interactions) { const key = `${x.a}|${x.b}`; if (!seen.has(key)) { seen.add(key); pick.push(x); } if (pick.length >= 12) break; }
+  document.getElementById('ix').innerHTML = pick.map((x) => {
+    const m = D.metrics[x.metric];
+    // Effect of switching A on = main effect +/- the interaction, depending on whether B is on.
+    let a = x.a, b = x.b;
+    const ma = D.screening[a][x.metric]?.e ?? 0, mb = D.screening[b][x.metric]?.e ?? 0;
+    if (Math.abs(mb) > Math.abs(ma)) { [a, b] = [b, a]; }
+    const main = D.screening[a][x.metric]?.e ?? 0;
+    const withB = main + x.e, withoutB = main - x.e;
+    return `<div class="ix-row"><span class="pair">${NAMES[a]} × ${NAMES[b]}</span><span class="val">t = ${Math.abs(x.t).toFixed(0)}</span><span class="what">${NAMES[a]} changes ${m.label.toLowerCase()} by <b>${fmt(withB, m.digits)}</b> when ${NAMES[b].toLowerCase()} is on, and by <b>${fmt(withoutB, m.digits)}</b> when it is off.</span></div>`;
+  }).join('');
+})();
+</script>

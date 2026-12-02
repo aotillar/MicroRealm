@@ -16,7 +16,7 @@
 
 ## The scale the designer cares about
 
-- **About a month.** The point of the project is what happens when a world in a pocket is left to evolve for a long time (the inspiration is the car-battery world from *Rick and Morty*).
+- **A long time, open-ended.** "About a month" was given as an example of scale, not a limit: a world may run for months. The point of the project is what happens when a world in a pocket is left to evolve for a long time (the inspiration is the car-battery world from *Rick and Morty*).
 - **Irregular visits.** Sometimes daily, sometimes forgotten for weeks and then "I wonder how this is doing". The world always runs in the background. A visit is 5–10 minutes, ideally on a phone, or at the desktop through the base every day or two.
 - **Macro over micro, with the micro kept.** After a month the designer would want:
   - a timelapse, or a historical map

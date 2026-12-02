@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 1: Pacing (branch phase1-pacing, ready to merge apart from 1.4) then Phase 2: Reading the World",
-  "next_action": "Phase 1, 1.16: flash all islands --fresh then the base --fresh, check the base island picker and catch-up clock times, pull after a night, save new hardware tapes and un-skip tests/networked_replay.test.js.",
+  "next_action": "Phase 1, 1.18: realignment review with the designer on the before/after page, choose the rule set to port to the real JS + C++ sim (firmware changes need the designer's OK).",
   "blocked_by": null,
   "milestones": [
     {
@@ -45,11 +45,11 @@
     }
   ],
   "recent_changes": [
-    "Wrote docs/reading-the-world-design-notes.md: findings from a design conversation on why the worlds don't yet hold the designer (month scale, carrier/experimenter/fan, watch-only); no tasks.",
-    "Did 2.14 (clock skips Genesis catch-ups), 3.12 (base island picker in the dashboard), 1.17 (winner's decisive battle now fires ~4/day, JS+C++), 2.17 (expedition lines say who won; <1% and slow-siege wording; chainOf sentinel fix), and a simulated week preview for 2.13.",
-    "1.14 walls capped at 120 + exhaustion per lost province + home retakes salience 7 (map no longer freezes by day 3); 1.15 per-peer expedition turn persisted in the peer table.",
-    "2.15 folds repeated news from abroad into counted lines; 2.16 gives every province a unique name; tape_report times anchored to the pull's snapshot.",
-    "First 32 h on the 1.3/1.12/1.13 rules: three boards replay exactly, new hardware fixtures c5/wroom_neighbour_rules, rising odds fixed for 1.3, tasks 1.14 tug-of-war, 1.15 one-neighbour expeditions, 2.15, 2.16 added.",
-    "Verified 3.13 on hardware: a power-cycled base got the time back from the islands (no PC clock)."
+    "Committed the long-run research bench (scripts/research, incl. page builder) and the 1.18 research log.",
+    "Ran the rule matrix on the reconnected rule set (v2) and published a before/after comparison page (1.18).",
+    "Research: fixed the heroic-age massacre (bonus only vs bigger realms), calibrated economy costs, and ran the full reconnected rule set for a simulated year: cycles keep turning, realms live ~89 days (1.18).",
+    "Research round plaster1: reconnected coalition, decadence-to-partition and a relative age cycle on the assimilation base; every rule now does something measurable (1.18).",
+    "Research: culture-based assimilation (crown culture from the capital, provinces matching it become core) with the brief's snowball brakes off gives rising and falling empires over 180 days with long-lived realms; economy costs make empires bigger (1.18).",
+    "Economy research rounds econ1-3: war chest and slow levy regrowth make gold and manpower bind; manpower-based battle strength raises conquest but turns into churn (realm life 34 -> 4-6 days) because conquered land never assimilates (1.18)."
   ]
 }
