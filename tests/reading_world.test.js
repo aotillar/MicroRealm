@@ -367,3 +367,21 @@ test('2.11 "now" facts are only told of a realm that still holds its slot', asyn
   assert.ok(gone > 0 && kept > 0, `both cases seen (${gone} gone, ${kept} kept)`);
   assert.match(factSentences({ type: 0, actorA: 'A', actorB: 'B', provA: 1, provB: 4 }, 1, 5).join(' '), /only 1 province against/);
 });
+
+test('regnal numbers count earlier rulers of the line with the same name, past XVI', async () => {
+  const { romanNumeral, regnalNumber } = await import('../src/chronicler/names.js');
+  assert.equal(romanNumeral(4), 'IV');
+  assert.equal(romanNumeral(19), 'XIX');
+  assert.equal(romanNumeral(255), 'CCLV');
+  const seed = 0xBEEF;
+  let maxNumber = 0;
+  for (let gen = 1; gen <= 120; gen++) {
+    const n = regnalNumber(seed, gen);
+    maxNumber = Math.max(maxNumber, n);
+    assert.ok(n >= 1 && n <= gen);
+  }
+  assert.equal(regnalNumber(seed, 1), 1, 'the founder is always the first of the name');
+  // 32 names over 120 rulers: numbers go past I but nowhere near the generation.
+  assert.ok(maxNumber > 1 && maxNumber < 20, `max regnal number ${maxNumber}`);
+  assert.equal(regnalNumber(seed, 300), regnalNumber(seed, 255), 'the line stops counting at 255');
+});

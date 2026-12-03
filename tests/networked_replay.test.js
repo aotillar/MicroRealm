@@ -19,14 +19,15 @@ function replayCrc(seed, boardId, records, tick) {
 }
 
 for (const [name, why] of [
-  // Recorded 2026-11-29..12-01 on the 1.3 / 1.12 / 1.13 rules: three islands and the base
-  // side by side for 32 h, pulled from the base (a rules change means new tapes, decision 1.10).
-  ['c5_neighbour_rules', 'a fresh C5 island catches up 3,240 ticks, then lives 32 h beside two WROOMs (748 packets)'],
-  ['wroom_neighbour_rules', 'a fresh WROOM island catches up, then lives 32 h beside the C5 and another WROOM (744 packets)'],
+  // Recorded 2026-12-02 on the long-run rules (1.20 / 1.22, commit 86758a0): three islands
+  // flashed fresh at 00:50 beside a fresh base, pulled 9.7 h later. Each made one 120-tick
+  // catch-up near tick 720 (an hour-boundary straddle between same-age islands, tasks.md 1.23).
+  ['c5_longrun_rules', 'a fresh C5 island lives 9.7 h beside two fresh WROOMs (198 packets, one catch-up)'],
+  ['wroom_longrun_rules', 'a fresh WROOM island lives 9.7 h beside the C5 and another WROOM (199 packets, one catch-up)'],
 ]) {
-  // Lived under the rules before 1.14 / 1.15 (2026-12-01), so they no longer replay
-  // (decision 1.10). Replaced by tapes from the reflashed boards.
-  test(`hardware tape ${name} replays exactly: ${why}`, { skip: 'recorded under the rules before 1.14/1.15; awaiting tapes from the reflashed boards' }, () => {
+  // Their catch-up ran under the rule before 1.24 (a full hour per hour of gap), so they no
+  // longer replay (decision 1.10). Replaced by tapes from the boards reflashed with 1.24.
+  test(`hardware tape ${name} replays exactly: ${why}`, { skip: 'recorded before the 1.24 catch-up fix; awaiting tapes from the reflashed boards' }, () => {
     const t = readTapeFile(JSON.parse(readFileSync(new URL(`../scripts/soak/${name}.json`, import.meta.url), 'utf8')));
     assert.ok(t.records.some((r) => r.type === TapeRecordType.PACKET), 'tape has packets');
     const { crc } = replayCrc(t.seed, t.boardId, t.records, t.tick);

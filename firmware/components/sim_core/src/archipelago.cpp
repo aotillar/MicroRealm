@@ -562,7 +562,10 @@ void ArchipelagoNode::handle_beacon(uint32_t src_board_id, uint16_t seq_num, int
       remote_age_hr > local_age_hr) {
     const uint32_t gap_hr = remote_age_hr - local_age_hr;
     const uint32_t era_pulse = static_cast<uint32_t>(engine_.config.anti_stagnation.era_pulse_ticks);
-    const uint32_t raw_ticks = gap_hr * era_pulse;
+    // A beacon's age is known only to the hour, so a one-hour gap may be a single tick
+    // (two islands of the same age either side of an hour mark). Catch up all but the
+    // last hour: never past the elder, and same-age islands don't jump (tasks.md 1.24).
+    const uint32_t raw_ticks = (gap_hr - 1u) * era_pulse;
     const uint32_t catch_up_ticks =
         raw_ticks > max_catch_up_ticks ? max_catch_up_ticks : raw_ticks;
     peer_catch_up_done_[uslot] = 1u;

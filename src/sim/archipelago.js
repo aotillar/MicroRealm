@@ -676,7 +676,10 @@ export class ArchipelagoNode {
     ) {
       const gapHr = remoteAgeHr - localAgeHr;
       const eraPulse = this.engine.config.anti_stagnation.era_pulse_ticks;
-      const rawTicks = gapHr * eraPulse;
+      // A beacon's age is known only to the hour, so a one-hour gap may be a single tick
+      // (two islands of the same age either side of an hour mark). Catch up all but the
+      // last hour: never past the elder, and same-age islands don't jump (tasks.md 1.24).
+      const rawTicks = (gapHr - 1) * eraPulse;
       const catchUpTicks = rawTicks > this.maxCatchUpTicks ? this.maxCatchUpTicks : rawTicks;
       this._peerCatchUpDone[slot] = 1;
 

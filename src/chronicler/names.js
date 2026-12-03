@@ -342,10 +342,6 @@ const MONARCH_TITLES_BY_IDEOLOGY = [
   ['Imperator', 'Empress'],
 ];
 
-const ROMAN_NUMERALS = [
-  '', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X',
-  'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI',
-];
 
 const REGION_ONSETS = [
   'Red', 'Oak', 'Mist', 'Grey', 'Gold', 'Black', 'White', 'Salt',
@@ -384,9 +380,39 @@ const LANDMARK_MODIFIERS = [
   'Iron', 'Red', 'Starlit', 'Sovereign',
 ];
 
-function romanNumeral(n) {
-  const idx = Math.max(1, Math.min(ROMAN_NUMERALS.length - 1, n | 0));
-  return ROMAN_NUMERALS[idx] || String(idx);
+const ROMAN_STEPS = [
+  [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
+  [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
+];
+
+export function romanNumeral(n) {
+  let v = Math.max(1, n | 0);
+  let out = '';
+  for (const [value, glyphs] of ROMAN_STEPS) {
+    while (v >= value) { out += glyphs; v -= value; }
+  }
+  return out;
+}
+
+// A ruler's given name comes from the realm's own seed and their place in the line, so every
+// earlier ruler of the line can be named from the WorldState alone (rulerNameSeed is re-rolled
+// at each succession). Even indices of MONARCH_GIVEN_NAMES are men's names, odd are women's.
+function givenNameIndex(nameSeed, gen) {
+  return hashCombine((nameSeed >>> 0) ^ 0x7E6A1D5B, gen) % MONARCH_GIVEN_NAMES.length;
+}
+
+/**
+ * Regnal number the way real lines count: how many rulers of this line, up to and including
+ * this one, have borne the same given name (Isolde I, Nadia I, Isolde II). Before 2026-12-02
+ * it was the generation itself, capped at XVI. The line's count stops at 255 (dynasty_gen is
+ * a byte), so rulers past the 255th keep the 255th's name and number.
+ */
+export function regnalNumber(nameSeed, gen) {
+  const g = Math.max(1, Math.min(255, gen | 0));
+  const mine = givenNameIndex(nameSeed, g);
+  let n = 0;
+  for (let k = 1; k <= g; k++) if (givenNameIndex(nameSeed, k) === mine) n++;
+  return n;
 }
 
 /**
@@ -471,17 +497,16 @@ export function getMonarchTitleAndName(stateView, factionId) {
   if (!stateView || factionId < 0 || factionId >= FACTION_COUNT) {
     return 'Unknown Sovereign';
   }
-  const rulerSeed = stateView.getFactionRulerNameSeed(factionId);
   const nameSeed = stateView.getFactionNameSeed(factionId);
   const ideology = stateView.getFactionIdeology(factionId) % MONARCH_TITLES_BY_IDEOLOGY.length;
   const gen = Math.max(1, stateView.getFactionDynastyGen(factionId));
 
-  const h = hashCombine(rulerSeed, factionId * 31 + gen);
   const titles = MONARCH_TITLES_BY_IDEOLOGY[ideology];
-  const title = titles[h & 1];
-  const given = MONARCH_GIVEN_NAMES[(h >>> 4) % MONARCH_GIVEN_NAMES.length];
+  const gi = givenNameIndex(nameSeed, Math.min(255, gen));
+  const title = titles[gi & 1];
+  const given = MONARCH_GIVEN_NAMES[gi];
   const dynasty = getDynastyName(nameSeed);
-  return `${title} ${given} ${romanNumeral(gen)} of ${dynasty}`;
+  return `${title} ${given} ${romanNumeral(regnalNumber(nameSeed, gen))} of ${dynasty}`;
 }
 
 /**

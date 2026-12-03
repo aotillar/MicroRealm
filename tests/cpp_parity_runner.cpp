@@ -73,7 +73,7 @@ bool verify_chronicle_cursor_resume(uint32_t seed) {
 bool verify_archipelago_smoke() {
   SimEngine eng_a;
   eng_a.init(1001u, 0x5443000Au);
-  eng_a.run_ticks(120u);
+  eng_a.run_ticks(240u); // two hours: a young island catches up all but the last (tasks.md 1.24)
 
   struct Capture {
     uint8_t pkt[ARCHIPELAGO_PACKET_MAX_SIZE]{};

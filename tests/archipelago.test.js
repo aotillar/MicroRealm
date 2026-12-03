@@ -253,9 +253,10 @@ test('2b. Headless Genesis Catch-Up fast-forwards 0h Board B when receiving 72h 
 
   const stats = node.getStats();
   assert.equal(stats.catchUpCount, 1);
-  assert.equal(stats.catchUpTicksApplied, 72 * 120);
-  assert.equal(engine.state.getTick(), 8640);
-  assert.ok(engine.state.getWorldAgeHr() >= 72);
+  // All but the last hour: a beacon's age is known only to the hour (tasks.md 1.24).
+  assert.equal(stats.catchUpTicksApplied, 71 * 120);
+  assert.equal(engine.state.getTick(), 8520);
+  assert.ok(engine.state.getWorldAgeHr() >= 71);
 });
 
 test('2c. Trans-oceanic attrition + home-turf bonus prevent instant annexation and trigger Δtech² reverse-engineering', async () => {
@@ -482,8 +483,8 @@ test('3. End-to-end 72h Board A + fresh Board B contact integration over Virtual
   assert.equal(statusA.peers.length, 1);
   assert.equal(statusB.peers.length, 1);
   assert.equal(statusB.simStats.catchUpCount, 1);
-  assert.equal(statusB.simStats.catchUpTicksApplied, 8640);
-  assert.ok(driverB.getStateView().getWorldAgeHr() >= 72);
+  assert.equal(statusB.simStats.catchUpTicksApplied, 71 * 120); // all but the last hour (1.24)
+  assert.ok(driverB.getStateView().getWorldAgeHr() >= 71);
   assert.ok(driverB.getStateView().getActiveFactions() >= 3);
   assert.ok(statusA.simStats.missionsSent > 0 && statusB.simStats.missionsSent > 0);
   assert.ok(statusA.simStats.culturePlaguesReceived > 0);

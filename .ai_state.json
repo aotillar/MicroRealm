@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 1: Pacing (branch phase1-pacing, ready to merge apart from 1.4) then Phase 2: Reading the World",
-  "next_action": "Phase 1, 1.23: with the designer at the boards, flash every island --fresh, then the base --fresh, and run 1.16's checks; then Phase 2 presentation at month scale.",
+  "next_action": "Phase 1, 1.23: after the night, espciv pull; new hardware tapes (un-skip), 1.16's checks, island picker; then the Phase 2 realignment.",
   "blocked_by": null,
   "milestones": [
     {
@@ -45,11 +45,11 @@
     }
   ],
   "recent_changes": [
-    "Ported the long-run rules to C++ (bit-exact parity, sea-lane and peer-table tests), replaced the megastate soak invariant with a rule-bounded 'no hegemon out of reach' check, all three firmware builds clean (1.22).",
-    "Ported the long-run rules (1.18 candidate) to the JS sim on branch phase1-longrun: reproduces the bench bit for bit over 24 worlds x a year; soak 100/100 with story density reported only; C++ parity pending 1.22; month-long world saved for the designer (1.20).",
-    "v3.3: rot by conquest gives empires that form (~2/yr) and fall with inner causes (low legitimacy, rot, empty treasury); toll truce replaces the last cooldown safely; candidate @v33conquest+truceByToll (1.18).",
-    "Designer: rates are fine, outcome-fitted durations are not; built rot-while-dominant, rot-by-conquest and a toll-based truce; started v33-365d (1.18).",
-    "Cooldowns one at a time on v3.2-fair: six replacements are safe; truce-until-both-recover raises extinctions and shortens realm lives (1.18).",
-    "v3.2 round: moving where rot starts brings empires back but rot stops draining legitimacy (knife edge at decadence 96); cooldown bundle raises extinctions on this base; running cooldowns one at a time (1.18)."
+    "1.25: board photos in the README; committed and publishing aotillar/MicroRealm (noreply history).",
+    "Regnal numbers count same-named rulers of the line (no XVI cap) and titles follow the name; README screenshots retaken.",
+    "1.25: README, MIT license, MicroRealm screenshots and banner, dashboard renamed; history scanned clean apart from the author email.",
+    "Reflashed all three islands and the base --fresh with the 1.24 catch-up fix; old worlds saved first.",
+    "1.24 built: catch-up takes all but the last hour (JS + C++), tests, soak 10/10, all three firmware builds.",
+    "1.23 overnight pull: all three fresh worlds replay exactly, new hardware tapes un-skipped (78/78), clock reads right; found same-age islands jump an hour on catch-up (1.24)."
   ]
 }

@@ -170,10 +170,13 @@ function runPair(pairIdx, seedA, seedB, elderHours, contactTicks, config) {
   const statsB = nodeB.getStats();
 
   // Check all 5 Phase 3 invariants
+  // The young island catches up all but the elder's last hour: a beacon's age is known
+  // only to the hour (tasks.md 1.24).
+  const catchUpWanted = elderTicks - eraPulse;
   const inv1CatchUp =
     catchUpObserved &&
-    statsB.catchUpTicksApplied >= elderTicks &&
-    engineB.state.getWorldAgeHr() >= elderHours;
+    statsB.catchUpTicksApplied >= catchUpWanted &&
+    engineB.state.getWorldAgeHr() >= elderHours - 1;
 
   const inv2Survival =
     minActiveFactionsB > 0 &&
@@ -212,7 +215,7 @@ function runPair(pairIdx, seedA, seedB, elderHours, contactTicks, config) {
   const failures = [];
   if (!inv1CatchUp) {
     failures.push(
-      `Inv1(GenesisCatchUp): catchUpTicks=${statsB.catchUpTicksApplied} (need >=${elderTicks}), ageHrB=${engineB.state.getWorldAgeHr()}`
+      `Inv1(GenesisCatchUp): catchUpTicks=${statsB.catchUpTicksApplied} (need >=${catchUpWanted}), ageHrB=${engineB.state.getWorldAgeHr()}`
     );
   }
   if (!inv2Survival) {
