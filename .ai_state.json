@@ -45,11 +45,11 @@
     }
   ],
   "recent_changes": [
+    "1.25 done: published https://github.com/aotillar/MicroRealm (public, noreply history, README with screenshots and board photos).",
     "1.25: board photos in the README; committed and publishing aotillar/MicroRealm (noreply history).",
     "Regnal numbers count same-named rulers of the line (no XVI cap) and titles follow the name; README screenshots retaken.",
     "1.25: README, MIT license, MicroRealm screenshots and banner, dashboard renamed; history scanned clean apart from the author email.",
     "Reflashed all three islands and the base --fresh with the 1.24 catch-up fix; old worlds saved first.",
-    "1.24 built: catch-up takes all but the last hour (JS + C++), tests, soak 10/10, all three firmware builds.",
-    "1.23 overnight pull: all three fresh worlds replay exactly, new hardware tapes un-skipped (78/78), clock reads right; found same-age islands jump an hour on catch-up (1.24)."
+    "1.24 built: catch-up takes all but the last hour (JS + C++), tests, soak 10/10, all three firmware builds."
   ]
 }
