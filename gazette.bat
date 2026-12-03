@@ -1,5 +1,5 @@
 @echo off
-rem Tiny Civilizations - start the Gazette / dashboard on http://localhost:8000
+rem MicroRealm - start the Gazette / dashboard on http://localhost:8000
 rem Double-click to run. Close this window (or press Ctrl+C) to stop the server.
 rem Use Chrome or Edge: "Connect ESP32" needs Web Serial.
 
@@ -24,7 +24,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo Tiny Civilizations Gazette: http://localhost:%PORT%/
+echo MicroRealm Gazette: http://localhost:%PORT%/
 echo Close this window to stop the server.
 start "" "http://localhost:%PORT%/"
 python -m http.server %PORT% --bind 127.0.0.1
