@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 1: Pacing (branch phase1-pacing, ready to merge apart from 1.4) then Phase 2: Reading the World",
-  "next_action": "Phase 1, 1.23: after the night, espciv pull; new hardware tapes (un-skip), 1.16's checks, island picker; then the Phase 2 realignment.",
+  "next_action": "Phase 1, 1.23: the designer presses Connect ESP32 with the base on USB to check the island picker (3.12); then read the Long View and 1.21, and the Phase 2 realignment",
   "blocked_by": null,
   "milestones": [
     {
@@ -45,11 +45,11 @@
     }
   ],
   "recent_changes": [
+    "1.23 pull after 28 h on 1.24: all three replay exactly, no catch-up, new hardware tapes un-skipped (83/83); 1.16 and 1.24 done.",
+    "2.18 built: the Long View card (since your visit, ages by the largest realm with turmoil folded, map on any hour or by churn, records, a followed realm's heir); wars of fallen realms now end.",
+    "2.18 proposed: a long view of a world (ages, historical map, records, since your visit, a followed realm), from month-v33's numbers.",
     "1.25 done: published https://github.com/aotillar/MicroRealm (public, noreply history, README with screenshots and board photos).",
     "1.25: board photos in the README; committed and publishing aotillar/MicroRealm (noreply history).",
-    "Regnal numbers count same-named rulers of the line (no XVI cap) and titles follow the name; README screenshots retaken.",
-    "1.25: README, MIT license, MicroRealm screenshots and banner, dashboard renamed; history scanned clean apart from the author email.",
-    "Reflashed all three islands and the base --fresh with the 1.24 catch-up fix; old worlds saved first.",
-    "1.24 built: catch-up takes all but the last hour (JS + C++), tests, soak 10/10, all three firmware builds."
+    "Regnal numbers count same-named rulers of the line (no XVI cap) and titles follow the name; README screenshots retaken."
   ]
 }

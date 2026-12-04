@@ -19,19 +19,18 @@ function replayCrc(seed, boardId, records, tick) {
 }
 
 for (const [name, why] of [
-  // Recorded 2026-12-02 on the long-run rules (1.20 / 1.22, commit 86758a0): three islands
-  // flashed fresh at 00:50 beside a fresh base, pulled 9.7 h later. Each made one 120-tick
-  // catch-up near tick 720 (an hour-boundary straddle between same-age islands, tasks.md 1.23).
-  ['c5_longrun_rules', 'a fresh C5 island lives 9.7 h beside two fresh WROOMs (198 packets, one catch-up)'],
-  ['wroom_longrun_rules', 'a fresh WROOM island lives 9.7 h beside the C5 and another WROOM (199 packets, one catch-up)'],
+  // Recorded 2026-12-02/03 on the long-run rules with the 1.24 catch-up fix: three islands
+  // flashed fresh at 16:38 beside a fresh base, pulled 28 h later. Same-age islands, so no
+  // catch-up at all (1.24); the C5 was unplugged once and has a Long Night at tick 203.
+  ['c5_longrun_rules', 'a fresh C5 island lives 28 h beside two fresh WROOMs (642 packets, a Long Night, no catch-up)'],
+  ['wroom_longrun_rules', 'a fresh WROOM island lives 28 h beside the C5 and another WROOM (646 packets, no catch-up)'],
 ]) {
-  // Their catch-up ran under the rule before 1.24 (a full hour per hour of gap), so they no
-  // longer replay (decision 1.10). Replaced by tapes from the boards reflashed with 1.24.
-  test(`hardware tape ${name} replays exactly: ${why}`, { skip: 'recorded before the 1.24 catch-up fix; awaiting tapes from the reflashed boards' }, () => {
+  test(`hardware tape ${name} replays exactly: ${why}`, () => {
     const t = readTapeFile(JSON.parse(readFileSync(new URL(`../scripts/soak/${name}.json`, import.meta.url), 'utf8')));
     assert.ok(t.records.some((r) => r.type === TapeRecordType.PACKET), 'tape has packets');
-    const { crc } = replayCrc(t.seed, t.boardId, t.records, t.tick);
+    const { crc, replay } = replayCrc(t.seed, t.boardId, t.records, t.tick);
     assert.equal(crc, t.worldState.computeCrc32() >>> 0);
+    assert.equal(replay.catchUps.length, 0, 'same-age islands never catch up (1.24)');
   });
 }
 
