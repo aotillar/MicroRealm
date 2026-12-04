@@ -37,6 +37,8 @@ import { buildBiography } from '../chronicler/biography.js';
 import { buildClockMapper } from '../chronicler/chronicle.js';
 import { describeBaseIsland } from '../chronicler/abroad.js';
 import { buildTimelapseFrames, createTimelapseStateProxy } from './timelapse.js';
+import { buildLongView } from '../chronicler/long_view.js';
+import { renderLongViewHtml, drawLongViewMap } from './long_view.js';
 import { renderDashboardSparklines } from './sparklines.js';
 import {
   ChronicleArchiveStore,
@@ -213,6 +215,9 @@ export async function initDashboard() {
   let worldHistory = null;
   let worldLineage = null; // realm families and dynasties (tasks.md 2.8)
   let selectedRealmKey = null;
+  // The long view (tasks.md 2.18): the selected age, the map's hour and mode, and each world's
+  // last visit as it stood when this page first saw the world (so a rebuild keeps it).
+  const lvState = { view: null, selectedAge: -1, frameIndex: 0, mapMode: 'owners', sinceByWorld: new Map() };
   // Your own names for other islands (islands.json next to index.html, optional; tasks.md 2.10).
   let islandLabels = null;
   fetch(new URL('../../islands.json', import.meta.url)).then((r) => (r.ok ? r.json() : null)).then((j) => { islandLabels = j; }).catch(() => {});
@@ -618,6 +623,11 @@ export async function initDashboard() {
     const rb = getEl('realm-bio-body');
     if (rb) rb.innerHTML = '<span class="mono-meta">Build from the tape (Across the Days) to read every realm\'s story, its rulers and its family tree.</span>';
     uiState.backIssue = -1;
+    lvState.view = null;
+    const lvb = getEl('lv-body');
+    if (lvb) lvb.innerHTML = '<span class="mono-meta">Build from the tape (Across the Days) to see this world\'s ages, its records and its map on any day.</span>';
+    const lvs = getEl('lv-status');
+    if (lvs) lvs.textContent = 'The whole life of this world at a glance';
     const st = getEl('history-status');
     if (st) st.textContent = 'Rebuilt from seed + tape, the way the board lived it';
     const pw = getEl('history-power');
@@ -698,6 +708,91 @@ export async function initDashboard() {
     `;
   }
 
+  // --- The long view (tasks.md 2.18) ---
+  const visitStorageKey = (h) => `microrealm_visit_${formatHexU32(h.state.getBoardId())}_${formatHexU32(h.seed)}`;
+
+  // The last visit to this world, kept in the browser; this page's first look at the world
+  // becomes the next visit's "since".
+  function noteVisit(h) {
+    const key = visitStorageKey(h);
+    if (!lvState.sinceByWorld.has(key)) {
+      let prev = null;
+      try {
+        const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && Number.isInteger(parsed.tick)) prev = parsed.tick;
+      } catch (_) {}
+      // ?since=DAY pretends the last visit was that morning (to see the panel without waiting).
+      const sinceDay = Number(new URLSearchParams(location.search).get('since'));
+      if (sinceDay > 0) prev = (sinceDay - 1) * 2880;
+      lvState.sinceByWorld.set(key, prev);
+    }
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(key, JSON.stringify({ tick: h.tick, at: Date.now() }));
+    } catch (_) {}
+  }
+
+  function historyClock() {
+    return buildClockMapper(
+      typeof activeDriver.getTapeRecords === 'function' ? activeDriver.getTapeRecords() ?? [] : [],
+      worldHistory.tick,
+      worldHistory.nowEpochMs,
+      30,
+      worldHistory.catchUps
+    );
+  }
+
+  function followKeyNow() {
+    const t = uiState.followTarget;
+    return t && Number.isInteger(t.slot) && t.nameSeed !== undefined ? `${t.slot}:${t.nameSeed >>> 0}` : null;
+  }
+
+  function renderLongView() {
+    const body = getEl('lv-body');
+    if (!body || !worldHistory || !worldLineage) return;
+    const h = worldHistory;
+    const sinceTick = lvState.sinceByWorld.get(visitStorageKey(h)) ?? null;
+    const followKey = followKeyNow();
+    const view = buildLongView(h, worldLineage, { sinceTick, followKey });
+    lvState.view = view;
+    const clock = historyClock();
+    const fmtMap = (t) => `Day ${Math.floor(Math.max(0, t - 1) / 2880) + 1} · ${clock.formatTickTime(t)}`;
+    body.innerHTML = renderLongViewHtml(view, h, { selectedAge: lvState.selectedAge, followKey, frameIndex: lvState.frameIndex, mapMode: lvState.mapMode });
+    const lvs = getEl('lv-status');
+    if (lvs) lvs.textContent = `Day ${Math.floor(Math.max(0, h.tick - 1) / 2880) + 1} of this world · ${view.realmsAlive} realms · ${view.wars} wars in all`;
+    drawLongViewMap(getEl('lv-map-canvas'), mesh, h.state, h, view, { frameIndex: lvState.frameIndex, mapMode: lvState.mapMode, fmtTick: fmtMap, captionEl: getEl('lv-map-caption') });
+  }
+
+  function redrawLongViewMap() {
+    if (!worldHistory || !lvState.view) return;
+    const clock = historyClock();
+    drawLongViewMap(getEl('lv-map-canvas'), mesh, worldHistory.state, worldHistory, lvState.view, {
+      frameIndex: lvState.frameIndex, mapMode: lvState.mapMode,
+      fmtTick: (t) => `Day ${Math.floor(Math.max(0, t - 1) / 2880) + 1} · ${clock.formatTickTime(t)}`, captionEl: getEl('lv-map-caption'),
+    });
+  }
+
+  function frameIndexAt(tick) {
+    const frames = worldHistory?.frames ?? [];
+    let best = 0;
+    for (let i = 0; i < frames.length; i++) { if (frames[i].tick <= tick) best = i; else break; }
+    return best;
+  }
+
+  function followRealmKey(key) {
+    const realm = worldLineage?.realms.get(key);
+    const meta = getWorldMeta();
+    if (!realm) return;
+    uiState.followTarget = { slot: realm.slot, nameSeed: realm.nameSeed >>> 0, name: realm.name };
+    if (meta) {
+      uiState.followWorldKey = getFollowStorageKey(meta);
+      saveFollowTarget(meta, uiState.followTarget);
+    }
+    syncFollowSelect(activeDriver.getStateView());
+    renderGazette(true);
+    renderLongView();
+  }
+
   function renderHistoryCharts() {
     if (!worldHistory) return;
     const sel = uiState.backIssue >= 0 ? worldHistory.editions[uiState.backIssue] : null;
@@ -742,6 +837,17 @@ export async function initDashboard() {
       syncArchiveControls();
       worldLineage = buildLineage({ ledger: h.ledger, events: h.events, stateView: h.state });
       renderRealmPicker();
+      noteVisit(h);
+      lvState.selectedAge = -1;
+      lvState.frameIndex = Math.max(0, (h.frames?.length ?? 1) - 1);
+      // ?lvmap=churn opens the long view's map on how often each province changed hands, and
+      // ?follow=NAME follows the first realm whose name contains NAME (for screenshots).
+      const qs = new URLSearchParams(location.search);
+      if (qs.get('lvmap') === 'churn') lvState.mapMode = 'churn';
+      const fq = qs.get('follow')?.toLowerCase();
+      const fr = fq ? [...worldLineage.realms.values()].find((r) => r.name.toLowerCase().includes(fq)) : null;
+      if (fr && followKeyNow() !== fr.key) followRealmKey(fr.key);
+      else renderLongView();
     } catch (err) {
       if (st) st.textContent = `Could not rebuild the history: ${err?.message || err}`;
       console.error('[TinyCiv] history build failed', err);
@@ -1495,8 +1601,57 @@ export async function initDashboard() {
         saveFollowTarget(meta, uiState.followTarget);
       }
       renderGazette(true);
+      renderLongView();
     });
   }
+
+  // The long view's clicks: an age, a great event or record (the map at that hour), the map's
+  // mode, following a realm; the scrubber redraws only the map.
+  const lvBody = getEl('lv-body');
+  if (lvBody) {
+    lvBody.addEventListener('click', (e) => {
+      const t = e.target;
+      const ageEl = t.closest?.('[data-age]');
+      const tickEl = t.closest?.('[data-tick]');
+      const modeEl = t.closest?.('[data-mode]');
+      const followEl = t.closest?.('.lv-follow');
+      if (followEl) return followRealmKey(followEl.dataset.key);
+      if (modeEl) { lvState.mapMode = modeEl.dataset.mode; return renderLongView(); }
+      if (tickEl) {
+        lvState.mapMode = 'owners';
+        lvState.frameIndex = frameIndexAt(Number(tickEl.dataset.tick));
+        const ai = lvState.view?.ages.findIndex((a) => Number(tickEl.dataset.tick) > a.from && Number(tickEl.dataset.tick) <= a.to) ?? -1;
+        if (ai >= 0) lvState.selectedAge = ai;
+        return renderLongView();
+      }
+      if (ageEl) {
+        lvState.selectedAge = Number(ageEl.dataset.age);
+        const a = lvState.view?.ages[lvState.selectedAge];
+        if (a) { lvState.mapMode = 'owners'; lvState.frameIndex = frameIndexAt(a.peak?.tick ?? a.to); }
+        return renderLongView();
+      }
+    });
+    lvBody.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('[data-age]')) { e.preventDefault(); e.target.closest('[data-age]').dispatchEvent(new MouseEvent('click', { bubbles: true })); }
+    });
+    lvBody.addEventListener('input', (e) => {
+      if (e.target.id !== 'lv-map-scrubber') return;
+      lvState.frameIndex = Number(e.target.value);
+      redrawLongViewMap();
+    });
+  }
+  const lvToggle = getEl('lv-toggle');
+  const lvCard = getEl('long-view');
+  const setLvCollapsed = (c) => {
+    lvCard?.classList.toggle('is-collapsed', c);
+    if (lvToggle) { lvToggle.textContent = c ? 'Show' : 'Hide'; lvToggle.setAttribute('aria-expanded', String(!c)); }
+  };
+  try { setLvCollapsed(localStorage.getItem('microrealm_longview_hidden') === '1'); } catch (_) {}
+  lvToggle?.addEventListener('click', () => {
+    const c = !lvCard?.classList.contains('is-collapsed');
+    setLvCollapsed(c);
+    try { localStorage.setItem('microrealm_longview_hidden', c ? '1' : '0'); } catch (_) {}
+  });
 
   if (btnBuildTimelapse) {
     btnBuildTimelapse.addEventListener('click', async () => {

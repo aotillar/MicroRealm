@@ -385,3 +385,80 @@ test('regnal numbers count earlier rulers of the line with the same name, past X
   assert.ok(maxNumber > 1 && maxNumber < 20, `max regnal number ${maxNumber}`);
   assert.equal(regnalNumber(seed, 300), regnalNumber(seed, 255), 'the line stops counting at 255');
 });
+
+// ---- 2.18 the long view -----------------------------------------------------------
+import { buildLongView, computeAges, heirOf, lookInterval, provinceChurn } from '../src/chronicler/long_view.js';
+
+test('2.18 ages: each look names the largest realm, one-look leads fold into turmoil, and the ages cover the whole life', () => {
+  // A hand-made month (one look a day): A leads 10 days, B one, C one, A the rest, so B and C
+  // are one turmoil.
+  const D = 2880;
+  const leads = [...Array(10).fill('A'), 'B', 'C', ...Array(18).fill('A')];
+  const power = [{ tick: 0, prov: { A: 5, B: 5, C: 5 } }];
+  leads.forEach((k, i) => power.push({ tick: (i + 1) * D, prov: { A: 4, B: 4, C: 4, [k]: 9 } }));
+  const ages = computeAges({ tick: leads.length * D, power });
+  assert.equal(lookInterval(30 * D), D, 'a month-old world looks once a day');
+  assert.equal(lookInterval(90 * D), 3 * D, 'a three-month world looks every three days');
+  assert.equal(lookInterval(D) % 120, 0, 'looks fall on whole hours');
+  assert.deepEqual(ages.map((a) => (a.turmoil ? 'turmoil' : a.key)), ['A', 'turmoil', 'A']);
+  assert.deepEqual(ages[1].leaders, ['B', 'C']);
+  assert.equal(ages[0].from, 0);
+  assert.equal(ages[ages.length - 1].to, leads.length * D);
+  for (let i = 1; i < ages.length; i++) assert.equal(ages[i].from, ages[i - 1].to, 'ages are contiguous');
+});
+
+test('2.18 the long view of a real replay: ages, records and churn agree with the history', () => {
+  const view = buildLongView(hist, lin, { sinceTick: 2880 });
+  assert.ok(view.ages.length >= 1);
+  assert.equal(view.ages[0].from, 0);
+  assert.equal(view.ages[view.ages.length - 1].to, hist.tick);
+  for (const a of view.ages) {
+    assert.ok(a.title.length > 0 && a.story.length > 0);
+    assert.ok(a.great.length <= 3);
+    for (const g of a.great) assert.ok(g.tick > a.from && g.tick <= a.to, 'a great event lies in its age');
+    if (!a.turmoil) assert.match(a.title, /Age of /);
+  }
+  // Churn counts hour-by-hour owner changes; a province that never changed hands is listed.
+  const churn = provinceChurn(hist);
+  assert.equal(churn.length, REGION_COUNT);
+  const never = view.records.find((r) => r.id === 'never-taken');
+  assert.deepEqual(never.regions, churn.map((n, r) => (n === 0 ? r : -1)).filter((r) => r >= 0));
+  const war = view.records.find((r) => r.id === 'longest-war');
+  if (war) {
+    const longest = Math.max(...hist.wars.map((w) => (w.end ?? hist.tick) - w.start));
+    assert.ok(longest <= hist.tick);
+  }
+  assert.ok(view.since && view.since.lines.length >= 2, 'since a visit on day 1 there is something to say');
+  assert.equal(buildLongView(hist, lin, { sinceTick: null }).since, null, 'a first visit has no since');
+  assert.equal(hist.frames.length, hist.power.length, 'one map frame per hourly sample');
+});
+
+test('2.18 a war ends when one side falls (the sim clears it without a peace)', () => {
+  for (const w of hist.wars) {
+    if (w.end !== null) continue;
+    // A war still open at the end must be between two realms that both still stand.
+    for (const k of [w.aKey, w.bKey]) {
+      const r = lin.realms.get(k);
+      assert.ok(!r || r.diedTick === null, `${w.a} v ${w.b} is open but ${r?.name} fell`);
+    }
+  }
+});
+
+test('2.18 a fallen followed realm hands its thread to a living offshoot or the realm that took its land', () => {
+  const fallen = [...lin.realms.values()].filter((r) => r.diedTick !== null);
+  for (const r of fallen) {
+    const heir = heirOf(r.key, lin, hist, (k, t) => 0);
+    if (!heir) continue;
+    const h = lin.realms.get(heir.key);
+    assert.ok(h, 'the heir is a realm of this world');
+    assert.equal(h.diedTick, null, 'the heir is alive');
+    assert.notEqual(heir.key, r.key);
+    assert.ok(heir.why.length > 0);
+  }
+  const f = fallen[0];
+  if (f) {
+    const view = buildLongView(hist, lin, { followKey: f.key });
+    assert.equal(view.follow.alive, false);
+    assert.match(view.follow.lines[0], /fell/);
+  }
+});

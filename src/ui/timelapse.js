@@ -111,8 +111,8 @@ export function createTimelapseStateProxy(baseStateView, frame) {
     getRegionUnrest: (r) => baseStateView.getRegionUnrest(r),
     getFactionAliveFlags: (f) => frame.factionFlags[f] ?? 0,
     getFactionColorHue: (f) => frame.factionColors[f] ?? 0,
-    getFactionCapitalRegion: (f) => baseStateView.getFactionCapitalRegion(f),
-    getFactionNameSeed: (f) => baseStateView.getFactionNameSeed(f),
+    getFactionCapitalRegion: (f) => (frame.factionCapitals ? frame.factionCapitals[f] : baseStateView.getFactionCapitalRegion(f)),
+    getFactionNameSeed: (f) => (frame.nameSeeds ? frame.nameSeeds[f] : baseStateView.getFactionNameSeed(f)),
     getFactionIdeology: (f) => baseStateView.getFactionIdeology(f),
   };
 }

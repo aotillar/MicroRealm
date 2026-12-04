@@ -661,6 +661,8 @@ export function renderIslandMap(ctx, mesh, stateView, options = {}) {
   const selectedFactionId = options.selectedFactionId ?? -1;
   const mapDiff = options.mapDiff ?? null;
   const showLabels = Boolean(options.showLabels);
+  // A colour per province in place of its owner's (the long view's map of how often each changed hands, 2.18).
+  const regionFill = typeof options.regionFill === 'function' ? options.regionFill : null;
   const showRivers = options.showRivers !== false;
   const showPortals = options.showPortals !== false;
 
@@ -717,7 +719,10 @@ export function renderIslandMap(ctx, mesh, stateView, options = {}) {
     const biome = cell.biomeFlags & RegionBiomeFlags.BIOME_MASK;
 
     tracePolygonPath(ctx, cell.polygon);
-    if (owner < FACTION_COUNT) {
+    const override = regionFill ? regionFill(r) : null;
+    if (override) {
+      ctx.fillStyle = override;
+    } else if (owner < FACTION_COUNT) {
       ctx.fillStyle = getFactionFillColor(stateView, owner, biome);
     } else {
       ctx.fillStyle = BIOME_FILLS[biome] ?? '#7e8372';

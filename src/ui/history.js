@@ -24,6 +24,7 @@ const TICK_MS = 30000;
 /**
  * @returns {Promise<{ power, realms, wars, editions, tick }>}
  *   power:    [{ tick, prov: { [realmKey]: n } }]  hourly
+ *   frames:   [{ tick, owners, factionColors, ... }]  the map, hourly (timelapse frame shape)
  *   realms:   [{ key, slot, name, hue, peak, first, last }]
  *   wars:     [{ a, b, aKey, bKey, start, end|null, captures }]
  *   editions: [{ tick, day, gazette }]  one per day boundary reached
@@ -62,6 +63,7 @@ export async function buildWorldHistory({
   const realmKey = (f) => `${f}:${st.getFactionNameSeed(f)}`;
   const realms = new Map();
   const power = [];
+  const frames = [];
   const wars = [];
   const openWars = new Map();
   const editions = [];
@@ -75,6 +77,17 @@ export async function buildWorldHistory({
     const [tick, type, salience, causeTag, A, B, regionId, eraId, magA, magB, auxRef] = a;
     if ((salience | 0) >= 2) {
       allEvents.push({ tick, eventType: type, salience: Math.min(15, salience | 0), causeTag, actorA: A, actorB: B, regionId, eraId, magA, magB, auxRef, slot });
+    }
+    // A realm that falls leaves its wars with no peace (the sim clears them): end them there.
+    if (type === EventType.DYNASTY_EXTINCT && A < FACTION_COUNT) {
+      for (const [pair, w] of openWars) {
+        const [x, y] = pair.split('-').map(Number);
+        if (x !== A && y !== A) continue;
+        w.end = tick;
+        w.endedByFall = true;
+        wars.push(w);
+        openWars.delete(pair);
+      }
     }
     if (A < FACTION_COUNT && B < FACTION_COUNT) {
       const pair = A < B ? `${A}-${B}` : `${B}-${A}`;
@@ -115,6 +128,22 @@ export async function buildWorldHistory({
       if (n > info.peak) info.peak = n;
     }
     power.push({ tick: st.getTick(), prov });
+    // The whole map at this hour, for the long view's map on any day (2.18); the same shape
+    // as a timelapse frame, so createTimelapseStateProxy can draw it.
+    const factionColors = new Uint8Array(FACTION_COUNT);
+    const factionFlags = new Uint8Array(FACTION_COUNT);
+    const factionCapitals = new Uint8Array(FACTION_COUNT);
+    const nameSeeds = new Uint32Array(FACTION_COUNT);
+    for (let f = 0; f < FACTION_COUNT; f++) {
+      factionColors[f] = st.getFactionColorHue(f);
+      factionFlags[f] = st.getFactionAliveFlags(f);
+      factionCapitals[f] = st.getFactionCapitalRegion(f);
+      nameSeeds[f] = st.getFactionNameSeed(f);
+    }
+    frames.push({
+      tick: st.getTick(), day: Math.floor(st.getTick() / TICKS_PER_DAY) + 1, eraId: st.getEraId(), seasonId: st.getGlobalSeason(),
+      owners: owners(), factionColors, factionFlags, factionCapitals, nameSeeds,
+    });
   };
 
   let nextHour = TICKS_PER_HOUR;
@@ -166,7 +195,7 @@ export async function buildWorldHistory({
   wars.sort((x, y) => x.start - y.start);
 
   return {
-    power, realms: [...realms.values()], wars, editions, tick: replay.tick,
+    power, frames, realms: [...realms.values()], wars, editions, tick: replay.tick,
     events: allEvents, ledger, probe, state: st, seed: seed >>> 0, nowEpochMs,
     slotToBoard: peerSlotsFromNode(replay.node),
     catchUps: replay.catchUps,

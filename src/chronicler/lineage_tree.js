@@ -95,6 +95,12 @@ export function buildLineage({ ledger, events = [], stateView, endTick = stateVi
   for (const r of realms.values()) {
     if (r.parentKey && realms.has(r.parentKey)) realms.get(r.parentKey).children.push(r.key);
     if (r.diedTick === null && (stateView.getFactionAliveFlags(r.slot) & ALIVE) === 0) r.diedTick = endTick;
+    // A realm can fall and its slot rise again under the same name (the same key): if that is
+    // who holds the slot now, it lives, whatever an earlier fall said.
+    if (r.diedTick !== null && (stateView.getFactionAliveFlags(r.slot) & ALIVE) !== 0 && stateView.getFactionNameSeed(r.slot) >>> 0 === r.nameSeed) {
+      r.diedTick = null;
+      r.diedHow = null;
+    }
     for (const ru of r.rulers) ru.reignHours = Math.round((((ru.toTick ?? r.diedTick ?? endTick) - ru.fromTick) / TICKS_PER_HOUR) * 10) / 10;
   }
   const roots = [...realms.values()].filter((r) => !r.parentKey || !realms.has(r.parentKey)).map((r) => r.key);
