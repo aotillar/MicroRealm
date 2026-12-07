@@ -742,6 +742,17 @@ export async function initDashboard() {
     );
   }
 
+  // The history map's caption: world day and clock time. Hours lived inside a Genesis catch-up
+  // all share the clock minute it ran, so they say so instead of repeating it (tasks.md 0.3).
+  function longViewTickLabel(clock) {
+    const spans = worldHistory?.catchUps ?? [];
+    return (t) => {
+      const day = `Day ${Math.floor(Math.max(0, t - 1) / 2880) + 1}`;
+      const inCatchUp = spans.some((c) => t > c.tick && t <= c.tick + c.ticks);
+      return `${day} · ${inCatchUp ? 'caught up at ' : ''}${clock.formatTickTime(t)}`;
+    };
+  }
+
   function followKeyNow() {
     const t = uiState.followTarget;
     return t && Number.isInteger(t.slot) && t.nameSeed !== undefined ? `${t.slot}:${t.nameSeed >>> 0}` : null;
@@ -756,7 +767,7 @@ export async function initDashboard() {
     const view = buildLongView(h, worldLineage, { sinceTick, followKey });
     lvState.view = view;
     const clock = historyClock();
-    const fmtMap = (t) => `Day ${Math.floor(Math.max(0, t - 1) / 2880) + 1} · ${clock.formatTickTime(t)}`;
+    const fmtMap = longViewTickLabel(clock);
     body.innerHTML = renderLongViewHtml(view, h, { selectedAge: lvState.selectedAge, followKey, frameIndex: lvState.frameIndex, mapMode: lvState.mapMode });
     const lvs = getEl('lv-status');
     if (lvs) lvs.textContent = `Day ${Math.floor(Math.max(0, h.tick - 1) / 2880) + 1} of this world · ${view.realmsAlive} realms · ${view.wars} wars in all`;
@@ -768,7 +779,7 @@ export async function initDashboard() {
     const clock = historyClock();
     drawLongViewMap(getEl('lv-map-canvas'), mesh, worldHistory.state, worldHistory, lvState.view, {
       frameIndex: lvState.frameIndex, mapMode: lvState.mapMode,
-      fmtTick: (t) => `Day ${Math.floor(Math.max(0, t - 1) / 2880) + 1} · ${clock.formatTickTime(t)}`, captionEl: getEl('lv-map-caption'),
+      fmtTick: longViewTickLabel(clock), captionEl: getEl('lv-map-caption'),
     });
   }
 

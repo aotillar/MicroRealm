@@ -6,27 +6,7 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 
 **Task ids.** This is the plan of 2026-12-07. Ids cited in code and docs before that date (`tasks.md 1.24`, `2.18`, `3.12`...) are the earlier plan, archived in `history.md` under "tasks.md until 2026-12-07" with their original numbers (`history.md 3.x` citations are the older networked-parity phase).
 
-**Order** (the designer, 2026-12-07): bug fixes that need no flash, then the web UI overhaul, then the designer explores the worlds and gives feedback, then all the work that needs a flash, then reflash and retest. The boards keep their current worlds (flashed 2026-12-02, 1.24 firmware) until Phase 4.
-
----
-
-## Phase 0. Bug Fixes Without a Flash
-**Goal:** Fix what reads wrong on the PC while the boards keep running. Gazette, Long View, dashboard and scripts only: no change to `src/sim`, the firmware or the tape, so every pulled world still replays.
-
-- [ ] **0.1 BUILD: The lead says its cause twice**
-  - Seen in the 2026-12-01 week preview and again in the C5's lead on 2026-12-07: "Driven by coveted bullion, tolls, and mercantile greed, the reckoning marks ..." and, two sentences later, "Driven by coveted bullion, tolls, and mercantile greed, this turn follows ...". Say a cause once per story.
-- [ ] **0.2 BUILD: A map diff that counts more than it lists**
-  - The 24 h map diff reads "14 provinces changed hands: Deepmere (...); Frostridge (...); Deepcliff (...)." (C5, 2026-12-07): three names after a count of 14 reads as the whole list. Say it's a sample ("among them") or list them all (`gazette.js` `summaryLine`).
-- [ ] **0.3 BUILD: The Long View on an island that caught up**
-  - WROOM `d8cddd3c` caught up 74 h at 12:08 on 2026-12-07; its Long View now starts three ages at "12:08 (today)" (The Age of Gildasheim, A Time of Turmoil, The Age of Gildelia), so three days read as one minute. The clock is right to fold the catch-up (2.14 of the old plan); the ages and records should still show that the span was 74 h of the world's life, e.g. by world age or by marking the catch-up on the ribbon.
-- [ ] **0.4 BUILD: Two relics with the same name**
-  - Seen in `month-v33` (old 1.21): "The Ivory Astrolabe of Winter's End" twice. Names aren't sim state, so skip a name already used on the island, as provinces do (old 2.16).
-- [ ] **0.5 BUILD: Dates that say which week**
-  - Seen in `month-v33` (old 1.21): dates read "(Tue)" with no week, so a month of them is ambiguous; the boards' worlds are now five days old and will pass a week before Phase 4. Add the date or the world day where a weekday no longer identifies the day.
-- [ ] **0.6 BUILD: Briefs that open with stock frames**
-  - Seen in the 2026-12-01 week preview (old 2.13): briefs open with the same frames ("Chroniclers log X tied to Y, keeping Z on alert", "Provincial Wire — X: ... drew notice on Day 5"). Vary or drop the frame. Wording only; the overhaul (Phase 1) may restructure briefs, so keep this small.
-
-**Phase 0 Gate:** JS tests pass; the three pulled worlds (`worlds/island-*.json`) replay as before (exactly, except WROOM `d8ccd604`'s one `REUNION` number, 3.1); the fixed lines read right on them.
+**Order** (the designer, 2026-12-07): bug fixes that need no flash, then the web UI overhaul, then the designer explores the worlds and gives feedback, then all the work that needs a flash, then reflash and retest. The boards keep their current worlds (flashed 2026-12-02, 1.24 firmware) until Phase 4. Phase 0 (bug fixes without a flash) is done and archived in `history.md`.
 
 ---
 

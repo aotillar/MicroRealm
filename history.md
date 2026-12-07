@@ -422,3 +422,30 @@ On 2026-12-07 the designer reordered the open work (bug fixes without a flash, t
   - Done 2026-11-29 (designer signed off): an island's `OFFER` now carries its own clock (`unix_sec`, 0 if none; `schemas.md` 3a), and a base with no clock takes it from the first island that has one. A PC pull still overrides it. The base still reads the shorter pre-3.13 `OFFER`. Verified on hardware 2026-11-29 23:27: the base was power-cycled (reset reason 1) with the islands in range and no PC clock; read with `tape_dump.py --no-clock`, every sync after the restart carried the right time (23:27:32-23:27:48), handed back by the islands.
 
 **Phase 3 Gate:** A week of pocket days reaches the base with no USB docking, the archive replays exactly, and the Gazette carries clock times. *(carried into the plan of 2026-12-07)*
+
+---
+
+## Phase 0 (plan of 2026-12-07). Bug Fixes Without a Flash (done — archived 2026-12-07)
+**Goal:** Fix what reads wrong on the PC while the boards keep running. Gazette, Long View, dashboard and scripts only: no change to `src/sim`, the firmware or the tape, so every pulled world still replays.
+
+- [x] **0.1 BUILD: The lead says its cause twice**
+  - Seen in the 2026-12-01 week preview and again in the C5's lead on 2026-12-07: "Driven by coveted bullion, tolls, and mercantile greed, the reckoning marks ..." and, two sentences later, "Driven by coveted bullion, tolls, and mercantile greed, this turn follows ...". Say a cause once per story.
+  - Done 2026-12-07: `formatCausalLine` (`gazette.js`) gets the lead text before it; when that already names the cause (most lead templates say "Driven by / Shaped by / Marshals cite <cause>"), the line of causes opens "This turn follows ..." / "The crisis echoes ..." without it, and "Chroniclers trace the upheaval to <cause>" is dropped. C5: "... Marshals cite coveted bullion, tolls, and mercantile greed behind the bitter reversal ... This turn follows a religious schism in Highreach ...".
+- [x] **0.2 BUILD: A map diff that counts more than it lists**
+  - The 24 h map diff reads "14 provinces changed hands: Deepmere (...); Frostridge (...); Deepcliff (...)." (C5, 2026-12-07): three names after a count of 14 reads as the whole list. Say it's a sample ("among them") or list them all (`gazette.js` `summaryLine`).
+  - Done 2026-12-07: "13 provinces changed hands, among them Deepmere (...); Frostridge (...); Deepcliff (...)." when the three shown are a sample; "N changed hands: ..." when they're all of them.
+- [x] **0.3 BUILD: The Long View on an island that caught up**
+  - WROOM `d8cddd3c` caught up 74 h at 12:08 on 2026-12-07; its Long View now starts three ages at "12:08 (today)" (The Age of Gildasheim, A Time of Turmoil, The Age of Gildelia), so three days read as one minute. The clock is right to fold the catch-up (2.14 of the old plan); the ages and records should still show that the span was 74 h of the world's life, e.g. by world age or by marking the catch-up on the ribbon.
+  - Done 2026-12-07, smaller than written: the dashboard's Long View already names ages by world day ("day 2-4"); the "12:08" ages came from a scratch script using the clock. What read wrong in the dashboard is the history map's caption, where every hour lived in the catch-up said "Day N · 12:08 (today)": it now says "Day N · caught up at 12:08 (today)" (`dashboard.js` `longViewTickLabel`). Not yet seen in a browser; check in 1.3.
+- [x] **0.4 BUILD: Two relics with the same name**
+  - Seen in `month-v33` (old 1.21): "The Ivory Astrolabe of Winter's End" twice. Names aren't sim state, so skip a name already used on the island, as provinces do (old 2.16).
+  - Done 2026-12-07: `getRelicName` / `getLandmarkName` take the names already given (`gazetteState.relicNames`) and step to the nearest free one (last word first), the same way every time for the same names before it.
+- [x] **0.5 BUILD: Dates that say which week**
+  - Seen in `month-v33` (old 1.21): dates read "(Tue)" with no week, so a month of them is ambiguous; the boards' worlds are now five days old and will pass a week before Phase 4. Add the date or the world day where a weekday no longer identifies the day.
+  - Done 2026-12-07: `dayLabel` (`chronicle.js`): today, yesterday, a weekday within the past week, and weekday plus date beyond it ("Sat, Nov 28" in an English locale).
+- [x] **0.6 BUILD: Briefs that open with stock frames**
+  - Seen in the 2026-12-01 week preview (old 2.13): briefs open with the same frames ("Chroniclers log X tied to Y, keeping Z on alert", "Provincial Wire — X: ... drew notice on Day 5"). Vary or drop the frame. Wording only; the overhaul (Phase 1) may restructure briefs, so keep this small.
+  - Done 2026-12-07: `briefOpenings` (`gazette.js`) opens a brief with what happened, per kind: "At Highreach, Dominion of Solulcrest broke Throne of Myremland's hold, driven by ...", "Whitemere rose against Sanctum of Caelakhold and threw off its rule, ...", "After a long silence, ships from another island reached Saltwatch again, held by ..."; other kinds keep a plain "<Event> at <place>: <realms>, amid <cause>." Found on the way: a rising with no new realm names the realm it rose against as actorA (the province goes unclaimed), so its line says so.
+
+**Phase 0 Gate:** JS tests pass; the three pulled worlds (`worlds/island-*.json`) replay as before (exactly, except WROOM `d8ccd604`'s one `REUNION` number, 3.1); the fixed lines read right on them.
+  - Passed 2026-12-07: JS tests 88/88 (`tests/phase0_fixes.test.js`, 5 tests, each failing on the old code); the C5 and WROOM `d8cddd3c` replay exactly, WROOM `d8ccd604` 941/945 with a matching CRC as before; leads, briefs, map diffs and relics read right on all three.

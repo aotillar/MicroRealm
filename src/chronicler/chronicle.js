@@ -51,7 +51,10 @@ function dayLabel(epochMs, nowEpochMs) {
   const diffDays = Math.round((dayStart(n) - dayStart(d)) / 86400000);
   if (diffDays === 0) return 'today';
   if (diffDays === 1) return 'yesterday';
-  return d.toLocaleDateString([], { weekday: 'short' });
+  // A weekday names one day only within the past week; older than that, it says the date too,
+  // or a month of "(Tue)" is ambiguous (tasks.md 0.5).
+  if (diffDays > 1 && diffDays < 7) return d.toLocaleDateString([], { weekday: 'short' });
+  return d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
 /**

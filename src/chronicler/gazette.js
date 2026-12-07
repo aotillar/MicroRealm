@@ -167,6 +167,8 @@ export function createGazetteState() {
     cooldowns: { _lastUsed: [] },
     relicsAndLandmarks: [],
     relicKeys: new Set(),
+    // Every relic and landmark name given so far, so no two share one (tasks.md 0.4).
+    relicNames: new Set(),
   };
 }
 
@@ -197,14 +199,17 @@ function tickToDay(tick) {
   return Math.floor((tick >>> 0) / TICKS_PER_DAY) + 1;
 }
 
-function formatCausalLine(story, stateView, worldSeed, ledger = null) {
+// The lead's line of causes. `bodySaid` is the lead text before it: when that already names the
+// cause (most lead templates say "Driven by <cause>"), the line doesn't say it again (tasks.md 0.1).
+function formatCausalLine(story, stateView, worldSeed, ledger = null, bodySaid = '') {
   const causeProse = getCauseTagProse(story.causeTag);
+  const said = bodySaid.includes(causeProse);
   const chain = story.causalChain ?? [];
   if (chain.length === 0) {
     if (story.event.eventType === EventType.ERA_SHIFT) {
       return `Chroniclers note the cumulative weight of continental campaigns, plagues, and harvests across the realm.`;
     }
-    return `Chroniclers trace the upheaval to ${causeProse}.`;
+    return said ? '' : `Chroniclers trace the upheaval to ${causeProse}.`;
   }
   const root = chain[chain.length - 1];
   const rootType = getEventTypeName(root.eventType).toLowerCase();
@@ -216,11 +221,11 @@ function formatCausalLine(story, stateView, worldSeed, ledger = null) {
       : 'regional forces';
 
   if (chain.length === 1) {
-    return `Driven by ${causeProse}, the crisis echoes an earlier ${rootType} involving ${rootActor} at ${rootRegion} (Day ${rootDay}).`;
+    return `${said ? 'The crisis' : `Driven by ${causeProse}, the crisis`} echoes an earlier ${rootType} involving ${rootActor} at ${rootRegion} (Day ${rootDay}).`;
   }
   const prev = chain[0];
   const prevType = getEventTypeName(prev.eventType).toLowerCase();
-  return `Driven by ${causeProse}, this turn follows a ${prevType} in ${getRegionName(worldSeed, prev.regionId)} whose roots trace back ${chain.length} links to the ${rootType} at ${rootRegion} (Day ${rootDay}).`;
+  return `${said ? 'This turn' : `Driven by ${causeProse}, this turn`} follows a ${prevType} in ${getRegionName(worldSeed, prev.regionId)} whose roots trace back ${chain.length} links to the ${rootType} at ${rootRegion} (Day ${rootDay}).`;
 }
 
 function buildLeadGrammar(story, stateView, worldSeed) {
@@ -505,13 +510,53 @@ function buildBriefGrammar(story, stateView, worldSeed) {
     cause: [cause],
     evName: [evName],
     day: [day],
-    briefLine: [
-      '#region# (#evName#): #actorA# acted amid #cause# on Day #day#, shifting stakes near #actorB#.',
-      'From #region#: Reports confirm #evName# involving #actorA# and #actorB#, spurred by #cause#.',
-      'Provincial Wire — #region#: #actorA# drew notice on Day #day# (#evName#) as #cause# reshaped local fortunes.',
-      '#actorA# at #region#: Chroniclers log #evName# tied to #cause#, keeping #actorB# on alert.',
-    ],
+    // A brief opens with what happened, in plain words, then the cause (tasks.md 0.6: the old
+    // frames, "Provincial Wire — X: Y drew notice ... (Province Captured)", said only the type).
+    briefLine: briefOpenings(ev.eventType, hasActorB),
   };
+}
+
+function briefOpenings(eventType, hasActorB) {
+  switch (eventType) {
+    case EventType.PROVINCE_CAPTURED:
+      return hasActorB
+        ? ['#actorA# took #region# from #actorB#, spurred by #cause#.',
+           '#region# fell to #actorA#, lost by #actorB# amid #cause#.',
+           "At #region#, #actorA# broke #actorB#'s hold, driven by #cause#."]
+        : ['#actorA# took #region#, spurred by #cause#.'];
+    case EventType.CAPITAL_SACKED:
+      return ['#actorA# sacked #region#, the capital of #actorB#, driven by #cause#.',
+              'The capital of #actorB# at #region# was sacked by #actorA# amid #cause#.'];
+    case EventType.WAR_DECLARED:
+      return ['#actorA# went to war with #actorB# at #region#, spurred by #cause#.',
+              'War between #actorA# and #actorB# broke out at #region#, driven by #cause#.'];
+    case EventType.PEACE_SIGNED:
+      return ['#actorA# and #actorB# made peace at #region#, spurred by #cause#.',
+              'The war between #actorA# and #actorB# ended at #region# amid #cause#.'];
+    case EventType.REBELLION_ERUPTED:
+      return hasActorB
+        ? ['#region# rose against #actorB# under #actorA#, driven by #cause#.',
+           'In #region#, #actorA# broke away from #actorB# amid #cause#.']
+        // No new realm: the province threw off its ruler (actorA) and went unclaimed.
+        : ['#region# rose against #actorA# and threw off its rule, driven by #cause#.',
+           "Rebels in #region# cast off #actorA#'s rule amid #cause#; no realm holds it now."];
+    case EventType.RELIGIOUS_SCHISM:
+      return ['The faith of #actorA# split at #region#, amid #cause#.'];
+    case EventType.FOREIGN_FIRST_CONTACT:
+      return ['Strange sails reached #region#, held by #actorA#: first contact with another island.'];
+    case EventType.FOREIGN_EXPEDITION:
+      return ['An expedition from another island landed at #region#, held by #actorA#.'];
+    case EventType.REUNION:
+      return ['After a long silence, ships from another island reached #region# again, held by #actorA#.'];
+    case EventType.SEA_LANE_STORM:
+      return ['Storms closed the sea lane off #region#, held by #actorA#.'];
+    case EventType.DECISIVE_BATTLE:
+      return ['#actorA# and #actorB# fought a decisive battle at #region#, spurred by #cause#.'];
+    default:
+      return hasActorB
+        ? ['#evName# at #region#: #actorA# and #actorB#, amid #cause#.']
+        : ['#evName# at #region#: #actorA#, amid #cause#.'];
+  }
 }
 
 function buildSyntheticBrief(regionId, stateView, worldSeed, idx, rngSeed, cooldownState) {
@@ -575,7 +620,7 @@ function collectRelicsAndLandmarks(gazetteState, stateView, eventPool, windowEve
 
     if (ev.eventType === EventType.RELIC_FORGED) {
       gazetteState.relicKeys.add(key);
-      const relicName = getRelicName(hashCombine(worldSeed, ev.tick ^ (ev.magA << 4)));
+      const relicName = getRelicName(hashCombine(worldSeed, ev.tick ^ (ev.magA << 4)), gazetteState.relicNames);
       gazetteState.relicsAndLandmarks.unshift({
         kind: 'Relic',
         name: relicName,
@@ -589,7 +634,7 @@ function collectRelicsAndLandmarks(gazetteState, stateView, eventPool, windowEve
       (ev.eventType === EventType.DECISIVE_BATTLE && ev.salience >= 8)
     ) {
       gazetteState.relicKeys.add(key);
-      const landmarkName = getLandmarkName(worldSeed, ev.regionId, ev.tick ^ ev.actorA);
+      const landmarkName = getLandmarkName(worldSeed, ev.regionId, ev.tick ^ ev.actorA, gazetteState.relicNames);
       gazetteState.relicsAndLandmarks.unshift({
         kind: ev.eventType === EventType.CAPITAL_SACKED ? 'Ruined Monument' : 'Battlefield Landmark',
         name: landmarkName,
@@ -652,13 +697,16 @@ function summarizeMapDiff(mapDiff, stateView, worldSeed, prevView = stateView) {
     prevOwnerName: getFactionName(prevView, c.prevOwner),
     nextOwnerName: getFactionName(stateView, c.nextOwner),
   }));
-  const sampleText = namedChanges
-    .slice(0, 3)
+  const shown = namedChanges.slice(0, 3);
+  const sampleText = shown
     .map((c) => `${c.regionName} (${c.prevOwnerName} -> ${c.nextOwnerName})`)
     .join('; ');
+  // A sample of a longer list says so, or "14 changed hands: A; B; C" reads as all of them (tasks.md 0.2).
+  const n = mapDiff.flippedCount;
+  const lead = `${n} province${n === 1 ? '' : 's'} changed hands`;
   return {
-    flippedCount: mapDiff.flippedCount,
-    summaryLine: `${mapDiff.flippedCount} province${mapDiff.flippedCount === 1 ? '' : 's'} changed hands: ${sampleText}.`,
+    flippedCount: n,
+    summaryLine: n > shown.length ? `${lead}, among them ${sampleText}.` : `${lead}: ${sampleText}.`,
     changes: namedChanges,
   };
 }
@@ -740,7 +788,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       gazetteState.cooldowns,
       `lead_body_${leadStoryObj.archetype}`
     );
-    const causalNote = formatCausalLine(leadStoryObj, stateView, worldSeed, nameLedger);
+    const causalNote = formatCausalLine(leadStoryObj, stateView, worldSeed, nameLedger, body);
     subhead = `${leadStoryObj.archetype} — ${getCauseTagName(leadStoryObj.causeTag)} (Salience ${leadStoryObj.salience}, Unexpectedness ${leadStoryObj.unexpectedness}x)`;
     // Hard facts about it, true by construction (tasks.md 2.11).
     const leadFacts = factSentences(
@@ -748,7 +796,7 @@ export function compileMorningGazette(stateView, eventPool, options = {}) {
       editionSeed,
       2
     );
-    leadStory = [body, ...leadFacts, causalNote].join(' ');
+    leadStory = [body, ...leadFacts, causalNote].filter(Boolean).join(' ');
   } else {
     const peacefulGrammar = {
       era: [eraName],

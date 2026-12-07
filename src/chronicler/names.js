@@ -560,12 +560,25 @@ function regionNamesFor(worldSeed) {
  * @param {number} seed
  * @returns {string}
  */
-export function getRelicName(seed) {
+export function getRelicName(seed, taken = null) {
   const h = hashU32(seed);
-  const adj = RELIC_ADJECTIVES[h % RELIC_ADJECTIVES.length];
-  const noun = RELIC_NOUNS[(h >>> 8) % RELIC_NOUNS.length];
-  const epi = RELIC_EPITHETS[(h >>> 16) % RELIC_EPITHETS.length];
-  return `The ${adj} ${noun} ${epi}`;
+  return firstFree(taken, RELIC_ADJECTIVES, RELIC_NOUNS, RELIC_EPITHETS, h % RELIC_ADJECTIVES.length,
+    (h >>> 8) % RELIC_NOUNS.length, (h >>> 16) % RELIC_EPITHETS.length, (a, n, e) => `The ${a} ${n} ${e}`);
+}
+
+// The seed's own name, or, when `taken` (a Set) already holds it, the next free one: the last
+// part steps first, then the middle, then the first, so the name stays close to the seed's and
+// always comes out the same for the same names before it (tasks.md 0.4). Adds the name to `taken`.
+function firstFree(taken, A, B, C, a0, b0, c0, fmt) {
+  const total = A.length * B.length * C.length;
+  for (let i = 0; i < total; i++) {
+    const c = (c0 + i) % C.length;
+    const b = (b0 + Math.floor(i / C.length)) % B.length;
+    const a = (a0 + Math.floor(i / (C.length * B.length))) % A.length;
+    const name = fmt(A[a], B[b], C[c]);
+    if (!taken || !taken.has(name)) { taken?.add(name); return name; }
+  }
+  return fmt(A[a0], B[b0], C[c0]);
 }
 
 /**
@@ -575,10 +588,9 @@ export function getRelicName(seed) {
  * @param {number} seed
  * @returns {string}
  */
-export function getLandmarkName(worldSeed, regionId, seed) {
+export function getLandmarkName(worldSeed, regionId, seed, taken = null) {
   const h = hashCombine(hashCombine(worldSeed, regionId), seed);
-  const mod = LANDMARK_MODIFIERS[h % LANDMARK_MODIFIERS.length];
-  const type = LANDMARK_TYPES[(h >>> 8) % LANDMARK_TYPES.length];
   const regionName = getRegionName(worldSeed, regionId);
-  return `The ${mod} ${type} of ${regionName}`;
+  return firstFree(taken, LANDMARK_MODIFIERS, LANDMARK_TYPES, [regionName], h % LANDMARK_MODIFIERS.length,
+    (h >>> 8) % LANDMARK_TYPES.length, 0, (m, t, r) => `The ${m} ${t} of ${r}`);
 }

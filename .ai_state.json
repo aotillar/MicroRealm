@@ -9,8 +9,8 @@
     "esp-idf",
     "javascript"
   ],
-  "current_phase": "Phase 0: Bug fixes without a flash (plan of 2026-12-07; then 1 Web UI overhaul, 2 Explore the worlds, 3 Work that needs a flash, 4 Reflash and retest, 5 Case and display)",
-  "next_action": "Phase 0, 0.1: the lead says its cause twice (then 0.2-0.6, PC only, no flash)",
+  "current_phase": "Phase 1: Web UI overhaul (plan of 2026-12-07; its own session: design questions, mock-up, review). Phase 0 done.",
+  "next_action": "Phase 1, 1.1: alignment review with the designer, then in its own session design what the dashboard shows and how (questions, proposal, mock-up, review before building)",
   "blocked_by": null,
   "milestones": [
     {
@@ -32,9 +32,9 @@
           "status": "completed"
         },
         {
-          "id": "phase-0",
-          "title": "Phase 0: Bug fixes without a flash",
-          "status": "pending"
+          "id": "plan-2026-12-07-phase-0",
+          "title": "Bug fixes without a flash (plan of 2026-12-07 Phase 0, archived in history.md)",
+          "status": "completed"
         },
         {
           "id": "phase-1",
@@ -65,10 +65,10 @@
     }
   ],
   "recent_changes": [
+    "Phase 0 done: lead cause said once, sampled map diffs say 'among them', catch-up hours labelled on the history map, unique relic names, dated labels past a week, briefs open with what happened (88/88 tests).",
     "Replanned tasks.md in the designer's order (no-flash fixes, UI overhaul, explore, flash work, reflash, case); finished tasks of the old Phases 1-3 archived in history.md under their old ids.",
     "Added 1.26 (peer table after a reboot: catchUpDone spent by 0-tick catch-ups, silence counter not saved) from the 12-07 pulls.",
     "WROOM d8cddd3c plugged back in: caught up 74 h (8,880 ticks) in one go and replays exactly; found WROOM d8ccd604 reboots when the other is (un)plugged, and its REUNION silence count differs after a reboot (logged in 1.23).",
-    "Pulled the base 12-07: C5 and WROOM d8ccd604 ran 4.8 days and replay exactly; d8cddd3c unplugged since Fri 08:26 (tick 4774); found the peer catch-up flag is spent by 0-tick catch-ups (logged in 1.23).",
-    "1.23 pull after 28 h on 1.24: all three replay exactly, no catch-up, new hardware tapes un-skipped (83/83); 1.16 and 1.24 done."
+    "Pulled the base 12-07: C5 and WROOM d8ccd604 ran 4.8 days and replay exactly; d8cddd3c unplugged since Fri 08:26 (tick 4774); found the peer catch-up flag is spent by 0-tick catch-ups (logged in 1.23)."
   ]
 }
