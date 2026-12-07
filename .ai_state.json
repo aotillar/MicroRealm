@@ -9,13 +9,18 @@
     "esp-idf",
     "javascript"
   ],
-  "current_phase": "Phase 1: Pacing (branch phase1-pacing, ready to merge apart from 1.4) then Phase 2: Reading the World",
-  "next_action": "Phase 1, 1.23: the designer presses Connect ESP32 with the base on USB to check the island picker (3.12); then read the Long View and 1.21, and the Phase 2 realignment",
+  "current_phase": "Phase 0: Bug fixes without a flash (plan of 2026-12-07; then 1 Web UI overhaul, 2 Explore the worlds, 3 Work that needs a flash, 4 Reflash and retest, 5 Case and display)",
+  "next_action": "Phase 0, 0.1: the lead says its cause twice (then 0.2-0.6, PC only, no flash)",
   "blocked_by": null,
   "milestones": [
     {
       "name": "Roadmap (tasks.md)",
       "tasks": [
+        {
+          "id": "plan-2026-11-28-phases-1-3",
+          "title": "Pacing, reading the world, base station (plan of 2026-11-28, finished tasks archived in history.md)",
+          "status": "completed"
+        },
         {
           "id": "phases-0-6-archive",
           "title": "Sim core, soak, Chronicler, archipelago, C++ port, pocket foundation, storytelling (archived in history.md)",
@@ -27,29 +32,43 @@
           "status": "completed"
         },
         {
+          "id": "phase-0",
+          "title": "Phase 0: Bug fixes without a flash",
+          "status": "pending"
+        },
+        {
           "id": "phase-1",
-          "title": "Phase 1: Pacing and readability tuning",
+          "title": "Phase 1: Web UI overhaul",
           "status": "pending"
         },
         {
           "id": "phase-2",
-          "title": "Phase 2: Reading the World",
+          "title": "Phase 2: Explore the worlds",
           "status": "pending"
         },
         {
           "id": "phase-3",
-          "title": "Phase 3: Base station (home archive)",
+          "title": "Phase 3: Work that needs a flash",
+          "status": "pending"
+        },
+        {
+          "id": "phase-4",
+          "title": "Phase 4: Reflash and retest",
+          "status": "pending"
+        },
+        {
+          "id": "phase-5",
+          "title": "Phase 5: Case and display",
           "status": "pending"
         }
       ]
     }
   ],
   "recent_changes": [
-    "1.23 pull after 28 h on 1.24: all three replay exactly, no catch-up, new hardware tapes un-skipped (83/83); 1.16 and 1.24 done.",
-    "2.18 built: the Long View card (since your visit, ages by the largest realm with turmoil folded, map on any hour or by churn, records, a followed realm's heir); wars of fallen realms now end.",
-    "2.18 proposed: a long view of a world (ages, historical map, records, since your visit, a followed realm), from month-v33's numbers.",
-    "1.25 done: published https://github.com/aotillar/MicroRealm (public, noreply history, README with screenshots and board photos).",
-    "1.25: board photos in the README; committed and publishing aotillar/MicroRealm (noreply history).",
-    "Regnal numbers count same-named rulers of the line (no XVI cap) and titles follow the name; README screenshots retaken."
+    "Replanned tasks.md in the designer's order (no-flash fixes, UI overhaul, explore, flash work, reflash, case); finished tasks of the old Phases 1-3 archived in history.md under their old ids.",
+    "Added 1.26 (peer table after a reboot: catchUpDone spent by 0-tick catch-ups, silence counter not saved) from the 12-07 pulls.",
+    "WROOM d8cddd3c plugged back in: caught up 74 h (8,880 ticks) in one go and replays exactly; found WROOM d8ccd604 reboots when the other is (un)plugged, and its REUNION silence count differs after a reboot (logged in 1.23).",
+    "Pulled the base 12-07: C5 and WROOM d8ccd604 ran 4.8 days and replay exactly; d8cddd3c unplugged since Fri 08:26 (tick 4774); found the peer catch-up flag is spent by 0-tick catch-ups (logged in 1.23).",
+    "1.23 pull after 28 h on 1.24: all three replay exactly, no catch-up, new hardware tapes un-skipped (83/83); 1.16 and 1.24 done."
   ]
 }
