@@ -10,29 +10,27 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 
 ---
 
-## Phase 0. Explore the Worlds
-**Goal:** The designer explores the worlds the boards have lived so far (flashed 2026-12-02; old enough, the designer said 2026-12-07) through the new dashboard and says what holds them, what doesn't, and what the rules produce that they like or don't. Feedback becomes tasks: those that need no flash go in a phase before Phase 1, the rest into Phase 1.
+## Phase 0. Explore the Worlds, and Build What Reading Them Needs
+**Goal:** The designer lives with the worlds the boards have run so far (flashed 2026-12-02) through the new dashboard, while the two reading layers they asked for are built on the data we already have: an archipelago view and deeper, longer storytelling. Seeing the worlds clearly comes first because it makes the firmware judgements in Phase 1 better (the designer, 2026-12-07). Feedback becomes tasks: those that need no flash go before Phase 1, the rest into Phase 1. Alignment review of 2026-12-07: no carrier view (not wanted); no language model (a grammar instead); the phone stays a later goal (1.3, `docs/reading-the-world-design-notes.md`).
 
-- [ ] **0.1 VERIFY: Read the boards' worlds and a simulated month**
-  - The three islands (`espciv pull` for fresh copies) and `worlds/month-v33.json`. Pass if the designer can follow a few realms' stories, sees realms rise and fall for reasons they can see, and wants to know what happens next. Absorbs old 1.21 (read a simulated month) and old 2.13 (a week of back issues).
-  - From old 1.21:
-    - `worlds/month-v33.json` (random seed, 30 days; two hegemons drew coalitions, one realm partitioned at a succession): start `gazette.bat`, open http://localhost:8000/?world=worlds/month-v33.json. Does it read as realms rising and falling for reasons you can see? This is the gate before any C++ work.
-    - Seen while preparing it (telling, Phase 2, not rules): regnal numbers stop at XVI after a month (every ruler reads "XVI"), and dates say "(Tue)" with no week, so a month of them is ambiguous.
-    - Regnal numbers fixed 2026-12-02 (for 1.25's screenshots): the number was the generation, capped at XVI. Now a ruler's given name comes from the realm's name seed and generation (`names.js` `givenNameIndex`), so every earlier ruler of the line can be named from the WorldState, and the number counts earlier rulers of the line with the same name (Isolde I, Nadia I, Isolde II); the title follows the name's gender ("King Isolde" is gone). PC only; tapes and firmware untouched. Every ruler's name in existing worlds changes. Past the 255th ruler the line stops counting (`dynasty_gen` is a byte; a busy realm has 100 rulers a month), a sim-side limit for later. Also seen: two relics can share a name ("The Ivory Astrolabe of Winter's End" twice in `month-v33`).
-  - From old 2.13:
-    - Read a week of a real world's editions with the new layers. Pass if the designer can follow a few realms' stories and wants to know what happens next.
-    - Preview 2026-12-01: `scripts/soak/week_preview.mjs` runs three islands side by side for a week on the 1.16 rules and writes every edition as JSON (each replay matches its live world). Published as a private page, "Gazette Preview Week" (claude.ai artifact 5jKXoMWtzoGYFGfDPGBKbt). The real check is still a week from the reflashed boards. Things seen in the preview: the lead repeats its cause phrase ("Driven by coveted bullion ..." twice); briefs open with stock frames ("Chroniclers log X tied to Y, keeping Z on alert").
-    - Design conversation 2026-12-01 on why the worlds don't yet hold the designer: `docs/reading-the-world-design-notes.md` (scales of time, three ways of reading a world, watch-only). Read it before designing the next reading layer.
-  - Worth a look (2026-12-07 pull): WROOM `d8ccd604` went quiet from Sat 16:42 (captures per 12 h 33 27 23 16 22 13, then 2 4 5 5; 17 wars, 10 took nothing; 9 realms, largest 8). The C5 tells the clearest story (Myremland 2 to 17 provinces, Halirheim 14 to 3, Highreach changed hands 27 times).
+- [ ] **0.1 VERIFY: A week of visits**
+  - Check in on the live worlds through the new dashboard (the base with Connect ESP32, or `espciv pull`) as often as comes naturally, for about a week. Say what you notice as you go; it goes into tasks. The verdict at the end is on the new UI: does checking in keep holding you? Runs alongside 0.3 to 0.6; those build on the data already pulled, not on the week.
+  - Worth a look (2026-12-07 pull): WROOM `d8ccd604` went quiet from Sat 16:42 (captures per 12 h 33 27 23 16 22 13, then 2 4 5 5; 17 wars, 10 took nothing; 9 realms, largest 8). The C5 tells the clearest story (Myremland 2 to 17 provinces, Halirheim 14 to 3, Highreach changed hands 27 times). `worlds/month-v33.json` for a month (two hegemons drew coalitions, one realm partitioned at a succession).
+  - Known from before (old 1.21, 2.13): past the 255th ruler a line stops counting (`dynasty_gen` is a byte), a sim-side limit for Phase 1 if it matters. The 2026-12-01 preview week (`scripts/soak/week_preview.mjs`, private page "Gazette Preview Week") found stock brief openings and repeated cause phrases; Phase 0 of this plan fixed those.
 - [ ] **0.2 DECIDE: Target realm count** (was 1.4)
-  - Average is 8.7 alive (rebellion caps `<9` / `<8`) against the suggested 5–8. Pick the number the map should read at.
-  - Since 1.18 of the old plan the rules answer this, not a target (no numeric targets). Proposed 2026-12-07: let it float and judge it in 0.1.
-- [ ] **0.3 DECIDE: A local language model as an optional storyteller** (was 2.12)
-  - Experiment only, after 2.11: a small model on this PC (RTX 3050, 8 GB) rewrites an edition's facts into prose; facts and back issues stay deterministic, and the model may only rephrase what it's given. Keep it, or not, after reading a few.
-- [ ] **0.4 DESIGN: Turn the feedback into tasks**
-  - Sort what 2.1 turns up: PC-only fixes and presentation (before Phase 1) and rule changes that need a flash (into Phase 1). Rule changes go through the bench first, as in old 1.18.
+  - Average is 8.7 alive (rebellion caps `<9` / `<8`) against the suggested 5–8. Since 1.18 of the old plan the rules answer this, not a target (no numeric targets). Proposed 2026-12-07: let it float and judge it in 0.1.
+- [ ] **0.3 DESIGN: An archipelago view**
+  - The designer, 2026-12-07: the islands' maps side by side, placed by how they connect, in the same map-led layout; a "one island / archipelago" switch on the same page. What it shows beside the maps is to explore together (questions, mock-up, review, as in the UI overhaul). Data: the base holds every island's tape; the islands touch through expeditions, trade fleets, plague ships, schisms and reunions (today only the Gazette's News from Abroad shows this).
+- [ ] **0.4 BUILD: The archipelago view**
+  - As approved in 0.3, on the pulled worlds. Tests for what it computes.
+- [ ] **0.5 DESIGN: Deeper storytelling from a grammar** (replaces the language-model idea, was 2.12)
+  - Not a model: an intelligent program with variation. The designer wants depth and length over variety: stories that span days (a feud building, a dynasty's slow decline, setups that pay off), remembering what was told and calling back to it, so leaders become people to get attached to. First home: rework the Gazette with it. Today: a small Tracery-style grammar (`gazette.js` `expandGrammar`).
+- [ ] **0.6 BUILD: The new storytelling**
+  - As approved in 0.5. Deterministic from seed + tape like everything the PC tells; tests for what it computes.
+- [ ] **0.7 DESIGN: Turn the feedback into tasks**
+  - Sort what 0.1 turns up: PC-only fixes and presentation (before Phase 1) and rule changes that need a flash (into Phase 1). Rule changes go through the bench first, as in old 1.18.
 
-**Phase 0 Gate:** The designer has read the worlds and the feedback is in tasks.
+**Phase 0 Gate:** The designer has lived with the worlds for a week, the archipelago view and the new storytelling are approved, and the feedback is in tasks.
 
 ---
 
@@ -84,5 +82,4 @@ Open work only. Finished phases live in `history.md`. Design background and the 
 | Decision | Needed by | Options |
 | :--- | :--- | :--- |
 | 0.2 Target realm count | Phase 0 | let it float (proposed) · keep ~8–9 · cap at 6–8 |
-| 0.3 Local language model storyteller | Phase 0 | keep as an option · drop |
 

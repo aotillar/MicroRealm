@@ -9,8 +9,8 @@
     "esp-idf",
     "javascript"
   ],
-  "current_phase": "Phase 0: Explore the worlds (renumbered 2026-12-07; the web UI overhaul is done and archived). Alignment review with the designer before it starts.",
-  "next_action": "Phase 0, 0.1: after the alignment review and the designer's go-ahead, explore the worlds in the new dashboard",
+  "current_phase": "Phase 0: Explore the worlds, and build what reading them needs (agreed at the alignment review of 2026-12-07; waiting on the designer's go).",
+  "next_action": "Phase 0, 0.3: on the designer's go, design the archipelago view (questions, mock-up, review), with 0.1's week of visits running alongside",
   "blocked_by": null,
   "milestones": [
     {
@@ -43,7 +43,7 @@
         },
         {
           "id": "phase-2",
-          "title": "Phase 0: Explore the worlds",
+          "title": "Phase 0: Explore the worlds, and build what reading them needs (archipelago view, deeper storytelling)",
           "status": "pending"
         },
         {
@@ -65,11 +65,11 @@
     }
   ],
   "recent_changes": [
+    "Alignment review: Phase 0 now a week of visits plus an archipelago view and grammar storytelling (no LLM, no carrier view), built on the pulled data before any firmware work.",
     "Renumbered the open phases from 0 (Explore is now Phase 0, flash work 1, reflash 2, case 3); Phase 1's code citations reworded so the new ids don't collide.",
     "Phase 1 done and archived: the designer approved the map-led dashboard on the C5, month-v33 and the base station; mock-up deleted.",
     "The Gazette for the day moved to a full-width fold under the wars chart.",
     "Wars chart moved to a full-width card under the map with non-overlapping wars sharing rows (month-v33: 320 wars on 12 rows); chart day labels fit the width; 95/95 tests.",
-    "1.3: the designer checked the new dashboard on the base station (Connect ESP32, island picker switches islands) and on the C5.",
-    "gazette.bat now serves with Cache-Control: no-cache (scripts/serve.py): the designer's browser ran the new page with cached old styles.css/history.js from the mock-up session."
+    "1.3: the designer checked the new dashboard on the base station (Connect ESP32, island picker switches islands) and on the C5."
   ]
 }
