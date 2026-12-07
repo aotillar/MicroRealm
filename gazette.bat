@@ -27,4 +27,5 @@ if errorlevel 1 (
 echo MicroRealm Gazette: http://localhost:%PORT%/
 echo Close this window to stop the server.
 start "" "http://localhost:%PORT%/"
-python -m http.server %PORT% --bind 127.0.0.1
+rem no-cache: the browser always picks up the latest scripts and styles (scripts\serve.py)
+python scripts\serve.py %PORT%

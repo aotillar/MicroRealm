@@ -14,13 +14,72 @@
     </div>
 
     <div class="controls-group">
+      <select id="base-island-select" class="driver-select hidden" aria-label="Island archived on the base station"></select>
+      <select id="follow-faction-select" class="driver-select ov-follow-select" aria-label="Follow a realm">
+        <option value="">Follow: none</option>
+      </select>
+      <button id="btn-serial-connect" class="btn" type="button">Connect ESP32</button>
+    </div>
+
+    <div class="world-readout">
+      <span id="ov-when" class="badge">…</span>
+      <span id="ov-age" class="badge" hidden></span>
+    </div>
+  </header>
+
+  <div id="driver-banner" class="driver-banner" role="status"></div>
+
+  <!-- The overview (UI overhaul, 2026-12-07): the map leads, scrubbable over the world's ages; the right
+       column shows the world, or one realm, at the scrubbed moment. Built from seed + tape. -->
+  <main class="ov-workspace">
+    <section id="ov-left" class="card ov-left">
+      <div class="ov-map-bar">
+        <button type="button" class="btn active" data-ov-mode="owners">Who held it</button>
+        <button type="button" class="btn" data-ov-mode="churn">How often it changed hands</button>
+        <span id="ov-caption" class="mono-meta"></span>
+      </div>
+      <div class="ov-map-wrap">
+        <canvas id="ov-map" width="900" height="900" aria-label="The island"></canvas>
+        <div id="ov-status" class="ov-status" hidden></div>
+        <div id="ov-bubble" class="ov-bubble" hidden></div>
+      </div>
+      <div id="ov-strip" class="ov-strip"></div>
+      <input id="ov-scrub" class="timelapse-scrubber ov-scrub" type="range" min="0" max="0" value="0" aria-label="Moment" />
+      <div class="ov-scrub-row">
+        <button id="ov-play" class="btn" type="button">Play since your visit</button>
+        <button id="ov-now" class="btn" type="button">Now</button>
+        <button id="ov-update" class="btn btn-parchment" type="button" hidden>Update</button>
+        <span id="ov-key" class="mono-meta"></span>
+      </div>
+    </section>
+
+    <section class="ov-right">
+      <div id="ov-side" class="ov-side"></div>
+    </section>
+  </main>
+
+  <section id="ov-wars" class="card ov-wars" hidden>
+    <div class="card-header"><h2>Wars</h2><span id="ov-wars-meta" class="mono-meta"></span></div>
+    <div id="ov-wars-chart" class="history-chart"></div>
+  </section>
+
+  <details id="ov-gazette" class="card ov-fold ov-full">
+    <summary><h2>The Gazette for this day</h2><span id="ov-gazette-meta" class="mono-meta"></span></summary>
+    <div id="gazette-body" class="gazette-card"></div>
+  </details>
+
+  <!-- The Workshop (UI overhaul, 2026-12-07): everything from before the overview, kept and working. -->
+  <details id="workshop" class="workshop">
+    <summary><h2>Workshop</h2><span class="mono-meta">the browser simulation, the live map, telemetry, sea lanes, Gazette tools, the brain inspector, balance tuning</span></summary>
+
+    <div class="workshop-bar">
       <button id="btn-play-pause" class="btn" type="button">Play</button>
       <button class="btn active" data-speed="1" type="button">1x</button>
       <button class="btn" data-speed="10" type="button">10x</button>
       <button class="btn" data-speed="60" type="button">60x</button>
       <button id="btn-ff-24h" class="btn" type="button" title="Fast-forward 2,880 ticks (+24h)">+24h</button>
 
-      <label class="mono-meta" style="color:#d6c5a3" for="seed-input">Seed</label>
+      <label class="mono-meta" for="seed-input">Seed</label>
       <input id="seed-input" class="seed-input" type="number" value="1337" min="1" />
       <button id="btn-reset" class="btn" type="button">Reset</button>
 
@@ -41,155 +100,126 @@
         <option value="local">LocalSimDriver</option>
         <option value="serial">WebSerialDriver (ESP32)</option>
       </select>
-      <button id="btn-serial-connect" class="btn hidden" type="button">Connect ESP32</button>
-      <select id="base-island-select" class="driver-select hidden" aria-label="Island archived on the base station"></select>
+
+      <span class="world-readout">
+        <span id="readout-era" class="badge">Age of Legends</span>
+        <span id="readout-season" class="badge">Season of Plenty</span>
+        <span id="readout-day" class="badge">Day 1</span>
+        <span id="readout-tick" class="badge">Tick 0</span>
+      </span>
     </div>
 
-    <div class="world-readout">
-      <span id="readout-era" class="badge">Age of Legends</span>
-      <span id="readout-season" class="badge">Season of Plenty</span>
-      <span id="readout-day" class="badge">Day 1</span>
-      <span id="readout-tick" class="badge">Tick 0</span>
+    <div class="workspace">
+      <section class="col-left">
+        <div class="map-frame">
+          <div class="map-canvas-wrap">
+            <canvas id="island-map-canvas" width="800" height="800"></canvas>
+          </div>
+          <div class="map-legend">
+            <div class="legend-items">
+              <span>★ Capital</span>
+              <span>▲ Mountain</span>
+              <span>◎ Sea Portal</span>
+              <span>≈ River</span>
+              <span>Δ 24h Territory Flip</span>
+            </div>
+            <span id="map-diff-counter">24h Flips: 0</span>
+          </div>
+          <div class="timelapse-bar">
+            <button id="btn-build-timelapse" class="btn" type="button" title="Replay Seed + Tape for tick-by-tick timelapse">Timelapse</button>
+            <button id="btn-timelapse-play" class="btn hidden" type="button">Play</button>
+            <input id="timelapse-scrubber" class="timelapse-scrubber hidden" type="range" min="0" max="0" value="0" />
+            <button id="btn-timelapse-exit" class="btn hidden" type="button">Live Map</button>
+            <span id="timelapse-caption" class="mono-meta">Pocket Day Replay idle</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 id="province-title">Province Inspector</h2>
+            <span class="mono-meta">Click any province on the live map</span>
+          </div>
+          <div id="province-inspector-body"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Soak &amp; Homeostasis Telemetry</h2>
+            <span class="mono-meta">Shaded = Target Health Band</span>
+          </div>
+          <div class="sparklines-grid">
+            <canvas id="spark-factions" class="sparkline-canvas" width="240" height="76"></canvas>
+            <canvas id="spark-hegemon" class="sparkline-canvas" width="240" height="76"></canvas>
+            <canvas id="spark-events" class="sparkline-canvas" width="240" height="76"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Archipelago Sea Lanes</h2>
+              <span id="archipelago-board-id" class="mono-meta">Board 0x00000000</span>
+            </div>
+            <button id="btn-archipelago-toggle" class="btn btn-parchment" type="button">Connect BroadcastChannel</button>
+          </div>
+          <div id="archipelago-body"></div>
+        </div>
+      </section>
+
+      <section class="col-right">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Gazette Tools</h2>
+              <span class="mono-meta">Statistical Sifter &amp; Tracery Broadsheet</span>
+            </div>
+            <button id="btn-compile-gazette" class="btn btn-parchment" type="button">Compile Edition</button>
+          </div>
+          <div class="gazette-archive-bar">
+            <select id="gazette-archive-select" class="archive-select" aria-label="Gazette Edition Archive">
+              <option value="live">Live (Latest)</option>
+            </select>
+            <span id="archive-stats" class="mono-meta">Saved: 0 ed · 0 tel · 0 ev</span>
+            <div class="archive-actions">
+              <button id="btn-export-diagnostics" class="btn btn-parchment" type="button" title="Download full diagnostic JSON (telemetry, events, annals, gazette archive)">Export JSON</button>
+              <button id="btn-export-csv" class="btn btn-parchment" type="button" title="Download telemetry time-series CSV">CSV</button>
+              <button id="btn-clear-archive" class="btn btn-parchment" type="button" title="Clear saved archive for this world">Clear</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Across the Days</h2>
+              <span id="history-status" class="mono-meta">Rebuilt from seed + tape, the way the board lived it</span>
+            </div>
+            <button id="btn-build-history" class="btn btn-parchment" type="button" title="Replay seed + tape again: back issues, the overview and these charts">Rebuild from Tape</button>
+          </div>
+          <h4 class="gazette-section-title">Who Holds the Island</h4>
+          <div id="history-power" class="history-chart"><span class="mono-meta">Built from the tape when the world loads.</span></div>
+          <h4 class="gazette-section-title">Wars</h4>
+          <div id="history-wars" class="history-chart"><span class="mono-meta">Every war as a bar in both sides' colors.</span></div>
+        </div>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>Faction Brain Inspector</h2>
+            <select id="faction-select" class="faction-select" aria-label="Inspect Faction"></select>
+          </div>
+          <div id="brain-inspector-body"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>Live Balance Tuning</h2>
+            <span class="mono-meta">Runtime Clone (balance.json immutable)</span>
+          </div>
+          <div id="tuning-container"></div>
+        </section>
+      </section>
     </div>
-  </header>
-
-  <div id="driver-banner" class="driver-banner" role="status"></div>
-
-  <!-- The long view: the whole life of a world at a glance (tasks.md 2.18) -->
-  <div class="lv-wrap">
-    <section id="long-view" class="card long-view">
-      <div class="card-header">
-        <div>
-          <h2>The Long View</h2>
-          <span id="lv-status" class="mono-meta">The whole life of this world at a glance</span>
-        </div>
-        <button id="lv-toggle" class="btn btn-parchment" type="button" aria-expanded="true">Hide</button>
-      </div>
-      <div id="lv-body"><span class="mono-meta">Build from the tape (Across the Days) to see this world's ages, its records and its map on any day.</span></div>
-    </section>
-  </div>
-
-  <main class="workspace">
-    <!-- Left / Center Column: Centroid-Dual Map + Sparklines + Province Inspector -->
-    <section class="col-left">
-      <div class="map-frame">
-        <div class="map-canvas-wrap">
-          <canvas id="island-map-canvas" width="800" height="800"></canvas>
-        </div>
-        <div class="map-legend">
-          <div class="legend-items">
-            <span>★ Capital</span>
-            <span>▲ Mountain</span>
-            <span>◎ Sea Portal</span>
-            <span>≈ River</span>
-            <span>Δ 24h Territory Flip</span>
-          </div>
-          <span id="map-diff-counter">24h Flips: 0</span>
-        </div>
-        <div class="timelapse-bar">
-          <button id="btn-build-timelapse" class="btn" type="button" title="Replay Seed + Tape for tick-by-tick timelapse">Timelapse</button>
-          <button id="btn-timelapse-play" class="btn hidden" type="button">Play</button>
-          <input id="timelapse-scrubber" class="timelapse-scrubber hidden" type="range" min="0" max="0" value="0" />
-          <button id="btn-timelapse-exit" class="btn hidden" type="button">Live Map</button>
-          <span id="timelapse-caption" class="mono-meta">Pocket Day Replay idle</span>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Across the Days</h2>
-            <span id="history-status" class="mono-meta">Rebuilt from seed + tape, the way the board lived it</span>
-          </div>
-          <button id="btn-build-history" class="btn btn-parchment" type="button" title="Replay seed + tape: back issues for every day, and these charts">Build from Tape</button>
-        </div>
-        <h4 class="gazette-section-title">Who Holds the Island</h4>
-        <div id="history-power" class="history-chart"><span class="mono-meta">Build from the tape to see each realm's provinces, hour by hour.</span></div>
-        <h4 class="gazette-section-title">Wars</h4>
-        <div id="history-wars" class="history-chart"><span class="mono-meta">Every war as a bar in both sides' colors.</span></div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h2>Soak &amp; Homeostasis Telemetry</h2>
-          <span class="mono-meta">Shaded = Target Health Band</span>
-        </div>
-        <div class="sparklines-grid">
-          <canvas id="spark-factions" class="sparkline-canvas" width="240" height="76"></canvas>
-          <canvas id="spark-hegemon" class="sparkline-canvas" width="240" height="76"></canvas>
-          <canvas id="spark-events" class="sparkline-canvas" width="240" height="76"></canvas>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h2 id="province-title">Province Inspector</h2>
-          <span class="mono-meta">Click any province on map</span>
-        </div>
-        <div id="province-inspector-body"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Archipelago Sea Lanes</h2>
-            <span id="archipelago-board-id" class="mono-meta">Board 0x00000000</span>
-          </div>
-          <button id="btn-archipelago-toggle" class="btn btn-parchment" type="button">Connect BroadcastChannel</button>
-        </div>
-        <div id="archipelago-body"></div>
-      </div>
-    </section>
-
-    <!-- Right Column: Morning Gazette + Faction Brain + Live Tuning -->
-    <section class="col-right">
-      <article class="card gazette-card">
-        <div class="card-header" style="border-bottom:none;margin-bottom:4px;padding-bottom:0">
-          <span class="mono-meta">Statistical Sifter &amp; Tracery Broadsheet</span>
-          <button id="btn-compile-gazette" class="btn btn-parchment" type="button">Compile Edition</button>
-        </div>
-        <div class="gazette-archive-bar">
-          <select id="gazette-archive-select" class="archive-select" aria-label="Gazette Edition Archive">
-            <option value="live">Live (Latest)</option>
-          </select>
-          <select id="follow-faction-select" class="archive-select" style="flex:0.8 1 150px" aria-label="Follow a Nation">
-            <option value="">Follow Realm: None</option>
-          </select>
-          <span id="archive-stats" class="mono-meta">Saved: 0 ed · 0 tel · 0 ev</span>
-          <div class="archive-actions">
-            <button id="btn-export-diagnostics" class="btn btn-parchment" type="button" title="Download full diagnostic JSON (telemetry, events, annals, gazette archive)">Export JSON</button>
-            <button id="btn-export-csv" class="btn btn-parchment" type="button" title="Download telemetry time-series CSV">CSV</button>
-            <button id="btn-clear-archive" class="btn btn-parchment" type="button" title="Clear saved archive for this world">Clear</button>
-          </div>
-        </div>
-        <div id="gazette-body"></div>
-      </article>
-
-      <section class="card">
-        <div class="card-header">
-          <h2>Realms &amp; Dynasties</h2>
-          <select id="realm-bio-select" class="faction-select" aria-label="Pick a realm"></select>
-        </div>
-        <div id="realm-bio-body"><span class="mono-meta">Build from the tape (Across the Days) to read every realm's story, its rulers and its family tree.</span></div>
-      </section>
-
-      <section class="card">
-        <div class="card-header">
-          <h2>Faction Brain Inspector</h2>
-          <select id="faction-select" class="faction-select" aria-label="Inspect Faction"></select>
-        </div>
-        <div id="brain-inspector-body"></div>
-      </section>
-
-      <section class="card">
-        <div class="card-header">
-          <h2>Live Balance Tuning</h2>
-          <span class="mono-meta">Runtime Clone (balance.json immutable)</span>
-        </div>
-        <div id="tuning-container"></div>
-      </section>
-    </section>
-  </main>
+  </details>
 
   <script type="module" src="./src/ui/dashboard.js"></script>
 </body>

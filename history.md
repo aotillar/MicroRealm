@@ -449,3 +449,38 @@ On 2026-12-07 the designer reordered the open work (bug fixes without a flash, t
 
 **Phase 0 Gate:** JS tests pass; the three pulled worlds (`worlds/island-*.json`) replay as before (exactly, except WROOM `d8ccd604`'s one `REUNION` number, 3.1); the fixed lines read right on them.
   - Passed 2026-12-07: JS tests 88/88 (`tests/phase0_fixes.test.js`, 5 tests, each failing on the old code); the C5 and WROOM `d8cddd3c` replay exactly, WROOM `d8ccd604` 941/945 with a matching CRC as before; leads, briefs, map diffs and relics read right on all three.
+
+---
+
+## Phase 1 (plan of 2026-12-07). Web UI Overhaul (done — archived 2026-12-07)
+**Goal:** A major overhaul of what the dashboard shows and how it shows it (the designer, 2026-12-07: "all of it except the phone"). The look stays: colors, style, the design choices so far. PC only, built from seed + tape. Its own session, with design questions, a mock-up and the designer's review before building.
+
+- [x] **1.1 DESIGN: What the dashboard shows, and how**
+  - Start from `docs/reading-the-world-design-notes.md` (scales of time, three ways of reading a world, watch-only), the Long View (old 2.18) and the current dashboard on the boards' worlds. Ask the designer what each part is for, what they look for first, what they never use, and whether the earlier rule "never remove information, add layers above it" still holds.
+  - Output: a proposal and a mock-up the designer reviews, then approves, before 1.2.
+  - Decided with the designer (2026-12-07, grill rounds 1–3), design against the C5's world:
+    - The map leads, big and front and center. The Gazette stays, folded, not center stage. Most read today: the map, the charts (Across the Days), the Brain Inspector, the timelapse.
+    - The map is scrubbable: the Long View's ages run as a time strip under it, and "now" is its right end. Everything else on the page shows the scrubbed moment.
+    - Clicking a province opens a small bubble: one line on the province (owner, how long held, owners so far, last war over it), one on the realm that owns it. It replaces the Province Inspector card.
+    - The Brain Inspector and Realms & Dynasties merge into one realm panel (the Brain Inspector was read as "the best overview of a realm we have"), opened from the bubble or by following a realm. It keeps the numbers and the traits and the rulers and family tree; the bandit bias bars go to the Workshop. Timelapse frames must store each realm's numbers so the panel follows the scrubber (frames hold only owners today).
+    - The page opens at the designer's last visit (remembered per island in the browser), with what changed since shown on the map.
+    - The folded Gazette follows the scrubber: the edition for the day being looked at.
+    - Nothing is lost: soak telemetry, Archipelago Sea Lanes, Live Balance Tuning, exports, Compile Edition and the bias bars move to a closed "Workshop" drawer.
+    - Default (designer may object): the page builds from the tape on load, no "Build from Tape" click.
+    - Opening: the scrubber sits at now; the span since the last visit is marked on the time strip, the map paints what changed over it, and Play replays just that span.
+    - Records (the Long View's seven) cover the world's whole life, in the right column when no realm is picked; each click jumps to its moment or lights its provinces.
+    - The browser-sim controls (Play, speeds, +24h, Seed, Reset, Live noise, driver) move to the Workshop; the header keeps the island picker, Follow, Connect ESP32 and the scrubbed date.
+    - The designer likes the Long View: the new page grows out of it (its ages ribbon with great-event marks becomes the time strip, its age stories, "since your last visit", map modes, records and "your realm" with the heir all carry over).
+    - Mock-up: a static HTML page in today's look on the C5's real data (`worlds/island-a3cd0e20-3488c846.json`, tick 13,814; history rebuilds in ~0.6 s), with the bubble, scrubber and realm panel clickable.
+  - Mock-up built 2026-12-07: `docs/mockup/` (start `gazette.bat`, open http://localhost:8000/docs/mockup/). Real modules (map renderer, Long View, charts, biography); a second replay gathers each realm's numbers hour by hour. Params: `?since=DAY`, `?follow=NAME`, `?region=NAME`, `?at=DAY`, `?world=`. Review round 1 (designer, 2026-12-07): map size is fine (desktop, one monitor); the bubble's two lines are enough; traits fold under the numbers (done in the mock-up). Approved by the designer 2026-12-07.
+- [x] **1.2 BUILD: The overhaul**
+  - As approved in 1.1. Tests for whatever it computes; screenshots of the boards' worlds for review.
+  - Done 2026-12-07: `index.html` + `src/ui/overview.js` (the map-led view), `history.js` frames carry each realm's numbers (`realmStats`) and the island chart can light one realm, `dashboard.js` builds from the tape on load (a board's after its tape goes quiet; "Update" once the live world is an hour past), the Gazette follows the scrubber, the old panels sit in the Workshop. `tests/overview.test.js` (6 tests; 94/94). Checked in headless Chrome on the C5 pull (overview, realm panel, open Gazette, open Workshop; no console errors) and on a fresh browser world. `docs/mockup/` stays until 1.3, then goes.
+  - Not checked yet: the serial path (Connect ESP32 in the header switches to the board driver; the history builds once the tape has been quiet 1.5 s). That is 1.3's base-station check.
+- [x] **1.3 VERIFY: The designer reviews it on the real worlds**
+  - Open the three pulled worlds and `month-v33` in the new dashboard (`?world=worlds/NAME.json`; `?since=DAY` pretends a last visit).
+  - 2026-12-07, the C5 pull: matches the mock-up once the browser stopped running cached old files (fixed: `gazette.bat` now serves with no-cache, `scripts/serve.py`). The designer: "much better way to interact with the world, I already feel more invested." Base station checked the same day by the designer: Connect ESP32 (base on COM6, the CP210x) works and the island picker switches islands. `month-v33` (2026-12-07): the wars chart was a tall mess at a month (320 wars, one row each), so it moved out of the right column to a full-width card under the map, with wars that never overlap sharing a row (`packWarRows`: 320 wars on 12 rows, the C5's 45 on 6); chart day labels now space to fit the width. The folded Gazette for the day moved the same way, full width under the wars (designer, same day). Approved by the designer 2026-12-07.
+  - `docs/mockup/` deleted after approval.
+  - With the base on USB: Connect ESP32 and switch islands with the picker (old 3.12, left over from old 1.23). Each island should load its own map, tape and Gazette, with its last sync as "now".
+
+**Phase 1 Gate:** The designer approves the overhaul on the real worlds.
