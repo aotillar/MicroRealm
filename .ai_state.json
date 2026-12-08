@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 0: Explore the worlds, and build what reading them needs (agreed at the alignment review of 2026-12-07; waiting on the designer's go).",
-  "next_action": "Phase 0, 0.5: design deeper storytelling from a grammar with the designer (questions first: what moment of immersion in people, rulers, wars to aim for), then a mock-up on the real worlds",
+  "next_action": "Phase 0, 0.6: build the tree of realms, the archipelago trees and the saga into the dashboard (on the designer's go)",
   "blocked_by": null,
   "milestones": [
     {
@@ -65,11 +65,11 @@
     }
   ],
   "recent_changes": [
-    "0.4 closed: the designer checked the archipelago view on the base (Connect ESP32); mock-up deleted.",
-    "Committed 0.3-0.4 and published to github.com/aotillar/MicroRealm; the archipelago tests now read tracked tapes (scripts/soak/archipelago_*.json).",
-    "0.4 built: the archipelago view in the dashboard (sea_lanes.js, archipelago.js, port marks, same-page switch), News from Abroad's overheard-packet fix; 102/102 tests.",
-    "0.3: the designer likes the archipelago mock-up; 0.4 now notes a same-page switch that keeps the moment.",
-    "0.3 mock-up: added a toggle on Who Holds the Archipelago (every realm / each island's largest realm) for the designer to compare.",
-    "0.3 review round 1: lanes over the maps, both strips and the side panel approved; the archipelago power chart still open."
+    "0.5 approved: the tree of realms (island and archipelago) and saga round 2 with clickable chapters.",
+    "0.5: visual principles written up (relationships first, shape second); saga round 2 (why and who: the house's character, rulers in 2-3 sentences, rivals and motives, dates only for eras and great wars) shown in the tree mock-up's realm panel.",
+    "0.5 tree mock-up round 2: a key under the tree, clickable falls/stems/threads, side panel for the realm only, and the archipelago's stacked trees on one clock.",
+    "0.5: saga review round 1 recorded; designer asked for a lineage graph first; tree-of-realms mock-up built (docs/mockup/tree/).",
+    "0.5: grilled the designer (houses carry stories, only sim facts, the realm panel, rise/decline + rulers by deeds, chapters at turning points, chronicler voice, new marks) and built the saga mock-up (docs/mockup/saga/).",
+    "0.4 closed: the designer checked the archipelago view on the base (Connect ESP32); mock-up deleted."
   ]
 }

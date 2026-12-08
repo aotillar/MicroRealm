@@ -27,6 +27,25 @@
 
 These scales don't line up today. The sim tells its story by the hour. The designer looks once a day or less. What they care about plays out over weeks. The Gazette sits in between: a daily list of hour-sized events. It says too much for a short visit, and never steps back far enough for the long arc.
 
+## What makes a visual work (starting points for any new one)
+
+*From the tree of realms mock-up, 2026-12-07 (`tasks.md` Phase 0, 0.5). The designer: "This is the kind of info my brain loves, and I feel it is well suited to the limitations of this project. We're not following a rags-to-riches citizen becoming a ruler. We're following a kingdom over time." Each point names what showed it. The designer's weighting (same day): relationships first ("the main scoop of ice cream"), shape second ("the sprinkles"); nothing else missing, apart from things that would change the sim.*
+
+1. **Relations, not lists (first).** A name sits in a place (parent, offshoot, heir), and the place makes it stick. The saga's first draft failed here: the same facts again, as prose.
+2. **Shape tells the story before words do (second).** A branch swells as a realm rises and thins as it declines; a bud is a break, a ✗ an end. Halirheim's fall is seen before its name is read.
+3. **Follow what lasts.** The unit is a realm and its house over days, the grain the sim actually has, not a person who is gone by the next visit (a reign lasts a median 7.6 h; a realm about 115 h).
+4. **The whole life at once.** One time axis from the first day to now, so the long arc is a glance. The long run is the draw.
+5. **Every mark is something the sim did.** Thickness is provinces, a tick a new ruler, a stem a rebellion or partition. Nothing invented, so "how did the rules make this?" always has an answer.
+6. **Small facts as texture, detail on demand.** The ruler ticks give the days a pace without asking to be read; names, epithets and numbers wait for a hover or a click.
+7. **One moment for everything.** On the map's clock: after the moment is faded, a click moves the moment, every island on one clock and one scale.
+8. **It grows with the world.** Readable at 5 days, richer at 30; an open-ended world makes it better, not busier.
+9. **Explain the encoding once.** A key under the chart, not text in the side panel.
+10. **Beside the map.** The map says where; the tree says when, and from whom.
+
+What doesn't work, from the same weeks: a daily stream to sift (the Gazette), the same dense facts in another form (the first saga), cards competing for the side panel.
+
+Words and pictures split the work: where a visual already shows *when* and *what*, the words tell *why* and *who*. "Most great texts aren't walls of dates, they're stories."
+
 ## Three relationships with a world
 
 | As | What holds them | The question they bring |

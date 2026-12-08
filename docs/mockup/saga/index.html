@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MicroRealm — A Realm's Saga (mock-up)</title>
+  <link rel="stylesheet" href="../../../src/ui/styles.css" />
+  <style>
+    .sg-banner { text-align: center; padding: 4px; background: #efe2c0; border-bottom: 1px solid var(--border-ink); }
+    .sg-work { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(420px, 1fr); gap: 16px; max-width: 1500px; margin: 0 auto; padding: 14px 16px; align-items: start; }
+    .sg-left { display: flex; flex-direction: column; gap: 10px; }
+    .sg-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .sg-map { width: 100%; aspect-ratio: 1; max-width: 560px; display: block; margin: 0 auto; border: 1px solid var(--border-dark); border-radius: 3px; background: var(--ocean-deep); }
+    .sg-list { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 18px; font-size: 0.9rem; }
+    .sg-list li { break-inside: avoid; margin: 2px 0; }
+    .sg-list .mono-meta { font-size: 0.68rem; }
+    .sg-list button.is-on { font-weight: bold; text-decoration: none; color: var(--ink-primary); }
+    .sg-panel h2 { margin: 0; }
+    .sg-saga-title { margin: 10px 0 2px; font-size: 1.05rem; letter-spacing: 0.03em; }
+    .sg-line { font-size: 0.86rem; color: var(--ink-muted); margin: 0 0 8px; }
+    .sg-ch { border-top: 1px dashed var(--border-ink); padding: 6px 0 4px; }
+    .sg-ch > summary { cursor: pointer; list-style: none; }
+    .sg-ch > summary::-webkit-details-marker { display: none; }
+    .sg-ch > summary h3 { display: inline; font-size: 0.98rem; margin: 0; }
+    .sg-ch > summary h3::before { content: '▸ '; color: var(--accent-gold); }
+    .sg-ch[open] > summary h3::before { content: '▾ '; }
+    .sg-ch .sg-sub { display: block; font-family: var(--font-mono); font-size: 0.7rem; color: var(--ink-muted); margin: 1px 0 0 1.1em; }
+    .sg-ch p { margin: 6px 0 4px 1.1em; line-height: 1.5; }
+    .sg-ch.dir-up > summary h3 { color: var(--accent-moss); }
+    .sg-ch.dir-down > summary h3 { color: var(--accent-crimson); }
+    .sg-new { display: inline-block; margin-left: 6px; padding: 0 5px; font-family: var(--font-mono); font-size: 0.66rem; background: #f6d27a; border: 1px solid #b08532; border-radius: 2px; vertical-align: 2px; }
+    .sg-ch.is-new { background: linear-gradient(90deg, rgba(246, 210, 122, 0.22), transparent 70%); }
+    .sg-rulers { list-style: none; padding: 0; margin: 4px 0; font-size: 0.86rem; columns: 1; }
+    .sg-rulers li { margin: 2px 0; }
+    .sg-rulers .up { color: var(--accent-moss); } .sg-rulers .down { color: var(--accent-crimson); }
+    .sg-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .sg-placeholder { font-size: 0.82rem; color: var(--ink-faint); border: 1px dashed var(--border-ink); padding: 6px 8px; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <!-- MOCK-UP for tasks.md Phase 0, 0.5: a realm's saga in its panel, on the real pulled worlds. -->
+  <header class="topbar">
+    <div class="brand"><h1>MicroRealm</h1><span class="subtitle">Cartographer &amp; Morning Gazette</span></div>
+    <div class="controls-group sg-controls">
+      <label class="mono-meta" for="sg-since" style="color:#f4ecd8">Pretend your last visit was</label>
+      <select id="sg-since" class="driver-select">
+        <option value="">never (first visit)</option>
+        <option value="2">day 2, morning</option>
+        <option value="3">day 3, morning</option>
+        <option value="4" selected>day 4, morning</option>
+        <option value="5">day 5, morning</option>
+      </select>
+    </div>
+    <div class="world-readout"><span id="sg-when" class="badge">…</span></div>
+  </header>
+  <div class="sg-banner mono-meta">Mock-up for review (Phase 0, 0.5): each realm's saga as it would sit in its panel. Pick an island and a realm.</div>
+  <main class="sg-work">
+    <section class="card sg-left">
+      <div id="sg-tabs" class="sg-tabs"></div>
+      <canvas id="sg-map" class="sg-map" width="700" height="700"></canvas>
+      <ul id="sg-list" class="sg-list"></ul>
+    </section>
+    <section id="sg-panel" class="card sg-panel"><p class="mono-meta">Loading the worlds…</p></section>
+  </main>
+  <script type="module" src="./view.js"></script>
+</body>
+</html>

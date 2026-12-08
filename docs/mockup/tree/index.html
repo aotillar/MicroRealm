@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MicroRealm — The Tree of Realms (mock-up)</title>
+  <link rel="stylesheet" href="../../../src/ui/styles.css" />
+  <style>
+    .rt-banner { text-align: center; padding: 4px; background: #efe2c0; border-bottom: 1px solid var(--border-ink); }
+    .rt-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .rt-map { width: 100%; aspect-ratio: 1; display: block; border: 1px solid var(--border-dark); border-radius: 3px; background: var(--ocean-deep); }
+    .rt-wrap { max-width: min(100%, calc(100vh - 260px)); min-width: 420px; margin: 0 auto; }
+    .rt-svg .rt-realm:hover polygon { filter: brightness(1.12); }
+    .rt-side p { margin: 4px 0; }
+    .rt-line { list-style: none; padding: 0; margin: 4px 0; font-size: 0.86rem; }
+    .rt-line li { margin: 2px 0; }
+    .ov-fold > summary h4 { display: inline; margin: 0; }
+    .rt-key { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 6px 18px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border-ink); font-size: 0.86rem; }
+    .rt-key-item { display: flex; gap: 8px; align-items: center; }
+    .rt-key-item svg { flex: none; }
+    .rt-key-note { grid-column: 1 / -1; margin: 2px 0 0; }
+    .rt-placeholder { font-size: 0.85rem; color: var(--ink-faint); border: 1px dashed var(--border-ink); padding: 8px 10px; }
+    .rt-arch-note { padding: 40px 20px; text-align: center; color: var(--ink-muted); }
+    .rt-saga-title { margin: 12px 0 4px; }
+    .rt-portrait { font-style: italic; line-height: 1.5; margin: 4px 0 8px; }
+    .rt-ch { border-top: 1px dashed var(--border-ink); padding: 5px 0 3px; }
+    .rt-ch > summary { cursor: pointer; list-style: none; }
+    .rt-ch > summary::-webkit-details-marker { display: none; }
+    .rt-ch > summary h4 { display: inline; font-size: 0.96rem; margin: 0; }
+    .rt-ch > summary h4::before { content: '▸ '; color: var(--accent-gold); }
+    .rt-ch[open] > summary h4::before { content: '▾ '; }
+    .rt-ch.dir-up > summary h4 { color: var(--accent-moss); }
+    .rt-ch.dir-down > summary h4 { color: var(--accent-crimson); }
+    .rt-sub { display: block; font-family: var(--font-mono); font-size: 0.7rem; color: var(--ink-muted); margin-left: 1.1em; }
+    .rt-chap { color: var(--accent-teal); }
+    .rt-ch p { margin: 6px 0 4px 1.1em; line-height: 1.55; }
+  </style>
+</head>
+<body>
+  <!-- MOCK-UP for tasks.md Phase 0, 0.5: the tree of realms under the map. -->
+  <header class="topbar">
+    <div class="brand"><h1>MicroRealm</h1><span class="subtitle">Cartographer &amp; Morning Gazette</span></div>
+    <div class="world-readout"><span id="rt-when" class="badge">…</span></div>
+  </header>
+  <div class="rt-banner mono-meta">Mock-up for review (Phase 0, 0.5): the tree of realms between the map and the wars. Scrub the map; click a branch.</div>
+  <main class="ov-workspace">
+    <section class="card ov-left">
+      <div id="rt-tabs" class="rt-tabs"></div>
+      <div class="rt-wrap" id="rt-mapwrap"><canvas id="rt-map" class="rt-map" width="800" height="800"></canvas></div>
+      <div id="rt-archnote" class="rt-arch-note" hidden>In the dashboard, the archipelago's three maps and their sea lanes sit here (as built in 0.4). Below them: one tree per island, on the shared clock.</div>
+      <input id="rt-scrub" class="timelapse-scrubber ov-scrub" type="range" min="0" max="0" value="0" aria-label="Moment" />
+      <div class="ov-scrub-row"><button id="rt-now" class="btn" type="button">Now</button><span id="rt-time" class="mono-meta"></span></div>
+    </section>
+    <section class="ov-right"><div id="rt-side" class="ov-side"></div></section>
+  </main>
+  <section class="card ov-wars" style="display:block">
+    <div class="card-header"><h2>The Tree of Realms</h2><span id="rt-meta" class="mono-meta"></span></div>
+    <div id="rt-tree" class="history-chart"></div>
+    <div id="rt-legend"></div>
+  </section>
+  <section class="card ov-wars" style="display:block">
+    <div class="card-header"><h2>Wars</h2><span class="mono-meta">(as today, for the stack)</span></div>
+    <div id="rt-wars" class="history-chart"></div>
+  </section>
+  <script type="module" src="./view.js"></script>
+</body>
+</html>
