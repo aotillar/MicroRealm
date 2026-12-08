@@ -3,6 +3,8 @@
 // the largest realm anywhere) over one clock; a side panel with the lanes, the islands, records of
 // the sea and a lane's story; each island's largest realm as a chart below. The numbers come from
 // src/chronicler/sea_lanes.js; this file only draws. The one-island view is the overview (overview.js).
+// Under the maps, the tree of realms (0.6): one tree per island on the shared clock and one thickness
+// scale; a realm clicked there opens its card (with its saga) at the top of the side panel.
 
 import { EventType, FACTION_COUNT } from '../sim/constants.js';
 import { buildIslandMesh, renderIslandMap, pickRegionAt } from '../map/voronoi.js';
@@ -14,6 +16,9 @@ import {
   frameAtMs, realmKeyAt, realmName, placeName, aloneAt, laneAt, landingsAt, portsAt, seaAges, landAges,
   leaderSeries, seaSummary, seaRecords, laneStory, lastAtOrBefore, fmtMs, fmtSpan, HOUR_MS,
 } from '../chronicler/sea_lanes.js';
+import { buildAllSagas } from '../chronicler/saga.js';
+import { layoutRealmTree, renderRealmTreeSvg, renderRealmTreeKey, moveTreeMark } from './realm_tree.js';
+import { renderSagaHtml, trackSagaFolds } from './saga_view.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const plural = (n, w, pl = `${w}s`) => `${n.toLocaleString()} ${n === 1 ? w : pl}`;
@@ -34,12 +39,17 @@ export function islandSpots(n) {
 
 /**
  * @param {object} o
- * @param {(idx:number, ms:number, region:number) => void} o.onOpenIsland  read one island at this moment
+ * @param {(idx:number, ms:number, region:number, realmKey:string|null) => void} o.onOpenIsland  read one
+ *   island at this moment (a province's bubble or a realm open)
  * @param {(ms:number) => void} [o.onMoment]  the moment changed
  */
 export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () => {} } = {}) {
   const $ = (id) => document.getElementById(id);
-  const S = { arch: null, ms: 0, lane: null, isle: -1, region: -1, story: null, timer: null, sea: [], land: [], leaders: null, summary: null, records: [] };
+  const S = {
+    arch: null, ms: 0, lane: null, isle: -1, region: -1, story: null, timer: null, sea: [], land: [], leaders: null, summary: null, records: [],
+    // The tree of realms (0.6): the open realm { isle, key }, a chapter shown on the tree, the saga's folds.
+    realm: null, span: null, treeSig: null, gen: 0, saga: { key: null, open: null, lineOpen: false },
+  };
 
   const isle = (i) => S.arch.islands[i];
   const shortName = (i) => isle(i).name.replace(/^Isle of /, '');
@@ -351,8 +361,68 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
     return `<section class="card"><div class="card-header"><h2>Records of the Sea</h2><span class="mono-meta">the whole life</span></div><ul class="lv-records">${li || '<li class="mono-meta">None yet.</li>'}</ul></section>`;
   }
 
+  // --- A realm, opened from the tree: where it came from, where it went, its saga -------------------------
+  function realmCard() {
+    if (!S.realm) return '';
+    const isl = isle(S.realm.isle);
+    const key = S.realm.key;
+    const rows = isl.tree.rows;
+    const r = rows.find((x) => x.key === key);
+    if (!r) return '';
+    const fmtT = isl.fmtT;
+    if (S.saga.key !== `${isl.idx}:${key}`) Object.assign(S.saga, { key: `${isl.idx}:${key}`, open: null, lineOpen: false }); // trackSagaFolds holds S.saga
+    const link = (row) => `<button type="button" class="lv-link" data-rt-key="${esc(row.key)}" data-ar-isle="${isl.idx}">${esc(row.short)}</button>`;
+    const parent = r.parentKey ? rows.find((x) => x.key === r.parentKey) : null;
+    const kids = rows.filter((x) => x.parentKey === key);
+    const heir = r.heir ? rows.find((x) => x.key === r.heir.key) : null;
+    const born = r.kind === 'founder' ? 'A founder of the island' : r.kind === 'wilds' ? 'Risen from the wilds' : `Born of ${esc(r.bornHow)}`;
+    const frame = isl.h.frames[frameAtMs(isl, S.ms)];
+    const st = frame.realmStats?.[key];
+    const now = st && (isl.h.power[frameAtMs(isl, S.ms)]?.prov?.[key] ?? 0) > 0
+      ? `<p class="ov-realm-line">${st.provinces} of 48 provinces at ${esc(fmtMs(S.ms))} · <strong>${esc(st.monarch)}</strong></p>`
+      : `<p class="ov-realm-line mono-meta">At ${esc(fmtMs(S.ms))} this realm ${r.bornTick > frame.tick ? `is not yet born` : r.diedTick !== null ? 'has fallen' : 'holds nothing'}.</p>`;
+    const saga = renderSagaHtml(isl.sagas.get(key), { open: S.saga.open, lineOpen: S.saga.lineOpen, spanFrom: S.span?.key === key ? S.span.from : null, atTick: frame.tick });
+    return `<section class="card"><div class="ov-realm-head"><h2 class="realm-bio-name" style="color:${r.color}">${esc(r.name)}${r.diedTick !== null ? ' <span class="mono-meta">(fallen)</span>' : ''}</h2>
+        <button type="button" class="btn btn-parchment" data-ar-act="close-realm" title="Back to the archipelago">×</button></div>
+      <p class="mono-meta">${dot(isl.idx)}${esc(isl.name)}</p>
+      <p>${born}${parent ? ` from ${link(parent)}` : ''}, ${esc(fmtT(r.bornTick))}. At its peak ${r.peak} provinces.</p>
+      ${kids.length ? `<p>Its offshoots: ${kids.map(link).join(', ')}.</p>` : ''}
+      ${r.diedTick !== null ? `<p>Fell ${esc(fmtT(r.diedTick))}${heir ? `; its thread carries on in ${link(heir)}` : ''}.</p>` : ''}
+      ${now}
+      ${saga}
+      <p><button type="button" class="lv-link" data-ar-open="${isl.idx}" data-ar-realm="${esc(key)}">Open in the one-island view</button></p></section>`;
+  }
+
+  function drawTrees() {
+    const box = $('ar-tree');
+    if (!box) return;
+    const A = S.arch;
+    const span = S.span && S.realm && S.span.key === S.realm.key ? S.span : null;
+    const sig = `${S.gen}|${S.realm ? `${S.realm.isle}:${S.realm.key}` : ''}|${span ? `${span.from}-${span.to}` : ''}`;
+    if (sig === S.treeSig) { moveTreeMark(box, S.ms); return; }
+    S.treeSig = sig;
+    // Midnights on the shared clock.
+    const ticks = [];
+    const d0 = new Date(A.startMs); d0.setHours(24, 0, 0, 0);
+    for (let t = d0.getTime(); t <= A.endMs; t += 24 * HOUR_MS) ticks.push({ at: t, label: new Date(t).toLocaleDateString([], { weekday: 'short' }) });
+    const maxN = Math.max(1, ...A.islands.map((isl) => isl.tree.maxN));
+    box.innerHTML = A.islands.map((isl) => {
+      const mine = S.realm?.isle === isl.idx;
+      const axis = { from: A.startMs, to: A.endMs, of: (t) => isl.clock.msAt(t), ticks };
+      const title = `<tspan fill="${isl.color}">■</tspan> ${esc(isl.name)}`;
+      return `<div data-ar-isle="${isl.idx}">${renderRealmTreeSvg(isl.tree, {
+        markTick: isl.h.frames[frameAtMs(isl, S.ms)].tick, selectedKey: mine ? S.realm.key : null, epithets: isl.epithets, fmtTick: isl.fmtT,
+        width: 1600, axis, maxN, title, span: mine ? span : null,
+      })}</div>`;
+    }).join('');
+    moveTreeMark(box, S.ms);
+    const n = A.islands.reduce((sum, isl) => sum + isl.tree.rows.length, 0);
+    $('ar-tree-meta').textContent = `${A.islands.length} islands, ${n} realms, one clock · one thickness scale for every island · an unplugged stretch runs on the clock as the island caught up`;
+    $('ar-tree-key').innerHTML = renderRealmTreeKey({ maxN });
+  }
+
   function drawSide() {
-    $('ar-side').innerHTML = stripCard() + laneCard() + summaryCard() + islandCards() + recordsCard();
+    $('ar-side').innerHTML = realmCard() + stripCard() + laneCard() + summaryCard() + islandCards() + recordsCard();
   }
 
   // --- Each island's largest realm, as a share of its 48 provinces ---------------------------------------
@@ -419,6 +489,7 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
     drawBubble();
     drawStrips();
     drawSide();
+    drawTrees();
     drawLeaders();
     onMoment(S.ms, isNow);
   }
@@ -437,11 +508,29 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
 
   function onClick(ev) {
     if (!S.arch) return;
-    const el = ev.target.closest('[data-ar-ms],[data-ar-lane],[data-ar-act],[data-ar-strip],[data-ar-open]');
+    const el = ev.target.closest('[data-chap-from],[data-rt-key],[data-ar-ms],[data-ar-lane],[data-ar-act],[data-ar-strip],[data-ar-open]');
     if (!el || el.classList.contains('hit')) return;
     const d = el.dataset;
+    // A chapter of the open realm's saga: the moment goes to its end, its stretch shaded on its tree.
+    if (d.chapFrom !== undefined && S.realm) {
+      ev.preventDefault();
+      S.span = { key: S.realm.key, from: Number(d.chapFrom), to: Number(d.chapTo), label: d.chapLabel };
+      stopPlay();
+      setMs(isle(S.realm.isle).clock.msAt(Number(d.chapTo)));
+      return;
+    }
+    // The tree (or a realm named in its card): open the realm; a stem, a fall or a thread also moves the moment.
+    if (d.rtKey !== undefined) {
+      const i = Number(el.closest('[data-ar-isle]')?.dataset.arIsle ?? -1);
+      if (i < 0) return;
+      if (!S.realm || S.realm.key !== d.rtKey || S.realm.isle !== i) S.span = null;
+      S.realm = { isle: i, key: d.rtKey };
+      stopPlay();
+      if (d.rtTick !== undefined) setMs(isle(i).clock.msAt(Number(d.rtTick))); else renderMoment();
+      return;
+    }
     if (d.arMs) { stopPlay(); setMs(Number(d.arMs)); return; }
-    if (d.arOpen !== undefined) { stopPlay(); onOpenIsland(Number(d.arOpen), S.ms, d.arRegion !== undefined ? Number(d.arRegion) : -1); return; }
+    if (d.arOpen !== undefined) { stopPlay(); onOpenIsland(Number(d.arOpen), S.ms, d.arRegion !== undefined ? Number(d.arRegion) : -1, d.arRealm ?? null); return; }
     if (d.arLane) { S.lane = S.lane === d.arLane ? null : d.arLane; S.story = null; renderMoment(); return; }
     if (d.arStrip) {
       const i = Number(d.i);
@@ -455,11 +544,13 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
     if (d.arAct === 'close-bubble') { S.region = -1; S.isle = -1; drawMaps(); drawBubble(); return; }
     if (d.arAct === 'close-lane') S.lane = null;
     if (d.arAct === 'close-story') S.story = null;
+    if (d.arAct === 'close-realm') { S.realm = null; S.span = null; }
     renderMoment();
   }
 
   function wire() {
-    for (const id of ['ar-left', 'ar-side']) $(id)?.addEventListener('click', onClick);
+    for (const id of ['ar-left', 'ar-side', 'ar-tree-card']) $(id)?.addEventListener('click', onClick);
+    trackSagaFolds($('ar-side'), S.saga);
     for (const id of ['ar-strip-sea', 'ar-strip-land']) {
       $(id)?.addEventListener('keydown', (e) => {
         const age = e.target.closest?.('[data-ar-strip]');
@@ -490,6 +581,13 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
       S.summary = seaSummary(arch);
       S.records = seaRecords(arch);
       S.isle = -1; S.region = -1; S.story = null; S.lane = lane;
+      // Each island's tree and every realm's saga, told on the shared clock.
+      for (const isl of arch.islands) {
+        isl.fmtT = (t) => fmtMs(isl.clock.msAt(t));
+        isl.tree = layoutRealmTree(isl.h, isl.lineage);
+        ({ sagas: isl.sagas, epithets: isl.epithets } = buildAllSagas({ history: isl.h, lineage: isl.lineage, fmtTick: isl.fmtT, view: isl.view }));
+      }
+      S.realm = null; S.span = null; S.gen++;
       $('ar-window').textContent = fmtSpan(arch.lookMs);
       this.setStatus('');
       buildSea();

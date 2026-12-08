@@ -302,8 +302,9 @@ export function packWarRows(wars, endTick, gapTicks = Math.max(1, Math.round(end
  * Every war as a bar on the time axis, in both sides' colors: one row per war, or `packed` onto
  * shared rows (the overview's full-width chart, a month has hundreds of wars).
  */
-export function renderWarsSvg(history, { markTick = null, width = 600, packed = false, fmtTick = (t) => `Day ${Math.floor(t / TICKS_PER_DAY) + 1}` } = {}) {
-  const W = width, L = 4, R = 8, T = 4, B = 22;
+export function renderWarsSvg(history, { markTick = null, width = 600, packed = false, fmtTick = (t) => `Day ${Math.floor(t / TICKS_PER_DAY) + 1}`, padLeft = 4, padRight = 8 } = {}) {
+  // padLeft / padRight: the tree of realms passes its own margins so the two share one time axis (0.6).
+  const W = width, L = padLeft, R = padRight, T = 4, B = 22;
   const rowH = packed ? 12 : 8;
   const bandH = packed ? 5 : 3;
   const ws = history.wars;

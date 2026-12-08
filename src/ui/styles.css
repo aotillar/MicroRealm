@@ -886,3 +886,33 @@ body {
 .ar-tot { font-size: 0.88rem; margin: 2px 0; }
 .ar-tip { position: fixed; z-index: 20; pointer-events: none; max-width: 340px; padding: 6px 9px; background: var(--bg-card); border: 1px solid var(--border-dark); border-radius: 4px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); font-size: 0.85rem; }
 .ar-lane-chart { display: block; background: #f6efdd; border: 1px solid var(--border-ink); }
+
+/* The tree of realms and the saga (tasks.md Phase 0, 0.5 approved, 0.6). */
+.rt-svg { display: block; min-width: 720px; }
+.rt-svg .rt-band:hover polygon { filter: brightness(1.12); }
+.rt-key { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 6px 18px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border-ink); font-size: 0.86rem; }
+.rt-key-item { display: flex; gap: 8px; align-items: center; }
+.rt-key-item svg { flex: none; }
+.rt-key-note { grid-column: 1 / -1; margin: 2px 0 0; }
+.rt-saga-title { margin: 12px 0 4px; }
+.rt-saga-title .mono-meta { text-transform: none; letter-spacing: 0; font-weight: normal; }
+.rt-portrait { font-style: italic; line-height: 1.5; margin: 4px 0 8px; }
+.rt-ch { border-top: 1px dashed var(--border-ink); padding: 5px 0 3px; }
+.rt-ch > summary { cursor: pointer; list-style: none; }
+.rt-ch > summary::-webkit-details-marker { display: none; }
+.rt-ch > summary h4 { display: inline; font-size: 0.96rem; margin: 0; }
+.rt-ch > summary h4::before { content: '▸ '; color: var(--accent-gold); }
+.rt-ch[open] > summary h4::before { content: '▾ '; }
+.rt-ch.dir-up > summary h4 { color: var(--accent-moss); }
+.rt-ch.dir-down > summary h4 { color: var(--accent-crimson); }
+.rt-ch.is-new { background: linear-gradient(90deg, rgba(246, 210, 122, 0.22), transparent 70%); }
+.rt-ch.is-span { box-shadow: inset 3px 0 0 #e0b04a; }
+.rt-new { display: inline-block; margin-left: 6px; padding: 0 5px; font-family: var(--font-mono); font-size: 0.66rem; background: #f6d27a; border: 1px solid #b08532; border-radius: 2px; vertical-align: 2px; }
+.rt-sub { display: block; font-family: var(--font-mono); font-size: 0.7rem; color: var(--accent-teal); margin-left: 1.1em; text-align: left; }
+.rt-ch p { margin: 6px 0 4px 1.1em; line-height: 1.55; }
+.rt-line { list-style: none; padding: 0; margin: 4px 0; font-size: 0.86rem; }
+.rt-line li { margin: 2px 0; }
+.rt-line li.ov-now-ruler { font-weight: bold; }
+.ov-fold > summary h4 { display: inline; margin: 0; }
+.ov-fold.rt-line-fold > summary h4::before { content: '▸ '; color: var(--accent-gold); }
+.ov-fold.rt-line-fold[open] > summary h4::before { content: '▾ '; }

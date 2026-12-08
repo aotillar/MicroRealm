@@ -11,6 +11,9 @@ import { buildLongView, shortRealmName } from '../chronicler/long_view.js';
 import { renderPowerSvg, renderWarsSvg, realmColor } from './history.js';
 import { renderAgesRibbon } from './long_view.js';
 import { createTimelapseStateProxy } from './timelapse.js';
+import { buildAllSagas } from '../chronicler/saga.js';
+import { layoutRealmTree, renderRealmTreeSvg, renderRealmTreeKey, moveTreeMark, TREE_LEFT, TREE_RIGHT } from './realm_tree.js';
+import { renderSagaHtml, trackSagaFolds } from './saga_view.js';
 
 const TICKS_PER_DAY = 2880;
 const CAPTURE = new Set([EventType.PROVINCE_CAPTURED, EventType.CAPITAL_SACKED]);
@@ -87,6 +90,10 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
     // The other islands' ports on this one, at a tick (tasks.md 0.4; set when an archipelago is loaded):
     // (tick) => [{ region, color, name, laneId, landed, broke }]
     portsAt: null,
+    // The tree of realms and the sagas (0.6), built once per world; a chapter shown on the tree; the open
+    // realm's folds (which chapters, The Line), kept across redraws.
+    tree: null, sagas: null, epithets: null, span: null, gen: 0, treeSig: null,
+    saga: { key: null, open: null, lineOpen: false },
   };
 
   const frames = () => S.h.frames;
@@ -322,10 +329,8 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
       ? `<h4 class="gazette-section-title">Your Realm, now</h4><ul class="brief-list">${S.view.follow.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
          ${S.view.follow.heir ? `<button type="button" class="btn btn-parchment" data-ov-follow="${esc(S.view.follow.heir.key)}">Follow ${esc(shortRealmName(nameOf(S.view.follow.heir.key)))}</button>` : ''}`
       : '';
-    const rulers = (bio?.rulers ?? []).map((ru) => {
-      const reigning = ru.fromTick <= t && (ru.toTick === null || ru.toTick > t);
-      return `<li class="${reigning ? 'ov-now-ruler' : ''}">${esc(ru.name)} <span class="mono-meta">${esc(fmt(ru.fromTick))}, ${ru.reignHours} h${ru.ageAtDeath !== null && ru.ageAtDeath !== undefined ? `, died at ${ru.ageAtDeath}` : ''}${reigning ? ' · reigning at this moment' : ''}</span></li>`;
-    }).join('');
+    if (S.saga.key !== key) Object.assign(S.saga, { key, open: null, lineOpen: false }); // trackSagaFolds holds S.saga
+    const saga = renderSagaHtml(S.sagas?.get(key), { open: S.saga.open, lineOpen: S.saga.lineOpen, spanFrom: S.span?.key === key ? S.span.from : null, atTick: t });
     const moments = (bio?.moments ?? []).map((m) => `<li><button type="button" class="lv-link" data-ov-tick="${m.tick}">${esc(m.when)}</button> <strong>${esc(m.text)}</strong>${
       m.chain.length ? `<details class="realm-chain"><summary>How it came to this (${m.chain.length})</summary><ol class="chain-list">${m.chain.map((c) => `<li><span class="mono-meta">[${esc(c.when)}]</span> ${esc(c.text)}</li>`).join('')}</ol></details>` : ''
     }${m.why ? `<div class="why-card"><ul class="brief-list">${m.why.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>` : ''}</li>`).join('');
@@ -338,10 +343,9 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
 
     return `<section class="card">${head}${family ? `<div class="mono-meta">${family}</div>` : ''}
       ${now}${follow}
-      <p class="gazette-lead">${esc(bio?.story?.join(' ') ?? '')}</p>
+      ${saga}
       <div class="mono-meta realm-stats">${bio ? `peak ${bio.stats.peakProvinces} prov · ${bio.stats.wars} wars · took ${bio.stats.took} · lost ${bio.stats.lost} · ${bio.stats.risings} risings · ${bio.stats.relics} relics · ${bio.stats.landmarks} landmarks` : ''}</div>
       <h4 class="gazette-section-title">Its Wars, latest first (to this moment)</h4><ul class="brief-list">${wars || '<li class="mono-meta">None yet.</li>'}</ul>
-      <h4 class="gazette-section-title">The Dynasty (${bio?.rulers?.length ?? 0} rulers)</h4><ol class="ranking-list">${rulers}</ol>
       <h4 class="gazette-section-title">Its Biggest Moments</h4><ul class="brief-list">${moments || '<li class="mono-meta">Nothing yet the chroniclers would call big.</li>'}</ul>
     </section>
     <section class="card"><div class="card-header"><h2>Who Holds the Island</h2><span class="mono-meta">${esc(shortRealmName(nameOf(key)))} lit · line: ${esc(label(t))}</span></div>
@@ -365,7 +369,26 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
     const t = tickAt(S.fi);
     const at = S.h.wars.filter((w) => w.start <= t && (w.end === null || w.end > t)).length;
     $('ov-wars-meta').textContent = `${S.h.wars.length} war${S.h.wars.length === 1 ? '' : 's'} in all · ${at} at the line (${label(t)}) · hover a bar for its sides`;
-    $('ov-wars-chart').innerHTML = renderWarsSvg(S.h, { markTick: t, width: 1600, packed: true });
+    $('ov-wars-chart').innerHTML = renderWarsSvg(S.h, { markTick: t, width: 1600, packed: true, padLeft: TREE_LEFT, padRight: TREE_RIGHT });
+  }
+
+  // The tree of realms (0.6), full width between the map and the Wars chart, on the same time axis.
+  // Drawn again only when the world, the open realm or the chapter shown changes; otherwise its line moves.
+  function renderTree() {
+    const box = $('ov-tree-card');
+    if (!box) return;
+    box.hidden = !S.h || hidden();
+    if (!S.h || !S.tree) return;
+    const t = tickAt(S.fi);
+    const span = S.span && S.span.key === S.realmKey ? S.span : null;
+    const sig = `${S.gen}|${S.realmKey}|${span ? `${span.from}-${span.to}` : ''}`;
+    if (sig === S.treeSig) { moveTreeMark($('ov-tree'), t); return; }
+    S.treeSig = sig;
+    $('ov-tree').innerHTML = renderRealmTreeSvg(S.tree, { markTick: t, selectedKey: S.realmKey, epithets: S.epithets, fmtTick: fmt, width: 1600, span });
+    const rows = S.tree.rows;
+    const founders = rows.filter((r) => !r.parentKey).length;
+    $('ov-tree-meta').textContent = `${rows.length} realms · ${founders} founder${founders === 1 ? '' : 's'}, ${rows.length - founders} born of another · ${rows.filter((r) => r.diedTick !== null).length} fell · click a branch, a stem, a fall or a thread`;
+    $('ov-tree-key').innerHTML = renderRealmTreeKey({ maxN: S.tree.maxN });
   }
 
   function renderHeader() {
@@ -390,6 +413,7 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
     placeHead();
     renderBubble();
     renderSide();
+    renderTree();
     renderWars();
     renderHeader();
   }
@@ -440,15 +464,30 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
 
   function onClick(ev) {
     if (!S.h) return;
-    const el = ev.target.closest('[data-ov-act],[data-ov-tick],[data-age],[data-tick],[data-ov-rec],[data-ov-realm],[data-ov-follow],[data-ov-lane]');
+    const el = ev.target.closest('[data-chap-from],[data-rt-key],[data-ov-act],[data-ov-tick],[data-age],[data-tick],[data-ov-rec],[data-ov-realm],[data-ov-follow],[data-ov-lane]');
     if (!el) return;
     const d = el.dataset;
+    // A chapter of the saga: the map and the tree go to its end, its stretch shaded on the tree.
+    if (d.chapFrom !== undefined) {
+      ev.preventDefault();
+      S.span = { key: S.realmKey, from: Number(d.chapFrom), to: Number(d.chapTo), label: d.chapLabel };
+      stopPlay();
+      scrubTo(at(Number(d.chapTo)));
+      return;
+    }
+    // The tree: a branch opens its realm; a stem, a fall or a thread also moves the moment there.
+    if (d.rtKey !== undefined) {
+      if (S.realmKey !== d.rtKey) S.span = null;
+      S.realmKey = d.rtKey;
+      if (d.rtTick !== undefined) { stopPlay(); scrubTo(at(Number(d.rtTick))); } else { drawMap(); renderSide(); renderTree(); }
+      return;
+    }
     if (d.ovLane !== undefined) { stopPlay(); onOpenLane(d.ovLane, tickAt(S.fi)); }
     else if (d.ovAct === 'close-bubble') { S.region = -1; drawMap(); renderBubble(); }
-    else if (d.ovAct === 'close-realm') { S.realmKey = null; drawMap(); renderSide(); }
+    else if (d.ovAct === 'close-realm') { S.realmKey = null; S.span = null; drawMap(); renderSide(); renderTree(); }
     else if (d.ovAct === 'unage') { S.selectedAge = -1; renderStrip(); renderSide(); }
     else if (d.ovFollow !== undefined) onFollow(d.ovFollow);
-    else if (d.ovRealm !== undefined) { S.realmKey = d.ovRealm; drawMap(); renderSide(); }
+    else if (d.ovRealm !== undefined) { if (S.realmKey !== d.ovRealm) S.span = null; S.realmKey = d.ovRealm; drawMap(); renderSide(); renderTree(); }
     else if (d.age !== undefined) { S.selectedAge = Number(d.age) === S.selectedAge ? -1 : Number(d.age); renderStrip(); renderSide(); }
     else if (d.ovRec !== undefined) openRecord(S.view.records[Number(d.ovRec)]);
     else {
@@ -474,7 +513,8 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
       drawMap();
       renderBubble();
     });
-    for (const id of ['ov-left', 'ov-side']) $(id)?.addEventListener('click', onClick);
+    for (const id of ['ov-left', 'ov-side', 'ov-tree-card']) $(id)?.addEventListener('click', onClick);
+    trackSagaFolds($('ov-side'), S.saga);
     $('ov-strip')?.addEventListener('keydown', (e) => {
       const age = e.target.closest?.('[data-age]');
       if (age && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); age.click(); }
@@ -513,6 +553,10 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
       }
       rebuildView();
       if (S.selectedAge >= S.view.ages.length) S.selectedAge = -1;
+      S.tree = layoutRealmTree(history, lineage);
+      ({ sagas: S.sagas, epithets: S.epithets } = buildAllSagas({ history, lineage, fmtTick: fmt, sinceTick, view: S.view }));
+      S.gen++;
+      if (!same) S.span = null;
       this.setStatus('');
       stopPlay();
       renderAll();
@@ -529,11 +573,12 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
     /** No history: an empty map and a message. */
     clear(message = '') {
       stopPlay();
-      Object.assign(S, { h: null, lineage: null, view: null, worldKey: null, region: -1, realmKey: null, selectedAge: -1 });
+      Object.assign(S, { h: null, lineage: null, view: null, worldKey: null, region: -1, realmKey: null, selectedAge: -1, tree: null, sagas: null, epithets: null, span: null, treeSig: null });
       drawMap();
       renderStrip();
       renderBubble();
       renderHeader();
+      renderTree();
       renderWars();
       $('ov-side').innerHTML = '';
       $('ov-caption').textContent = '';
@@ -557,11 +602,12 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
     },
     toNow() { stopPlay(); if (S.h) scrubTo(last()); },
     hasWorld: () => S.h !== null,
-    /** Go to a moment (the hour at or before `tick`), optionally with a province's bubble open. */
-    goTo(tick, region = -1) {
+    /** Go to a moment (the hour at or before `tick`), optionally with a province's bubble or a realm open. */
+    goTo(tick, region = -1, realmKey = null) {
       if (!S.h) return;
       stopPlay();
       S.region = region;
+      if (realmKey && S.lineage.realms.has(realmKey)) { if (S.realmKey !== realmKey) S.span = null; S.realmKey = realmKey; }
       scrubTo(at(tick));
     },
     /** The scrubbed moment's tick. */

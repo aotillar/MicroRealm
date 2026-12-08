@@ -43,10 +43,14 @@ export class MechanicsProbe {
     this.rebellions = [];
     this.peaces = [];
     this.pairStats = new Map(); // `${atk}>${def}` -> { attempts, wins, firstTick, lastTick }
+    // Every action each slot's mind drew, as tick * 8 + action, oldest first (tasks.md 0.6: the saga's
+    // "what they kept choosing"). Kept whole: ~27k numbers for five days, ~200k for a month.
+    this.decisions = Array.from({ length: FACTION_COUNT }, () => []);
   }
 
   onDecision(d) {
     this.lastDecision[d.faction] = d;
+    if (d.arm >= 0 && d.faction < FACTION_COUNT) this.decisions[d.faction].push(d.tick * 8 + d.arm);
     if (d.arm === MacroAction.WAR_RAID) {
       this.warDecisions.set(`${d.tick}:${d.faction}`, d);
       if (this.warDecisions.size > MAX_RECORDS) this.warDecisions.delete(this.warDecisions.keys().next().value);
@@ -97,6 +101,19 @@ export class MechanicsProbe {
   /** Every siege on one province in a window, oldest first. */
   siegesOn(region, sinceTick, untilTick) {
     return this.sieges.filter((s) => s.region === region && s.tick >= sinceTick && s.tick <= untilTick);
+  }
+
+  /** How often a slot's mind drew each action in [fromTick, toTick): six counts, by MacroAction. */
+  decisionTally(faction, fromTick, toTick) {
+    const out = new Array(6).fill(0);
+    const log = this.decisions[faction] ?? [];
+    let lo = 0, hi = log.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (Math.floor(log[m] / 8) < fromTick) lo = m + 1; else hi = m; }
+    for (let i = lo; i < log.length; i++) {
+      if (Math.floor(log[i] / 8) >= toTick) break;
+      out[log[i] & 7]++;
+    }
+    return out;
   }
 
   decisionFor(faction, tick) {

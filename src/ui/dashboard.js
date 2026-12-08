@@ -228,7 +228,7 @@ export async function initDashboard() {
   let archipelago = null;
   let viewMode = 'island';
   let gatheringIslands = false; // walking the base island by island: the serial driver's notices are ours
-  let pendingMoment = null; // { boardId, tick, region }: where the one-island view opens once its history shows
+  let pendingMoment = null; // { boardId, tick, region, realmKey }: where the one-island view opens once its history shows
   let showingFromCache = null; // the base island shown from the cache while the base sends it again
   let openedFrom = null; // { boardId, tick, ms }: the archipelago moment an island was opened at (no drift back)
   let archipelagoWanted = !new URLSearchParams(globalThis.location?.search ?? '').has('view')
@@ -327,7 +327,7 @@ export async function initDashboard() {
     },
   });
   const archView = createArchipelagoView({
-    onOpenIsland: (idx, ms, region) => { openIsland(idx, ms, region); },
+    onOpenIsland: (idx, ms, region, realmKey) => { openIsland(idx, ms, region, realmKey); },
     onMoment: (ms, isNow) => {
       if (viewMode !== 'archipelago') return;
       const when = getEl('ov-when');
@@ -848,7 +848,7 @@ export async function initDashboard() {
       });
       overview.setLiveTick(sv.getTick());
       overview.setPorts(portsForOverview(h));
-      if (pendingMoment && pendingMoment.boardId === (h.state.getBoardId() >>> 0)) overview.goTo(pendingMoment.tick, pendingMoment.region);
+      if (pendingMoment && pendingMoment.boardId === (h.state.getBoardId() >>> 0)) overview.goTo(pendingMoment.tick, pendingMoment.region, pendingMoment.realmKey);
     }
   }
 
@@ -885,8 +885,8 @@ export async function initDashboard() {
     viewMode = mode === 'archipelago' && archipelago ? 'archipelago' : 'island';
     const arch = viewMode === 'archipelago';
     for (const id of ['ov-workspace', 'ov-gazette']) { const el = getEl(id); if (el) el.hidden = arch; }
-    if (arch) { const w = getEl('ov-wars'); if (w) w.hidden = true; }
-    for (const id of ['ar-workspace', 'ar-leaders-card']) { const el = getEl(id); if (el) el.hidden = !arch; }
+    if (arch) for (const id of ['ov-wars', 'ov-tree-card']) { const el = getEl(id); if (el) el.hidden = true; }
+    for (const id of ['ar-workspace', 'ar-tree-card', 'ar-leaders-card']) { const el = getEl(id); if (el) el.hidden = !arch; }
     followFactionSelect?.classList.toggle('hidden', arch);
     if (arch) baseIslandSelect?.classList.add('hidden'); else renderBaseIslandPicker(activeDriver === serialDriver);
     getEl('btn-view-island')?.classList.toggle('active', !arch);
@@ -1011,15 +1011,15 @@ export async function initDashboard() {
   }
 
   /** Read one island of the archipelago at a moment (from an island card, a bubble or the switch). */
-  async function openIsland(idx, ms, region = -1) {
+  async function openIsland(idx, ms, region = -1, realmKey = null) {
     const isl = archipelago?.islands[idx];
     if (!isl) return;
     const tick = isl.h.frames[seaFrameAtMs(isl, ms)].tick;
-    pendingMoment = { boardId: isl.boardId, tick, region };
+    pendingMoment = { boardId: isl.boardId, tick, region, realmKey };
     openedFrom = { boardId: isl.boardId, tick, ms };
     setViewMode('island');
     const shown = worldHistory && (worldHistory.state.getBoardId() >>> 0) === isl.boardId;
-    if (shown) { overview.goTo(tick, region); pendingMoment = null; return; }
+    if (shown) { overview.goTo(tick, region, realmKey); pendingMoment = null; return; }
     // Show it from the cache at once; the driver follows in the background (for the Workshop and the Gazette).
     const t = islandTapes.find((x) => x.boardId === isl.boardId);
     showHistory({ history: isl.h, lineage: isl.lineage }, isl.h.state);
