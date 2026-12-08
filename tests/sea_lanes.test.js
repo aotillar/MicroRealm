@@ -1,6 +1,7 @@
 // tasks.md Phase 0, 0.4: the archipelago view, read from every island's tape (src/chronicler/sea_lanes.js),
 // on the three islands of the 2026-12-07 base pull: the C5 (a3cd0e20), WROOM 3 (d8ccd604) and
-// WROOM 2 (d8cddd3c, unplugged Fri 08:26 to Mon 12:08 and caught up when it came back).
+// WROOM 2 (d8cddd3c, unplugged Fri 08:26 to Mon 12:08 and caught up when it came back). The pulls
+// (worlds/island-*.json, which git ignores) are kept for the tests as scripts/soak/archipelago_*.json.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,8 +17,8 @@ import {
 } from '../src/chronicler/sea_lanes.js';
 
 const config = await loadBalanceConfig();
-const FILES = ['island-a3cd0e20-3488c846', 'island-d8ccd604-eebfb011', 'island-d8cddd3c-20d6de53'];
-const tapes = FILES.map((f) => readTapeFile(JSON.parse(readFileSync(new URL(`../worlds/${f}.json`, import.meta.url), 'utf8'))));
+const FILES = ['archipelago_c5', 'archipelago_wroom3', 'archipelago_wroom2'];
+const tapes = FILES.map((f) => readTapeFile(JSON.parse(readFileSync(new URL(`../scripts/soak/${f}.json`, import.meta.url), 'utf8'))));
 const islands = [];
 for (const tape of tapes) {
   const nowMs = tape.epochSec * 1000;

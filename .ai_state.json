@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 0: Explore the worlds, and build what reading them needs (agreed at the alignment review of 2026-12-07; waiting on the designer's go).",
-  "next_action": "Phase 0, 0.4: the designer checks the archipelago view on the pulls (gazette.bat, ?world=worlds/island-a3cd0e20-3488c846.json) and on the base (Connect ESP32); then delete docs/mockup/archipelago/ and start 0.5",
+  "next_action": "Phase 0, 0.4: the designer checks the archipelago view on the base (Connect ESP32 walks every island); then delete docs/mockup/archipelago/ and start 0.5 (grammar storytelling: questions first)",
   "blocked_by": null,
   "milestones": [
     {
@@ -65,11 +65,11 @@
     }
   ],
   "recent_changes": [
+    "Committed 0.3-0.4 and published to github.com/aotillar/MicroRealm; the archipelago tests now read tracked tapes (scripts/soak/archipelago_*.json).",
     "0.4 built: the archipelago view in the dashboard (sea_lanes.js, archipelago.js, port marks, same-page switch), News from Abroad's overheard-packet fix; 102/102 tests.",
     "0.3: the designer likes the archipelago mock-up; 0.4 now notes a same-page switch that keeps the moment.",
     "0.3 mock-up: added a toggle on Who Holds the Archipelago (every realm / each island's largest realm) for the designer to compare.",
     "0.3 review round 1: lanes over the maps, both strips and the side panel approved; the archipelago power chart still open.",
-    "0.3: grilled the designer on the archipelago view and built the mock-up (docs/mockup/archipelago/) on the three 2026-12-07 pulls; found News from Abroad counts overheard packets (noted under 0.4).",
-    "Alignment review: Phase 0 now a week of visits plus an archipelago view and grammar storytelling (no LLM, no carrier view), built on the pulled data before any firmware work."
+    "0.3: grilled the designer on the archipelago view and built the mock-up (docs/mockup/archipelago/) on the three 2026-12-07 pulls; found News from Abroad counts overheard packets (noted under 0.4)."
   ]
 }
