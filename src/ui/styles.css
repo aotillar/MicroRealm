@@ -843,3 +843,46 @@ body {
 .ov-fold > summary h2, .workshop > summary h2 { margin: 0; font-size: 0.98rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-primary); }
 .ov-wars, .ov-full { display: block; width: calc(100% - 32px); max-width: 1648px; margin: 0 auto 14px; box-sizing: border-box; }
 .ov-wars[hidden] { display: none; }
+
+/* --- The archipelago view (tasks.md Phase 0, 0.4) --- */
+.ar-switch { display: inline-flex; }
+.ar-switch .btn { border-radius: 0; text-decoration: none; }
+.ar-switch .btn:first-child { border-radius: 3px 0 0 3px; }
+.ar-switch .btn:last-child { border-radius: 0 3px 3px 0; }
+.ar-switch[hidden], .ar-workspace[hidden], .ov-workspace[hidden], .ov-full[hidden], .ov-wars[hidden] { display: none; }
+.ar-workspace { grid-template-columns: minmax(0, 1.75fr) minmax(360px, 1fr); }
+
+.ar-sea { position: relative; width: 100%; aspect-ratio: 1.08; background: radial-gradient(ellipse at 50% 45%, #1c3a52 0%, #12273a 55%, #0a1622 100%); border: 1px solid var(--border-dark); border-radius: 3px; overflow: hidden; }
+.ar-isle { position: absolute; }
+.ar-isle canvas { width: 100%; height: 100%; display: block; border: 3px solid; border-radius: 4px; cursor: pointer; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5); }
+.ar-tab { position: absolute; left: 8px; top: 8px; z-index: 3; padding: 2px 8px 3px; background: rgba(250, 244, 230, 0.93); border: 1px solid var(--border-dark); border-left: 6px solid; border-radius: 3px; font-size: 0.95rem; line-height: 1.15; pointer-events: none; }
+.ar-tab small { display: block; font-family: var(--font-mono); font-size: 0.68rem; color: var(--ink-muted); }
+.ar-alone { position: absolute; inset: 3px; z-index: 2; display: flex; align-items: center; justify-content: center; text-align: center; pointer-events: none; background: repeating-linear-gradient(135deg, rgba(10, 18, 28, 0.5) 0 10px, rgba(10, 18, 28, 0.3) 10px 20px); color: #f6e9c8; font-family: var(--font-mono); font-size: 0.82rem; padding: 20px; }
+.ar-alone[hidden] { display: none; }
+.ar-lanes { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
+.ar-lanes .hit { pointer-events: stroke; cursor: pointer; }
+.ar-sea .ov-bubble { z-index: 6; }
+.ar-sea .ov-status { z-index: 7; }
+
+.ar-strip-label { margin: 10px 0 -4px; }
+.ar-strip .lv-ages, .ov-strip .lv-ages { overflow: visible; }
+.lv-age.is-calm { background: repeating-linear-gradient(90deg, #9fb6c2 0 6px, #8aa5b3 6px 12px); }
+.lv-age.is-calm span { color: #1b2a33; text-shadow: none; }
+.lv-age .ar-sub { font-size: 0.72rem; opacity: 0.9; }
+
+.ar-lanes-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.ar-lanes-list li { margin: 4px 0; }
+.ar-dot { display: inline-block; width: 0.75em; height: 0.75em; border-radius: 50%; border: 1px solid var(--border-dark); vertical-align: -1px; margin-right: 3px; }
+.ar-cards { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.ar-card { border: 1px solid var(--border-ink); border-left: 6px solid; border-radius: 3px; padding: 6px 9px; background: var(--bg-card); }
+.ar-card h3 { margin: 0; font-size: 1.02rem; display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.ar-card h3 small { font-family: var(--font-mono); font-size: 0.7rem; color: var(--ink-muted); font-weight: normal; }
+.ar-card p { margin: 2px 0; font-size: 0.9rem; }
+.ar-card.is-alone { background: repeating-linear-gradient(135deg, #f1e8d4 0 8px, #eadfc6 8px 16px); }
+.ar-moments { list-style: none; padding: 0; margin: 4px 0 0; font-size: 0.9rem; }
+.ar-moments li { margin: 3px 0; }
+.ar-legend { display: flex; gap: 10px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 0.7rem; color: var(--ink-muted); margin: 2px 0 4px; }
+.ar-legend i { display: inline-block; width: 10px; height: 10px; vertical-align: -1px; margin-right: 3px; }
+.ar-tot { font-size: 0.88rem; margin: 2px 0; }
+.ar-tip { position: fixed; z-index: 20; pointer-events: none; max-width: 340px; padding: 6px 9px; background: var(--bg-card); border: 1px solid var(--border-dark); border-radius: 4px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); font-size: 0.85rem; }
+.ar-lane-chart { display: block; background: #f6efdd; border: 1px solid var(--border-ink); }

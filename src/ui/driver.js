@@ -935,6 +935,11 @@ export class WebSerialDriver extends SimDriver {
     return this._boardIndex;
   }
 
+  /** The current island's snapshot and its whole tape are here (the tape's last chunk came). */
+  get islandReady() {
+    return this._hasSnapshot && this._tapeSynced;
+  }
+
   /**
    * Show another island archived on the base (tasks.md 3.12): forget the current world and
    * ask the base for that island's snapshot, telemetry and tape. The clock isn't set again.

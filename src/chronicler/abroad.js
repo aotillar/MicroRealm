@@ -77,12 +77,35 @@ function landingOutcome(e, realm, past = false) {
   return landingBroke(e) ? `, breaks ${who} and carries off plunder` : ` and is thrown back by ${who}`;
 }
 
-function parsePacket(bytes) {
+const BROADCAST = 0xFFFFFFFF;
+
+/**
+ * A PACKET record's header, and for a fleet or an expedition the sending realm (payload byte 0),
+ * its strength and the sender's port for this island (payload byte 12; archipelago.js
+ * _sendMissionToPeer). Null if it isn't an archipelago packet.
+ */
+export function readPacket(bytes) {
   if (!bytes || bytes.length < 20) return null;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (v.getUint16(0, true) !== 0x5443) return null;
-  return { msgType: bytes[3], src: v.getUint32(4, true), dst: v.getUint32(8, true) };
+  const p = { msgType: bytes[3], src: v.getUint32(4, true) >>> 0, dst: v.getUint32(8, true) >>> 0 };
+  if ((p.msgType === 2 || p.msgType === 3) && bytes.length >= 34) {
+    p.realmSlot = bytes[20];
+    p.regiment = v.getUint16(22, true);
+    p.port = bytes[32];
+  }
+  return p;
 }
+
+/**
+ * Was this packet for the board whose tape holds it? A tape also records packets the board
+ * overheard on their way to another island; the sim ignores those (archipelago.js), and so
+ * must everything that counts what an island received.
+ */
+export function packetIsFor(p, boardId) {
+  return p.dst === BROADCAST || p.dst === (boardId >>> 0);
+}
+const parsePacket = readPacket;
 
 /**
  * Sea-lane slot -> board id, rebuilt from the tape: the node gives a slot to each new
@@ -153,10 +176,12 @@ export function buildNewsFromAbroad({
   const realm = (f, t) => (f < FACTION_COUNT ? getFactionName(namesAt(ledger, stateView, t), f) : 'the coast');
   const place = (r) => (r < REGION_COUNT ? getRegionName(worldSeed, r) : 'the open sea');
 
+  const localBoardId = stateView?.getBoardId?.() ?? null;
   for (const r of records) {
     if (r?.type !== TAPE_REC_PACKET || r.tick < sinceTick || r.tick > untilTick) continue;
     const p = parsePacket(r.packetBytes);
     if (!p || p.src === 0) continue;
+    if (localBoardId !== null && !packetIsFor(p, localBoardId)) continue; // overheard, for another island
     const isl = island(p.src);
     const kind = MSG[p.msgType] ?? `type ${p.msgType}`;
     isl.packets[kind] = (isl.packets[kind] ?? 0) + 1;

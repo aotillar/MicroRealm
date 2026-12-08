@@ -14,6 +14,11 @@
     </div>
 
     <div class="controls-group">
+      <!-- One island / the archipelago (tasks.md 0.4): shown once more than one island is loaded. -->
+      <div id="view-switch" class="ar-switch" role="group" aria-label="View" hidden>
+        <button id="btn-view-island" class="btn" type="button">One island</button>
+        <button id="btn-view-archipelago" class="btn" type="button">Archipelago</button>
+      </div>
       <select id="base-island-select" class="driver-select hidden" aria-label="Island archived on the base station"></select>
       <select id="follow-faction-select" class="driver-select ov-follow-select" aria-label="Follow a realm">
         <option value="">Follow: none</option>
@@ -31,7 +36,7 @@
 
   <!-- The overview (UI overhaul, 2026-12-07): the map leads, scrubbable over the world's ages; the right
        column shows the world, or one realm, at the scrubbed moment. Built from seed + tape. -->
-  <main class="ov-workspace">
+  <main id="ov-workspace" class="ov-workspace">
     <section id="ov-left" class="card ov-left">
       <div class="ov-map-bar">
         <button type="button" class="btn active" data-ov-mode="owners">Who held it</button>
@@ -57,6 +62,39 @@
       <div id="ov-side" class="ov-side"></div>
     </section>
   </main>
+
+  <!-- The archipelago (tasks.md Phase 0, 0.3 approved 2026-12-07, 0.4): every island at one moment, at fixed
+       spots, the sea lanes between their ports, who held the sea and the land, built from every island's tape. -->
+  <main id="ar-workspace" class="ov-workspace ar-workspace" hidden>
+    <section id="ar-left" class="card ov-left">
+      <div class="ov-map-bar">
+        <span class="mono-meta">Lanes: one strand per direction, in the sender's colour, as thick as the ships it carried in the last <span id="ar-window">…</span>; a dot at each port in the colour of the island landing there; a red ring where landings broke through.</span>
+      </div>
+      <div id="ar-sea" class="ar-sea">
+        <svg id="ar-lanes" class="ar-lanes"></svg>
+        <div id="ar-bubble" class="ov-bubble" hidden></div>
+        <div id="ar-status" class="ov-status" hidden></div>
+      </div>
+      <div class="ar-strip-label mono-meta">The sea: whose landings broke through</div>
+      <div id="ar-strip-sea" class="ov-strip"></div>
+      <div class="ar-strip-label mono-meta">The land: the largest realm anywhere</div>
+      <div id="ar-strip-land" class="ov-strip"></div>
+      <input id="ar-scrub" class="timelapse-scrubber ov-scrub" type="range" min="0" max="0" value="0" aria-label="Moment" />
+      <div class="ov-scrub-row">
+        <button id="ar-play" class="btn" type="button">Play from the start</button>
+        <button id="ar-now" class="btn" type="button">Now</button>
+        <span id="ar-key" class="mono-meta"></span>
+      </div>
+    </section>
+    <section class="ov-right">
+      <div id="ar-side" class="ov-side"></div>
+    </section>
+  </main>
+
+  <section id="ar-leaders-card" class="card ov-wars" hidden>
+    <div class="card-header"><h2>Who Holds the Archipelago</h2><span id="ar-leaders-meta" class="mono-meta"></span></div>
+    <div id="ar-leaders" class="history-chart"></div>
+  </section>
 
   <section id="ov-wars" class="card ov-wars" hidden>
     <div class="card-header"><h2>Wars</h2><span id="ov-wars-meta" class="mono-meta"></span></div>

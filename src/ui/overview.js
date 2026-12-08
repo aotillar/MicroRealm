@@ -78,15 +78,20 @@ export function realmTrend(history, key, fi) {
  * @param {(tick: number, isNow: boolean) => void} o.onMoment  the scrubbed moment changed
  * @param {() => void} o.onUpdate   rebuild the history up to the live world
  */
-export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpdate = () => {} } = {}) {
+export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpdate = () => {}, onOpenLane = () => {} } = {}) {
   const $ = (id) => document.getElementById(id);
   const S = {
     h: null, lineage: null, view: null, mesh: null, clock: null, worldKey: null,
     fi: 0, sinceTick: null, sinceFi: 0, mode: 'owners', region: -1, realmKey: null, followKey: null,
     selectedAge: -1, timer: null, open: { traits: false },
+    // The other islands' ports on this one, at a tick (tasks.md 0.4; set when an archipelago is loaded):
+    // (tick) => [{ region, color, name, laneId, landed, broke }]
+    portsAt: null,
   };
 
   const frames = () => S.h.frames;
+  // The archipelago view is showing instead (0.4): leave the shared header and the wars card alone.
+  const hidden = () => Boolean($('ov-workspace')?.hidden);
   const last = () => frames().length - 1;
   const tickAt = (fi) => frames()[fi].tick;
   const fmt = (t) => S.clock.formatTickTime(t);
@@ -149,6 +154,21 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
       width: canvas.width, height: canvas.height, showLabels: false, regionFill, mapDiff,
       selectedRegionId: S.region, selectedFactionId: churn ? -1 : slotOf(S.realmKey, fi),
     });
+    // Ports (0.4): where each other island's ships come ashore now, a dot in that island's colour.
+    if (S.portsAt && !churn) {
+      const k = canvas.width / 1000;
+      for (const p of S.portsAt(tickAt(fi))) {
+        const cell = S.mesh.cells.find((c) => c.regionId === p.region);
+        if (!cell) continue;
+        ctx.beginPath();
+        ctx.arc(cell.x * k, cell.y * k, 11 * k * 1.1, 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#0a131c';
+        ctx.stroke();
+      }
+    }
 
     const counts = new Map();
     for (let r = 0; r < REGION_COUNT; r++) {
@@ -210,8 +230,10 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
         <div class="ov-actions">${realmLink(p.key, 'Open realm')}
           ${S.followKey === p.key ? '<span class="mono-meta">following</span>' : `<button type="button" class="lv-link" data-ov-follow="${esc(p.key)}">Follow</button>`}</div>`;
     }
+    const ports = S.portsAt && S.mode !== 'churn' ? S.portsAt(tickAt(fi)).filter((x) => x.region === r) : [];
+    const portLines = ports.map((x) => `<p><span class="ov-swatch" style="background:${x.color};border-radius:50%"></span>Port for <strong>${esc(x.name)}</strong> now: ${x.landed} landing${x.landed === 1 ? '' : 's'} here so far, ${x.broke} broke through. <button type="button" class="lv-link" data-ov-lane="${esc(x.laneId)}">See the lane</button></p>`).join('');
     b.innerHTML = `<button type="button" class="ov-x" data-ov-act="close-bubble" aria-label="Close">×</button>
-      <p><strong>${esc(place)}</strong></p><p>${held}; ${churnLine}; ${lastLine}.</p>${realm}`;
+      <p><strong>${esc(place)}</strong></p><p>${held}; ${churnLine}; ${lastLine}.</p>${portLines ? `<hr>${portLines}` : ''}${realm}`;
     b.hidden = false;
     // Beside the province, flipped to its left on the right half of the map.
     const cell = S.mesh.cells[r];
@@ -338,7 +360,7 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
   function renderWars() {
     const box = $('ov-wars');
     if (!box) return;
-    box.hidden = !S.h;
+    box.hidden = !S.h || hidden();
     if (!S.h) return;
     const t = tickAt(S.fi);
     const at = S.h.wars.filter((w) => w.start <= t && (w.end === null || w.end > t)).length;
@@ -347,6 +369,7 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
   }
 
   function renderHeader() {
+    if (hidden()) return;
     const when = $('ov-when');
     const age = $('ov-age');
     if (!S.h) { if (when) when.textContent = '…'; if (age) age.textContent = ''; return; }
@@ -417,10 +440,11 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
 
   function onClick(ev) {
     if (!S.h) return;
-    const el = ev.target.closest('[data-ov-act],[data-ov-tick],[data-age],[data-tick],[data-ov-rec],[data-ov-realm],[data-ov-follow]');
+    const el = ev.target.closest('[data-ov-act],[data-ov-tick],[data-age],[data-tick],[data-ov-rec],[data-ov-realm],[data-ov-follow],[data-ov-lane]');
     if (!el) return;
     const d = el.dataset;
-    if (d.ovAct === 'close-bubble') { S.region = -1; drawMap(); renderBubble(); }
+    if (d.ovLane !== undefined) { stopPlay(); onOpenLane(d.ovLane, tickAt(S.fi)); }
+    else if (d.ovAct === 'close-bubble') { S.region = -1; drawMap(); renderBubble(); }
     else if (d.ovAct === 'close-realm') { S.realmKey = null; drawMap(); renderSide(); }
     else if (d.ovAct === 'unage') { S.selectedAge = -1; renderStrip(); renderSide(); }
     else if (d.ovFollow !== undefined) onFollow(d.ovFollow);
@@ -533,5 +557,19 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
     },
     toNow() { stopPlay(); if (S.h) scrubTo(last()); },
     hasWorld: () => S.h !== null,
+    /** Go to a moment (the hour at or before `tick`), optionally with a province's bubble open. */
+    goTo(tick, region = -1) {
+      if (!S.h) return;
+      stopPlay();
+      S.region = region;
+      scrubTo(at(tick));
+    },
+    /** The scrubbed moment's tick. */
+    momentTick: () => (S.h ? tickAt(S.fi) : null),
+    /** Other islands' ports on this one (0.4), or null for none: (tick) => [{ region, color, name, laneId, landed, broke }]. */
+    setPorts(fn) {
+      S.portsAt = fn;
+      if (S.h) { drawMap(); renderBubble(); }
+    },
   };
 }

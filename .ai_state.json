@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 0: Explore the worlds, and build what reading them needs (agreed at the alignment review of 2026-12-07; waiting on the designer's go).",
-  "next_action": "Phase 0, 0.3: on the designer's go, design the archipelago view (questions, mock-up, review), with 0.1's week of visits running alongside",
+  "next_action": "Phase 0, 0.4: the designer checks the archipelago view on the pulls (gazette.bat, ?world=worlds/island-a3cd0e20-3488c846.json) and on the base (Connect ESP32); then delete docs/mockup/archipelago/ and start 0.5",
   "blocked_by": null,
   "milestones": [
     {
@@ -65,11 +65,11 @@
     }
   ],
   "recent_changes": [
-    "Alignment review: Phase 0 now a week of visits plus an archipelago view and grammar storytelling (no LLM, no carrier view), built on the pulled data before any firmware work.",
-    "Renumbered the open phases from 0 (Explore is now Phase 0, flash work 1, reflash 2, case 3); Phase 1's code citations reworded so the new ids don't collide.",
-    "Phase 1 done and archived: the designer approved the map-led dashboard on the C5, month-v33 and the base station; mock-up deleted.",
-    "The Gazette for the day moved to a full-width fold under the wars chart.",
-    "Wars chart moved to a full-width card under the map with non-overlapping wars sharing rows (month-v33: 320 wars on 12 rows); chart day labels fit the width; 95/95 tests.",
-    "1.3: the designer checked the new dashboard on the base station (Connect ESP32, island picker switches islands) and on the C5."
+    "0.4 built: the archipelago view in the dashboard (sea_lanes.js, archipelago.js, port marks, same-page switch), News from Abroad's overheard-packet fix; 102/102 tests.",
+    "0.3: the designer likes the archipelago mock-up; 0.4 now notes a same-page switch that keeps the moment.",
+    "0.3 mock-up: added a toggle on Who Holds the Archipelago (every realm / each island's largest realm) for the designer to compare.",
+    "0.3 review round 1: lanes over the maps, both strips and the side panel approved; the archipelago power chart still open.",
+    "0.3: grilled the designer on the archipelago view and built the mock-up (docs/mockup/archipelago/) on the three 2026-12-07 pulls; found News from Abroad counts overheard packets (noted under 0.4).",
+    "Alignment review: Phase 0 now a week of visits plus an archipelago view and grammar storytelling (no LLM, no carrier view), built on the pulled data before any firmware work."
   ]
 }

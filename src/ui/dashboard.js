@@ -37,6 +37,8 @@ import { buildClockMapper } from '../chronicler/chronicle.js';
 import { describeBaseIsland } from '../chronicler/abroad.js';
 import { buildTimelapseFrames, createTimelapseStateProxy } from './timelapse.js';
 import { createOverview, editionIndexAt } from './overview.js';
+import { createArchipelagoView } from './archipelago.js';
+import { buildArchipelago, portsAt as seaPortsAt, landingsAt, frameAtMs as seaFrameAtMs, fmtMs } from '../chronicler/sea_lanes.js';
 import { renderDashboardSparklines } from './sparklines.js';
 import {
   ChronicleArchiveStore,
@@ -218,6 +220,19 @@ export async function initDashboard() {
   let islandLabels = null;
   fetch(new URL('../../islands.json', import.meta.url)).then((r) => (r.ok ? r.json() : null)).then((j) => { islandLabels = j; }).catch(() => {});
   let historyBusy = false;
+  // The archipelago (tasks.md 0.4): every island's tape, each island's history built once and kept,
+  // and the view switch. One island is the overview; the archipelago is its own view.
+  const historyCache = new Map(); // board:seed:tick:records:now -> { history, lineage }
+  const historyKey = (boardId, seed, tick, nRecords, nowMs) => `${formatHexU32(boardId)}:${formatHexU32(seed)}:${tick}:${nRecords}:${Math.round(nowMs)}`;
+  let islandTapes = []; // [{ boardId, seed, tick, records, nowMs, source: { kind: 'file', url } | { kind: 'base', index } }]
+  let archipelago = null;
+  let viewMode = 'island';
+  let gatheringIslands = false; // walking the base island by island: the serial driver's notices are ours
+  let pendingMoment = null; // { boardId, tick, region }: where the one-island view opens once its history shows
+  let showingFromCache = null; // the base island shown from the cache while the base sends it again
+  let openedFrom = null; // { boardId, tick, ms }: the archipelago moment an island was opened at (no drift back)
+  let archipelagoWanted = !new URLSearchParams(globalThis.location?.search ?? '').has('view')
+    || new URLSearchParams(globalThis.location?.search ?? '').get('view') === 'archipelago';
 
   const uiState = {
     selectedRegionId: 0,
@@ -304,6 +319,22 @@ export async function initDashboard() {
       renderGazette(false);
     },
     onUpdate: () => buildHistoryFromTape(),
+    onOpenLane: (laneId, tick) => {
+      const isl = currentArchIsland();
+      if (!isl) return;
+      setViewMode('archipelago');
+      archView.setMoment(isl.clock.msAt(tick), { lane: laneId });
+    },
+  });
+  const archView = createArchipelagoView({
+    onOpenIsland: (idx, ms, region) => { openIsland(idx, ms, region); },
+    onMoment: (ms, isNow) => {
+      if (viewMode !== 'archipelago') return;
+      const when = getEl('ov-when');
+      if (when) when.textContent = `${fmtMs(ms)}${isNow ? ' (now)' : ''}`;
+      const age = getEl('ov-age');
+      if (age) age.hidden = true;
+    },
   });
   // The tape may still be arriving from a board: build once it has been quiet for a moment.
   let historyTimer = null;
@@ -693,8 +724,10 @@ export async function initDashboard() {
   }
 
   function historyClock() {
+    // The shown island's own tape (it can show from the cache before its driver has loaded it).
+    const own = islandTapes.find((t) => t.boardId === (worldHistory.state.getBoardId() >>> 0) && t.tick === worldHistory.tick);
     return buildClockMapper(
-      typeof activeDriver.getTapeRecords === 'function' ? activeDriver.getTapeRecords() ?? [] : [],
+      own?.records ?? (typeof activeDriver.getTapeRecords === 'function' ? activeDriver.getTapeRecords() ?? [] : []),
       worldHistory.tick,
       worldHistory.nowEpochMs,
       30,
@@ -750,18 +783,42 @@ export async function initDashboard() {
         if (st) st.textContent = msg;
         if (!overview.hasWorld()) overview.setStatus(msg);
       };
-      progress(0);
-      const h = await buildWorldHistory({
-        config,
-        seed: sv.getWorldSeed(),
-        boardId: sv.getBoardId(),
-        records,
-        targetTick: target,
-        nowEpochMs: gazetteNowMs(sv, driver),
-        islandLabels,
-        onProgress: progress,
-      });
+      const nowMs = gazetteNowMs(sv, driver);
+      const key = historyKey(sv.getBoardId(), sv.getWorldSeed(), target, records.length, nowMs);
+      let built = historyCache.get(key);
+      if (!built) {
+        progress(0);
+        const h = await buildWorldHistory({
+          config,
+          seed: sv.getWorldSeed(),
+          boardId: sv.getBoardId(),
+          records,
+          targetTick: target,
+          nowEpochMs: nowMs,
+          islandLabels,
+          onProgress: progress,
+        });
+        built = { history: h, lineage: buildLineage({ ledger: h.ledger, events: h.events, stateView: h.state }) };
+        historyCache.set(key, built);
+      }
       if (driver !== activeDriver) return;
+      showHistory(built, sv, target);
+      if (pendingMoment && pendingMoment.boardId === (sv.getBoardId() >>> 0)) pendingMoment = null;
+      maybeGatherIslands();
+    } catch (err) {
+      if (st) st.textContent = `Could not rebuild the history: ${err?.message || err}`;
+      overview.setStatus(`Could not rebuild the history: ${err?.message || err}`);
+      console.error('[TinyCiv] history build failed', err);
+    } finally {
+      historyBusy = false;
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  /** Show a built history in the one-island view (and the Gazette, charts, follow menu). */
+  function showHistory({ history: h, lineage }, sv, target = h.tick) {
+    const st = getEl('history-status');
+    {
       worldHistory = h;
       uiState.backIssue = -1;
       if (st) {
@@ -769,7 +826,7 @@ export async function initDashboard() {
       }
       renderHistoryCharts();
       syncArchiveControls();
-      worldLineage = buildLineage({ ledger: h.ledger, events: h.events, stateView: h.state });
+      worldLineage = lineage;
       noteVisit(h);
       // ?follow=NAME follows the first realm whose name contains NAME (for screenshots).
       const fq = new URLSearchParams(location.search).get('follow')?.toLowerCase();
@@ -790,13 +847,197 @@ export async function initDashboard() {
         worldKey: key,
       });
       overview.setLiveTick(sv.getTick());
-    } catch (err) {
-      if (st) st.textContent = `Could not rebuild the history: ${err?.message || err}`;
-      overview.setStatus(`Could not rebuild the history: ${err?.message || err}`);
-      console.error('[TinyCiv] history build failed', err);
-    } finally {
-      historyBusy = false;
-      if (btn) btn.disabled = false;
+      overview.setPorts(portsForOverview(h));
+      if (pendingMoment && pendingMoment.boardId === (h.state.getBoardId() >>> 0)) overview.goTo(pendingMoment.tick, pendingMoment.region);
+    }
+  }
+
+  // --- The archipelago (tasks.md 0.4) ---------------------------------------------------------------
+
+  /** The driver is loading the island already shown from the cache: keep it on screen. */
+  function keepsCachedIsland(driver) {
+    const st = driver.getStateView();
+    return showingFromCache !== null && !!st && (st.getBoardId() >>> 0) === showingFromCache && !!worldHistory;
+  }
+
+  /** The archipelago's island that the one-island view shows, or null. */
+  function currentArchIsland() {
+    if (!archipelago || !worldHistory) return null;
+    const b = worldHistory.state.getBoardId() >>> 0;
+    return archipelago.islands.find((i) => i.boardId === b) ?? null;
+  }
+
+  /** Other islands' ports on this island, for the overview's map, or null outside an archipelago. */
+  function portsForOverview(h) {
+    const b = h.state.getBoardId() >>> 0;
+    const isl = archipelago?.islands.find((i) => i.boardId === b);
+    if (!isl) return null;
+    return (tick) => {
+      const ms = isl.clock.msAt(tick);
+      return seaPortsAt(archipelago, isl.idx, ms).map((p) => {
+        const other = archipelago.islands[p.other];
+        return { region: p.region, color: other.color, name: other.name, laneId: p.laneId, ...landingsAt(archipelago, isl.idx, p.region, ms, p.other) };
+      });
+    };
+  }
+
+  function setViewMode(mode) {
+    viewMode = mode === 'archipelago' && archipelago ? 'archipelago' : 'island';
+    const arch = viewMode === 'archipelago';
+    for (const id of ['ov-workspace', 'ov-gazette']) { const el = getEl(id); if (el) el.hidden = arch; }
+    if (arch) { const w = getEl('ov-wars'); if (w) w.hidden = true; }
+    for (const id of ['ar-workspace', 'ar-leaders-card']) { const el = getEl(id); if (el) el.hidden = !arch; }
+    followFactionSelect?.classList.toggle('hidden', arch);
+    if (arch) baseIslandSelect?.classList.add('hidden'); else renderBaseIslandPicker(activeDriver === serialDriver);
+    getEl('btn-view-island')?.classList.toggle('active', !arch);
+    getEl('btn-view-archipelago')?.classList.toggle('active', arch);
+    if (arch) archView.redraw();
+    else if (worldHistory) overview.goTo(overview.momentTick() ?? worldHistory.tick);
+  }
+
+  function renderViewSwitch(status = '') {
+    const sw = getEl('view-switch');
+    if (!sw) return;
+    sw.hidden = !archipelago && !status;
+    const btn = getEl('btn-view-archipelago');
+    if (btn) {
+      btn.textContent = status || 'Archipelago';
+      btn.disabled = !archipelago;
+    }
+  }
+
+  /** An island's history: from the cache, or replayed now. */
+  async function historyFor(t) {
+    const key = historyKey(t.boardId, t.seed, t.tick, t.records.length, t.nowMs);
+    let built = historyCache.get(key);
+    if (!built) {
+      const h = await buildWorldHistory({
+        config: localDriver.engine?.config, seed: t.seed, boardId: t.boardId, records: t.records, targetTick: t.tick, nowEpochMs: t.nowMs, islandLabels,
+      });
+      built = { history: h, lineage: buildLineage({ ledger: h.ledger, events: h.events, stateView: h.state }) };
+      historyCache.set(key, built);
+    }
+    return built;
+  }
+
+  async function buildArchipelagoFrom(tapes) {
+    if (tapes.length < 2) return;
+    const input = [];
+    for (let i = 0; i < tapes.length; i++) {
+      renderViewSwitch(`Archipelago: replaying ${i + 1} of ${tapes.length}…`);
+      const t = tapes[i];
+      const { history, lineage } = await historyFor(t);
+      input.push({ boardId: t.boardId, records: t.records, history, lineage, nowMs: t.nowMs, label: islandLabels?.[formatHexU32(t.boardId).toLowerCase()] ?? null, source: t.source });
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    islandTapes = tapes;
+    archipelago = buildArchipelago(input);
+    renderViewSwitch();
+    const cur = currentArchIsland();
+    const ms = cur && overview.momentTick() !== null ? cur.clock.msAt(overview.momentTick()) : null;
+    archView.setArchipelago(archipelago, { ms: viewMode === 'island' && ms !== null && ms < archipelago.endMs - 1800000 ? ms : null });
+    if (worldHistory) overview.setPorts(portsForOverview(worldHistory));
+    if (archipelagoWanted) { archipelagoWanted = false; setViewMode('archipelago'); }
+  }
+
+  /** Once one island is shown: gather the others (sibling pull files, or the base island by island). */
+  function maybeGatherIslands() {
+    if (archipelago || gatheringIslands) return;
+    if (activeDriver === serialDriver && (serialDriver.baseIndex?.length ?? 0) >= 2 && serialDriver.islandReady) {
+      gatherBaseIslands().catch((err) => {
+        console.error('[TinyCiv] gathering the base\'s islands failed', err);
+        gatheringIslands = false;
+        renderViewSwitch();
+      });
+    }
+  }
+
+  /** A tape file from `espciv pull` lists every island on the base; its siblings are named from that list. */
+  async function gatherFileIslands(url, json, first) {
+    const index = Array.isArray(json?.base_index) ? json.base_index : [];
+    if (index.length < 2) return;
+    gatheringIslands = true;
+    const tapes = [first];
+    const hex8 = (n) => (n >>> 0).toString(16).padStart(8, '0');
+    for (const e of index) {
+      if ((e.board_id >>> 0) === first.boardId) continue;
+      const sib = new URL(`island-${hex8(e.board_id)}-${hex8(e.world_seed)}.json`, url);
+      try {
+        const res = await fetch(sib);
+        if (!res.ok) continue;
+        const tape = readTapeFile(await res.json());
+        tapes.push({ boardId: tape.boardId >>> 0, seed: tape.seed >>> 0, tick: tape.tick, records: tape.records, nowMs: tape.epochSec * 1000, source: { kind: 'file', url: sib.href, epochSec: tape.epochSec } });
+      } catch (err) {
+        console.warn('[TinyCiv] no sibling island file', sib.href, err);
+      }
+    }
+    gatheringIslands = false;
+    await buildArchipelagoFrom(tapes);
+  }
+
+  /** Walk the base station island by island for every tape, then come back to the island it showed. */
+  async function gatherBaseIslands() {
+    gatheringIslands = true;
+    const index = serialDriver.baseIndex;
+    const start = serialDriver.boardIndex;
+    const take = (i) => {
+      const st = serialDriver.getStateView();
+      return { boardId: st.getBoardId() >>> 0, seed: st.getWorldSeed() >>> 0, tick: st.getTick(), records: serialDriver.getTapeRecords().slice(), nowMs: gazetteNowMs(st, serialDriver), source: { kind: 'base', index: i } };
+    };
+    const waitFor = async (entry) => {
+      for (let n = 0; n < 2400; n++) { // up to ten minutes
+        const st = serialDriver.getStateView();
+        if (serialDriver.islandReady && st && (st.getBoardId() >>> 0) === (entry.boardId >>> 0)) return true;
+        if (!serialDriver.connected || activeDriver !== serialDriver) return false;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return false;
+    };
+    const tapes = [take(start)];
+    for (const e of index) {
+      if (e.boardIndex === start) continue;
+      renderViewSwitch(`Archipelago: fetching island ${tapes.length + 1} of ${index.length}…`);
+      await serialDriver.selectIsland(e.boardIndex);
+      if (await waitFor(e)) tapes.push(take(e.boardIndex));
+    }
+    // Back to the island the page showed; its history is already in the cache.
+    if (serialDriver.connected && serialDriver.boardIndex !== start) {
+      await serialDriver.selectIsland(start);
+      await waitFor(index.find((e) => e.boardIndex === start));
+    }
+    gatheringIslands = false;
+    renderAll(true);
+    await buildArchipelagoFrom(tapes);
+  }
+
+  /** Read one island of the archipelago at a moment (from an island card, a bubble or the switch). */
+  async function openIsland(idx, ms, region = -1) {
+    const isl = archipelago?.islands[idx];
+    if (!isl) return;
+    const tick = isl.h.frames[seaFrameAtMs(isl, ms)].tick;
+    pendingMoment = { boardId: isl.boardId, tick, region };
+    openedFrom = { boardId: isl.boardId, tick, ms };
+    setViewMode('island');
+    const shown = worldHistory && (worldHistory.state.getBoardId() >>> 0) === isl.boardId;
+    if (shown) { overview.goTo(tick, region); pendingMoment = null; return; }
+    // Show it from the cache at once; the driver follows in the background (for the Workshop and the Gazette).
+    const t = islandTapes.find((x) => x.boardId === isl.boardId);
+    showHistory({ history: isl.h, lineage: isl.lineage }, isl.h.state);
+    if (t?.source.kind === 'file' && activeDriver === localDriver) {
+      uiState.fastForwardBusy = true;
+      showingFromCache = isl.boardId;
+      try {
+        await localDriver.loadTapeWorld({ seed: t.seed, boardId: t.boardId, records: t.records, targetTick: t.tick, epochSec: t.source.epochSec });
+      } finally {
+        uiState.fastForwardBusy = false;
+        showingFromCache = null;
+      }
+      renderAll(true);
+      await buildHistoryFromTape(); // the cache: the same history, at the same moment
+    } else if (t?.source.kind === 'base' && activeDriver === serialDriver) {
+      pendingMoment = null;
+      showingFromCache = isl.boardId;
+      await serialDriver.selectIsland(t.source.index);
     }
   }
 
@@ -1248,7 +1489,8 @@ export async function initDashboard() {
       uiState.lastCompiledDay = -1;
       uiState.followWorldKey = null;
       gazetteState = createGazetteState();
-      clearHistory();
+      // An island of the archipelago already shown from the cache stays up while the driver loads it.
+      if (!keepsCachedIsland(localDriver)) clearHistory();
       currentGazette = null;
       restoreGazetteCounter(getWorldMeta(localDriver));
       archiveDriverTick(localDriver, { forceTelemetry: true });
@@ -1280,6 +1522,14 @@ export async function initDashboard() {
 
   serialDriver.subscribe((_, reason) => {
     if (activeDriver !== serialDriver) return;
+    // Walking the base for the archipelago: the islands pass through the driver; the page stays put.
+    if (gatheringIslands) {
+      if (driverBanner) driverBanner.textContent = serialDriver.status;
+      return;
+    }
+    if (showingFromCache !== null && serialDriver.islandReady && (serialDriver.getStateView()?.getBoardId() >>> 0) === showingFromCache) {
+      showingFromCache = null;
+    }
     if (reason === 'reset') {
       const st = serialDriver.getStateView();
       if (st) {
@@ -1289,7 +1539,7 @@ export async function initDashboard() {
         uiState.lastCompiledDay = -1;
         uiState.followWorldKey = null;
         gazetteState = createGazetteState();
-        clearHistory('Waiting for the tape from the board…');
+        if (!keepsCachedIsland(serialDriver)) clearHistory('Waiting for the tape from the board…');
         currentGazette = null;
         ensureValidSelectedFaction(st);
         restoreGazetteCounter(getWorldMeta(serialDriver));
@@ -1299,6 +1549,8 @@ export async function initDashboard() {
     } else if (reason === 'snapshot' || reason === 'events' || reason === 'tape') {
       const st = serialDriver.getStateView();
       if (!worldHistory && st) scheduleHistoryBuild();
+      // A base: once this island's whole tape is here, fetch the others for the archipelago (0.4).
+      if (reason === 'tape' && worldHistory && serialDriver.islandReady) maybeGatherIslands();
       archiveDriverTick(serialDriver, {
         minTickDelta: 1,
         includeEvents: true,
@@ -1419,9 +1671,33 @@ export async function initDashboard() {
     });
   }
 
+  // One island / archipelago (0.4): the moment carries across.
+  getEl('btn-view-archipelago')?.addEventListener('click', () => {
+    if (!archipelago || viewMode === 'archipelago') return;
+    const isl = currentArchIsland();
+    const tick = overview.momentTick();
+    setViewMode('archipelago');
+    // Islands keep their maps hour by hour on their own clocks: an unmoved island goes back to the exact moment.
+    if (isl && tick !== null) archView.setMoment(openedFrom && openedFrom.boardId === isl.boardId && openedFrom.tick === tick ? openedFrom.ms : isl.clock.msAt(tick));
+  });
+  getEl('btn-view-island')?.addEventListener('click', () => {
+    if (viewMode === 'island') return;
+    const isl = currentArchIsland();
+    if (isl) openIsland(isl.idx, archView.getMoment());
+    else setViewMode('island');
+  });
+
   if (baseIslandSelect) {
     baseIslandSelect.addEventListener('change', () => {
       if (activeDriver !== serialDriver) return;
+      // An island already in the archipelago opens at once, at the same moment.
+      const entry = serialDriver.baseIndex?.[Number(baseIslandSelect.value)];
+      const isl = entry && archipelago?.islands.find((i) => i.boardId === (entry.boardId >>> 0));
+      const cur = currentArchIsland();
+      if (isl && cur && overview.momentTick() !== null) {
+        openIsland(isl.idx, cur.clock.msAt(overview.momentTick()));
+        return;
+      }
       serialDriver.selectIsland(Number(baseIslandSelect.value)).catch((err) => {
         serialDriver.status = `WebSerial error: ${err?.message || err}`;
         renderTopBar();
@@ -1687,11 +1963,15 @@ export async function initDashboard() {
     chkNoise.addEventListener('change', () => localDriver.setLiveNoise(chkNoise.checked));
   }
 
+  let urlWorldJson = null;
+  let urlWorldTape = null;
   if (urlWorld) {
     try {
       const res = await fetch(new URL(urlWorld, globalThis.location.href));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const tape = readTapeFile(await res.json());
+      urlWorldJson = await res.json();
+      const tape = readTapeFile(urlWorldJson);
+      urlWorldTape = tape;
       if (seedInput) seedInput.value = String(tape.seed);
       uiState.fastForwardBusy = true;
       if (btnFastForward) btnFastForward.disabled = true;
@@ -1725,6 +2005,15 @@ export async function initDashboard() {
   // The overview is built from the tape as soon as the world is here (UI overhaul, 2026-12-07).
   clearTimeout(historyTimer);
   await buildHistoryFromTape();
+  // A base pull's file lists every island on the base: load its siblings as the archipelago (0.4).
+  if (urlWorldTape && urlWorldJson) {
+    const url = new URL(urlWorld, globalThis.location.href);
+    const t = urlWorldTape;
+    gatherFileIslands(url, urlWorldJson, {
+      boardId: t.boardId >>> 0, seed: t.seed >>> 0, tick: t.tick, records: localDriver.getTapeRecords(), nowMs: t.epochSec * 1000,
+      source: { kind: 'file', url: url.href, epochSec: t.epochSec },
+    }).catch((err) => console.error('[TinyCiv] archipelago failed', err));
+  }
 
   return {
     localDriver,
