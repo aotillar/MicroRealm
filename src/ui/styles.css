@@ -792,12 +792,22 @@ body {
 }
 
 /* --- The overview (UI overhaul, 2026-12-07): the map leads, the right column follows the scrubbed moment --- */
-.ov-workspace { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(380px, 1fr); gap: 16px; max-width: 1680px; margin: 0 auto; padding: 14px 16px 16px; align-items: start; }
-@media (max-width: 1120px) { .ov-workspace { grid-template-columns: 1fr; } }
+/* Round 1 of the 0.6 review (2026-12-07): the band is exactly as tall as the map stage, and the side panel
+   scrolls inside it, so opening a saga never pushes the tree and the wars down; the map column is only as
+   wide as the map, the panel takes the rest. */
+.ov-workspace { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(380px, 1fr); gap: 16px; max-width: 1680px; margin: 0 auto; padding: 14px 16px 16px; align-items: stretch; }
+#ov-workspace { grid-template-columns: min-content minmax(420px, 1fr); }
+.ov-workspace > .ov-right { position: relative; min-height: 420px; }
+.ov-workspace > .ov-right > .ov-side { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; scrollbar-gutter: stable; }
+@media (max-width: 1120px) {
+  .ov-workspace, #ov-workspace { grid-template-columns: 1fr; }
+  .ov-workspace > .ov-right > .ov-side { position: static; overflow: visible; }
+}
 .ov-right, .ov-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .ov-map-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .ov-map-bar #ov-caption { margin-left: auto; }
-.ov-map-wrap { position: relative; width: min(100%, calc(100vh - 300px)); min-width: 420px; aspect-ratio: 1; margin: 0 auto; }
+.ov-map-wrap { position: relative; width: clamp(420px, calc(100vh - 300px), 58vw); aspect-ratio: 1; margin: 0 auto; }
+@media (max-width: 1120px) { .ov-map-wrap { width: min(100%, calc(100vh - 300px)); min-width: 420px; } }
 .ov-map-wrap canvas { width: 100%; height: 100%; display: block; border: 1px solid var(--border-dark); border-radius: 3px; background: var(--ocean-deep); cursor: pointer; }
 .ov-status { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px; background: var(--bg-card); border: 1px solid var(--border-dark); border-radius: 4px; font-family: var(--font-mono); font-size: 0.8rem; color: var(--ink-primary); }
 .ov-strip { margin-top: 10px; }
@@ -854,7 +864,7 @@ body {
 
 .ar-sea { position: relative; width: 100%; aspect-ratio: 1.08; background: radial-gradient(ellipse at 50% 45%, #1c3a52 0%, #12273a 55%, #0a1622 100%); border: 1px solid var(--border-dark); border-radius: 3px; overflow: hidden; }
 .ar-isle { position: absolute; }
-.ar-isle canvas { width: 100%; height: 100%; display: block; border: 3px solid; border-radius: 4px; cursor: pointer; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5); }
+.ar-isle canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
 .ar-tab { position: absolute; left: 8px; top: 8px; z-index: 3; padding: 2px 8px 3px; background: rgba(250, 244, 230, 0.93); border: 1px solid var(--border-dark); border-left: 6px solid; border-radius: 3px; font-size: 0.95rem; line-height: 1.15; pointer-events: none; }
 .ar-tab small { display: block; font-family: var(--font-mono); font-size: 0.68rem; color: var(--ink-muted); }
 .ar-alone { position: absolute; inset: 3px; z-index: 2; display: flex; align-items: center; justify-content: center; text-align: center; pointer-events: none; background: repeating-linear-gradient(135deg, rgba(10, 18, 28, 0.5) 0 10px, rgba(10, 18, 28, 0.3) 10px 20px); color: #f6e9c8; font-family: var(--font-mono); font-size: 0.82rem; padding: 20px; }
@@ -916,3 +926,18 @@ body {
 .ov-fold > summary h4 { display: inline; margin: 0; }
 .ov-fold.rt-line-fold > summary h4::before { content: '▸ '; color: var(--accent-gold); }
 .ov-fold.rt-line-fold[open] > summary h4::before { content: '▾ '; }
+
+/* The realm panel, saga first (0.6 review round 1): one "now" line, the saga, the rest folded. */
+.ov-realm-now { margin: 2px 0 4px; }
+.ov-realm-now .era-pill { margin-left: 4px; }
+.ov-realm-folds { margin-top: 10px; border-top: 1px dashed var(--border-ink); padding-top: 4px; }
+.ov-realm-folds > details { margin: 4px 0; }
+.ov-realm-folds > details > summary h4 { display: inline; margin: 0; }
+.ov-realm-folds > details > summary h4::before { content: '▸ '; color: var(--accent-gold); }
+.ov-realm-folds > details[open] > summary h4::before { content: '▾ '; }
+.ov-realm-folds > details[open] { padding-bottom: 6px; }
+.rt-open-note { margin-left: 8px; }
+.ov-realm-folds > details > summary { cursor: pointer; list-style: none; }
+.ov-realm-folds > details > summary::-webkit-details-marker { display: none; }
+/* A comfortable reading measure for the saga in a wide panel. */
+.ov-side .rt-ch p, .ov-side .rt-portrait { max-width: 80ch; }

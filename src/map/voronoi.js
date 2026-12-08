@@ -672,21 +672,25 @@ export function renderIslandMap(ctx, mesh, stateView, options = {}) {
   const scaleY = height / 1000;
   ctx.scale(scaleX, scaleY);
 
-  // 1. Ocean backdrop + bathymetric vignette
-  ctx.fillStyle = '#0f1c2b';
-  ctx.fillRect(0, 0, 1000, 1000);
-
-  const grad = ctx.createRadialGradient(500, 500, 120, 500, 500, 680);
-  grad.addColorStop(0, 'rgba(34, 72, 98, 0.42)');
-  grad.addColorStop(0.65, 'rgba(18, 40, 62, 0.25)');
-  grad.addColorStop(1, 'rgba(6, 13, 22, 0.72)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 1000, 1000);
+  // 1. Ocean backdrop + bathymetric vignette. options.noOcean: leave it clear, so the island sits on
+  // whatever is behind the canvas (the archipelago's shared sea, tasks.md 0.6 feedback).
+  const noOcean = Boolean(options.noOcean);
+  if (noOcean) ctx.clearRect(0, 0, 1000, 1000);
+  else {
+    ctx.fillStyle = '#0f1c2b';
+    ctx.fillRect(0, 0, 1000, 1000);
+    const grad = ctx.createRadialGradient(500, 500, 120, 500, 500, 680);
+    grad.addColorStop(0, 'rgba(34, 72, 98, 0.42)');
+    grad.addColorStop(0.65, 'rgba(18, 40, 62, 0.25)');
+    grad.addColorStop(1, 'rgba(6, 13, 22, 0.72)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 1000, 1000);
+  }
 
   // Subtle cartographic lat/lon graticule on ocean
   ctx.strokeStyle = 'rgba(130, 175, 205, 0.08)';
   ctx.lineWidth = 1;
-  for (let g = 100; g < 1000; g += 150) {
+  for (let g = 100; g < 1000 && !noOcean; g += 150) {
     ctx.beginPath();
     ctx.moveTo(g, 0);
     ctx.lineTo(g, 1000);

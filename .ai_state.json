@@ -10,7 +10,7 @@
     "javascript"
   ],
   "current_phase": "Phase 0: Explore the worlds, and build what reading them needs (agreed at the alignment review of 2026-12-07; waiting on the designer's go).",
-  "next_action": "Phase 0, 0.6: the designer checks the tree of realms and the saga in the dashboard (one island and archipelago, gazette.bat with a base pull or Connect ESP32); on approval delete docs/mockup/tree/ and docs/mockup/saga/ and close 0.6",
+  "next_action": "Phase 0, 0.6: the designer checks the new one-island layout (fixed band, scrolling panel, saga first) and the round-1 fixes; on approval delete docs/mockup/tree/ and docs/mockup/saga/ and close 0.6",
   "blocked_by": null,
   "milestones": [
     {
@@ -65,10 +65,10 @@
     }
   ],
   "recent_changes": [
+    "0.6 layout: the map band holds still, the side panel scrolls on its own (both views), the realm panel leads with the saga with numbers/wars/moments folded, Who Holds the Island dropped, the tree names the open realm.",
+    "0.6 review round 1: islands without boxes on the shared sea, the archipelago leader chart's y axis fits its data, Play from wherever the bar is; the one-island layout's problem diagnosed (side panel height drives the row).",
     "0.6 built: the tree of realms (one-island view, Wars on its time axis; one tree per island in the archipelago), the saga in the realm panel with clickable chapters and The Line folded, the probe's decision tally; tests/storytelling.test.js (108/108); checked in headless Chrome.",
     "0.5 approved: the tree of realms (island and archipelago) and saga round 2 with clickable chapters.",
-    "0.5: visual principles written up (relationships first, shape second); saga round 2 (why and who: the house's character, rulers in 2-3 sentences, rivals and motives, dates only for eras and great wars) shown in the tree mock-up's realm panel.",
-    "0.5 tree mock-up round 2: a key under the tree, clickable falls/stems/threads, side panel for the realm only, and the archipelago's stacked trees on one clock.",
-    "0.5: saga review round 1 recorded; designer asked for a lineage graph first; tree-of-realms mock-up built (docs/mockup/tree/)."
+    "0.5: visual principles written up (relationships first, shape second); saga round 2 (why and who: the house's character, rulers in 2-3 sentences, rivals and motives, dates only for eras and great wars) shown in the tree mock-up's realm panel."
   ]
 }

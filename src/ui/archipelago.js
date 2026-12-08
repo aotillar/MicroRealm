@@ -37,6 +37,12 @@ export function islandSpots(n) {
   });
 }
 
+/** The leader chart's y axis: a top a step over the largest value (at most 48), in steps of 2, 4, 6 or 12 provinces. */
+export function leaderAxis(maxN) {
+  const step = maxN <= 10 ? 2 : maxN <= 20 ? 4 : maxN <= 36 ? 6 : 12;
+  return { top: Math.min(48, (Math.floor(maxN / step) + 1) * step), step }; // a step of headroom
+}
+
 /**
  * @param {object} o
  * @param {(idx:number, ms:number, region:number, realmKey:string|null) => void} o.onOpenIsland  read one
@@ -74,7 +80,7 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
       const div = document.createElement('div');
       div.className = 'ar-isle';
       Object.assign(div.style, { left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: `${size * 100}%`, height: `${size * 1.08 * 100}%` });
-      div.innerHTML = `<canvas width="640" height="640" style="border-color:${isl.color}" aria-label="${esc(isl.name)}"></canvas>
+      div.innerHTML = `<canvas width="640" height="640" aria-label="${esc(isl.name)}"></canvas>
         <div class="ar-tab" style="border-left-color:${isl.color}">${esc(isl.name)}<small>${boardLine(isl)}</small></div>
         <div class="ar-alone" hidden></div>`;
       sea.insertBefore(div, $('ar-lanes'));
@@ -97,7 +103,7 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
       const frame = isl.h.frames[frameAtMs(isl, S.ms)];
       const canvas = isl.el.querySelector('canvas');
       renderIslandMap(canvas.getContext('2d'), isl.mesh, createTimelapseStateProxy(isl.h.state, frame), {
-        width: canvas.width, height: canvas.height, showLabels: false, selectedRegionId: S.isle === isl.idx ? S.region : -1,
+        width: canvas.width, height: canvas.height, showLabels: false, selectedRegionId: S.isle === isl.idx ? S.region : -1, noOcean: true,
       });
       const alone = aloneAt(isl, S.ms);
       const box = isl.el.querySelector('.ar-alone');
@@ -113,7 +119,7 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
     const sea = $('ar-sea').getBoundingClientRect();
     const c = isl.el.getBoundingClientRect();
     if (!cell) return { x: c.left - sea.left + c.width / 2, y: c.top - sea.top + c.height / 2 };
-    return { x: c.left - sea.left + 3 + (cell.x / 1000) * (c.width - 6), y: c.top - sea.top + 3 + (cell.y / 1000) * (c.height - 6) };
+    return { x: c.left - sea.left + (cell.x / 1000) * c.width, y: c.top - sea.top + (cell.y / 1000) * c.height };
   }
 
   function drawLanes() {
@@ -417,12 +423,18 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
     }).join('');
     moveTreeMark(box, S.ms);
     const n = A.islands.reduce((sum, isl) => sum + isl.tree.rows.length, 0);
-    $('ar-tree-meta').textContent = `${A.islands.length} islands, ${n} realms, one clock · one thickness scale for every island · an unplugged stretch runs on the clock as the island caught up`;
+    const open = S.realm ? isle(S.realm.isle).tree.rows.find((r) => r.key === S.realm.key) : null;
+    $('ar-tree-meta').innerHTML = `${A.islands.length} islands, ${n} realms, one clock · one thickness scale for every island · `
+      + (open ? `<button type="button" class="lv-link rt-open-note" data-ar-act="to-panel">${esc(open.short)} is open in the panel ↑</button>` : 'an unplugged stretch runs on the clock as the island caught up');
     $('ar-tree-key').innerHTML = renderRealmTreeKey({ maxN });
   }
 
   function drawSide() {
-    $('ar-side').innerHTML = realmCard() + stripCard() + laneCard() + summaryCard() + islandCards() + recordsCard();
+    const side = $('ar-side');
+    side.innerHTML = realmCard() + stripCard() + laneCard() + summaryCard() + islandCards() + recordsCard();
+    // The panel scrolls on its own (0.6 review round 1): a realm opened or closed starts it at the top.
+    const k = S.realm ? `${S.realm.isle}:${S.realm.key}` : null;
+    if (S.sideKey !== k) { side.scrollTop = 0; S.sideKey = k; }
   }
 
   // --- Each island's largest realm, as a share of its 48 provinces ---------------------------------------
@@ -431,11 +443,15 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
     const { times, series } = S.leaders;
     const W = 1400, H = 190, padL = 84, padB = 16, padT = 8;
     const xOf = (ms) => padL + ((ms - A.startMs) / Math.max(1, A.endMs - A.startMs)) * (W - padL - 110);
-    const yOf = (n) => (H - padB) - (n / 48) * (H - padB - padT);
+    // The y axis fits the largest realm the archipelago has had (over the whole life, so it holds still
+    // while scrubbing), not all 48 provinces (designer, 2026-12-07).
+    const { top, step } = leaderAxis(Math.max(1, ...series.flat().map((p) => p.n)));
+    const yOf = (n) => (H - padB) - (n / top) * (H - padB - padT);
     let svg = '';
-    for (const n of [12, 24, 36, 48]) {
-      svg += `<line x1="${padL}" x2="${xOf(A.endMs)}" y1="${yOf(n)}" y2="${yOf(n)}" stroke="#b9a480" stroke-width="1" ${n === 24 ? '' : 'stroke-dasharray="3 5"'} opacity="${n === 24 ? 0.9 : 0.6}"/>`
-        + `<text x="${padL - 6}" y="${yOf(n) + 4}" font-size="10" font-family="monospace" fill="#5e4f3e" text-anchor="end">${n === 48 ? 'all 48' : n === 24 ? 'half' : n}</text>`;
+    for (let n = step; n <= top; n += step) {
+      const half = n === 24;
+      svg += `<line x1="${padL}" x2="${xOf(A.endMs)}" y1="${yOf(n)}" y2="${yOf(n)}" stroke="#b9a480" stroke-width="1" ${half ? '' : 'stroke-dasharray="3 5"'} opacity="${half ? 0.9 : 0.6}"/>`
+        + `<text x="${padL - 6}" y="${yOf(n) + 4}" font-size="10" font-family="monospace" fill="#5e4f3e" text-anchor="end">${n === 48 ? 'all 48' : half ? 'half, 24' : n}</text>`;
     }
     const ends = [];
     const ti = Math.max(0, lastAtOrBefore(times.map((t) => ({ ms: t })), S.ms));
@@ -471,7 +487,7 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
     for (let t = A.startMs; t <= A.endMs; t += 24 * HOUR_MS) svg += `<text x="${xOf(t)}" y="${H - 4}" font-size="10" font-family="monospace" fill="#5e4f3e">${esc(fmtMs(t))}</text>`;
     const key = A.islands.map((isl) => `<span><i style="background:${isl.color}"></i>${esc(isl.name)}</span>`).join('');
     $('ar-leaders').innerHTML = `<div class="ar-legend">${key}<span>dot: a new realm takes the lead</span></div><svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">${svg}</svg>`;
-    $('ar-leaders-meta').textContent = `each island's largest realm, provinces of its 48 · names at the right: at ${fmtMs(S.ms)} · hover a line for its realm`;
+    $('ar-leaders-meta').textContent = `each island's largest realm, provinces of its 48 (axis to ${top}) · names at the right: at ${fmtMs(S.ms)} · hover a line for its realm`;
   }
 
   // --- The moment ----------------------------------------------------------------------------------
@@ -491,6 +507,7 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
     drawSide();
     drawTrees();
     drawLeaders();
+    playLabel();
     onMoment(S.ms, isNow);
   }
 
@@ -502,8 +519,14 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
   function stopPlay() {
     if (S.timer) clearInterval(S.timer);
     S.timer = null;
+    playLabel();
+  }
+
+  // Play runs from wherever the bar is; at now it starts from the beginning instead.
+  function playLabel() {
     const b = $('ar-play');
-    if (b) b.textContent = 'Play from the start';
+    if (!b || S.timer) return;
+    b.textContent = S.arch && S.ms < S.arch.endMs - HOUR_MS ? '▶ Play from here' : '▶ Play from the start';
   }
 
   function onClick(ev) {
@@ -541,6 +564,7 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
       setMs(Math.min(ages[i].toMs, S.arch.endMs));
       return;
     }
+    if (d.arAct === 'to-panel') { $('ar-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (d.arAct === 'close-bubble') { S.region = -1; S.isle = -1; drawMaps(); drawBubble(); return; }
     if (d.arAct === 'close-lane') S.lane = null;
     if (d.arAct === 'close-story') S.story = null;
@@ -563,7 +587,7 @@ export function createArchipelagoView({ onOpenIsland = () => {}, onMoment = () =
       if (!S.arch) return;
       if (S.timer) { stopPlay(); return; }
       if (S.ms >= S.arch.endMs - HOUR_MS) S.ms = S.arch.startMs;
-      $('ar-play').textContent = 'Pause';
+      $('ar-play').textContent = '❚❚ Pause';
       S.timer = setInterval(() => { if (S.ms >= S.arch.endMs) { stopPlay(); return; } setMs(S.ms + HOUR_MS); }, 220);
     });
     window.addEventListener('resize', () => { if (S.arch && !$('ar-workspace')?.hidden) { drawLanes(); drawBubble(); } });

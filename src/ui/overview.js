@@ -8,7 +8,7 @@ import { buildIslandMesh, pickRegionAt, renderIslandMap, computeMapDiff } from '
 import { getRegionName, getTraitName } from '../chronicler/names.js';
 import { buildBiography } from '../chronicler/biography.js';
 import { buildLongView, shortRealmName } from '../chronicler/long_view.js';
-import { renderPowerSvg, renderWarsSvg, realmColor } from './history.js';
+import { renderWarsSvg, realmColor } from './history.js';
 import { renderAgesRibbon } from './long_view.js';
 import { createTimelapseStateProxy } from './timelapse.js';
 import { buildAllSagas } from '../chronicler/saga.js';
@@ -213,6 +213,7 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
     const scrub = $('ov-scrub');
     scrub.max = String(last());
     scrub.value = String(S.fi);
+    playLabel();
   }
 
   // --- The bubble ----------------------------------------------------------------------------
@@ -282,14 +283,23 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
   }
 
   function worldBlocks() {
-    const t = tickAt(S.fi);
     const recs = S.view.records.map((r, i) => `<li><span class="lv-rec-label">${esc(r.label)}</span><button type="button" class="lv-link" data-ov-rec="${i}">${esc(r.text)}</button></li>`).join('');
     return `<section class="card"><div class="card-header"><h2>Records</h2><span class="mono-meta">the whole life · ${S.view.realmsAlive} realms alive of ${S.view.realmsEver} · ${S.view.wars} wars</span></div>
-      <ul class="lv-records">${recs}</ul></section>
-      <section class="card"><div class="card-header"><h2>Who Holds the Island</h2><span class="mono-meta">line: ${esc(label(t))}</span></div>
-      <div class="history-chart">${renderPowerSvg(S.h, { markTick: t })}</div></section>`;
+      <ul class="lv-records">${recs}</ul></section>`;
   }
 
+  // A realm's biography (its moments and their causes), built once per realm per world.
+  function bioOf(key) {
+    S.bios ??= new Map();
+    if (!S.bios.has(key)) S.bios.set(key, buildBiography(key, S.h, S.lineage, { fmtTick: fmt }));
+    return S.bios.get(key);
+  }
+
+  // A fold of the realm panel; its open state is kept across redraws (data-ov-fold, S.open).
+  const fold = (id, title, body) => `<details data-ov-fold="${id}"${S.open[id] ? ' open' : ''}><summary><h4 class="gazette-section-title">${title}</h4></summary>${body}</details>`;
+
+  // The realm panel, saga first (0.6 review round 1): the realm at this moment in one line, then its saga,
+  // then its numbers, wars and biggest moments folded away. The tree lights its branch.
   function realmBlock() {
     const key = S.realmKey;
     const r = S.lineage.realms.get(key);
@@ -297,7 +307,7 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
     const t = tickAt(fi);
     const st = frames()[fi].realmStats?.[key];
     const color = colorOf(key);
-    const bio = buildBiography(key, S.h, S.lineage, { fmtTick: fmt });
+    const bio = bioOf(key);
     const following = S.followKey === key;
     const fallen = r && r.diedTick !== null;
     const head = `<div class="ov-realm-head"><h2 class="realm-bio-name" style="color:${color}">${esc(nameOf(key))}${fallen ? ' <span class="mono-meta">(fallen)</span>' : ''}</h2>
@@ -306,23 +316,23 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
     const family = [bio?.parent ? `born out of <strong>${esc(bio.parent)}</strong>` : '', bio?.children?.length ? `parent of <strong>${bio.children.map(esc).join('</strong>, <strong>')}</strong>` : '']
       .filter(Boolean).join(' · ');
 
-    let now;
-    if (st) {
+    let now, numbers = '';
+    if (st && (S.h.power[fi]?.prov?.[key] ?? 0) > 0) {
       const pills = [];
       if (st.flags & FactionAliveFlags.HEGEMON) pills.push('<span class="era-pill hegemon">HEGEMON</span>');
       if (st.flags & FactionAliveFlags.GOLDEN_AGE) pills.push('<span class="era-pill golden">GOLDEN AGE</span>');
       if (st.flags & FactionAliveFlags.HEROIC_AGE) pills.push('<span class="era-pill heroic">HEROIC AGE</span>');
       if (st.flags & FactionAliveFlags.DARK_AGE) pills.push('<span class="era-pill dark">DARK AGE</span>');
       const kv = (k, v) => `<div class="kv-item"><span class="kv-label">${k}</span><span class="kv-val">${v}</span></div>`;
-      now = `<p class="ov-realm-line">${trendHtml(key, fi)} ${pills.join(' ')}</p>
-        <p class="ov-realm-line"><strong>${esc(st.monarch)}</strong> <span class="mono-meta">age ${st.rulerAge}/${st.rulerMaxAge}, generation ${st.gen}</span></p>
-        <div class="kv-grid">${kv('Treasury', `${st.treasury}g`)}${kv('Manpower', st.manpower)}${kv('Tech / Renown', `T${st.tech} / ${st.renown}`)}${kv('Legitimacy', st.legitimacy)}
-          ${kv('Decadence', st.decadence)}${kv('War Exhaustion', st.warExhaustion)}${kv('Era Score', st.eraScore)}${kv('Provinces', st.provinces)}</div>
+      now = `<p class="ov-realm-now">${trendHtml(key, fi)} · <strong>${esc(st.monarch)}</strong> <span class="mono-meta">age ${st.rulerAge}/${st.rulerMaxAge}</span>${pills.join('')}</p>`;
+      numbers = fold('numbers', 'Its numbers at this moment', `<div class="kv-grid">${kv('Treasury', `${st.treasury}g`)}${kv('Manpower', st.manpower)}${kv('Tech / Renown', `T${st.tech} / ${st.renown}`)}${kv('Legitimacy', st.legitimacy)}
+          ${kv('Decadence', st.decadence)}${kv('War Exhaustion', st.warExhaustion)}${kv('Era Score', st.eraScore)}${kv('Generation', st.gen)}</div>
+        <div class="mono-meta realm-stats">${bio ? `the whole life: peak ${bio.stats.peakProvinces} prov · ${bio.stats.wars} wars · took ${bio.stats.took} · lost ${bio.stats.lost} · ${bio.stats.risings} risings · ${bio.stats.relics} relics · ${bio.stats.landmarks} landmarks` : ''}</div>
         <details class="ov-fold ov-traits" data-ov-fold="traits"${S.open.traits ? ' open' : ''}><summary><h4 class="gazette-section-title">Traits (-100..+100)</h4></summary>
-          ${st.traits.map((v, i) => bar(getTraitName(i), v, 100)).join('')}</details>`;
+          ${st.traits.map((v, i) => bar(getTraitName(i), v, 100)).join('')}</details>`);
     } else {
       const unborn = r && r.bornTick > t;
-      now = `<p class="ov-realm-line mono-meta">At ${esc(label(t))} this realm ${unborn ? `is not yet born (born ${esc(fmt(r.bornTick))})` : fallen ? `has fallen (${esc(fmt(r.diedTick))}${r.diedHow ? `, ${esc(r.diedHow)}` : ''})` : 'holds nothing'}.</p>`;
+      now = `<p class="ov-realm-now mono-meta">At ${esc(label(t))} this realm ${unborn ? `is not yet born (born ${esc(fmt(r.bornTick))})` : fallen ? `has fallen (${esc(fmt(r.diedTick))}${r.diedHow ? `, ${esc(r.diedHow)}` : ''})` : 'holds nothing'}.</p>`;
     }
 
     const follow = following && S.view.follow
@@ -334,30 +344,32 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
     const moments = (bio?.moments ?? []).map((m) => `<li><button type="button" class="lv-link" data-ov-tick="${m.tick}">${esc(m.when)}</button> <strong>${esc(m.text)}</strong>${
       m.chain.length ? `<details class="realm-chain"><summary>How it came to this (${m.chain.length})</summary><ol class="chain-list">${m.chain.map((c) => `<li><span class="mono-meta">[${esc(c.when)}]</span> ${esc(c.text)}</li>`).join('')}</ol></details>` : ''
     }${m.why ? `<div class="why-card"><ul class="brief-list">${m.why.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>` : ''}</li>`).join('');
-    const wars = S.h.wars.filter((w) => (w.aKey === key || w.bKey === key) && w.start <= t)
-      .map((w) => {
-        const foe = w.aKey === key ? w.b : w.a;
-        const live = w.end === null || w.end > t;
-        return `<li><button type="button" class="lv-link" data-ov-tick="${w.start}">${esc(fmt(w.start))}</button> v ${esc(shortRealmName(foe))}: ${live ? '<strong>at war at this moment</strong>' : `peace ${esc(fmt(w.end))}`}, ${w.captures} taken</li>`;
-      }).reverse().slice(0, 8).join('');
+    const myWars = S.h.wars.filter((w) => (w.aKey === key || w.bKey === key) && w.start <= t);
+    const atWar = myWars.filter((w) => w.end === null || w.end > t).length;
+    const wars = myWars.map((w) => {
+      const foe = w.aKey === key ? w.b : w.a;
+      const live = w.end === null || w.end > t;
+      return `<li><button type="button" class="lv-link" data-ov-tick="${w.start}">${esc(fmt(w.start))}</button> v ${esc(shortRealmName(foe))}: ${live ? '<strong>at war at this moment</strong>' : `peace ${esc(fmt(w.end))}`}, ${w.captures} taken</li>`;
+    }).reverse().join('');
 
     return `<section class="card">${head}${family ? `<div class="mono-meta">${family}</div>` : ''}
       ${now}${follow}
       ${saga}
-      <div class="mono-meta realm-stats">${bio ? `peak ${bio.stats.peakProvinces} prov · ${bio.stats.wars} wars · took ${bio.stats.took} · lost ${bio.stats.lost} · ${bio.stats.risings} risings · ${bio.stats.relics} relics · ${bio.stats.landmarks} landmarks` : ''}</div>
-      <h4 class="gazette-section-title">Its Wars, latest first (to this moment)</h4><ul class="brief-list">${wars || '<li class="mono-meta">None yet.</li>'}</ul>
-      <h4 class="gazette-section-title">Its Biggest Moments</h4><ul class="brief-list">${moments || '<li class="mono-meta">Nothing yet the chroniclers would call big.</li>'}</ul>
-    </section>
-    <section class="card"><div class="card-header"><h2>Who Holds the Island</h2><span class="mono-meta">${esc(shortRealmName(nameOf(key)))} lit · line: ${esc(label(t))}</span></div>
-      <div class="history-chart">${renderPowerSvg(S.h, { markTick: t, highlightKey: key })}</div></section>`;
+      <div class="ov-realm-folds">
+        ${numbers}
+        ${fold('wars', `Its wars, to this moment (${myWars.length}${atWar ? `, ${atWar} at war now` : ''})`, `<ul class="brief-list">${wars || '<li class="mono-meta">None yet.</li>'}</ul>`)}
+        ${fold('moments', `Its biggest moments (${bio?.moments?.length ?? 0})`, `<ul class="brief-list">${moments || '<li class="mono-meta">Nothing yet the chroniclers would call big.</li>'}</ul>`)}
+      </div>
+    </section>`;
   }
 
   function renderSide() {
     const el = $('ov-side');
     if (!S.h) return;
-    el.innerHTML = S.realmKey && S.lineage.realms.has(S.realmKey)
-      ? realmBlock() + topBlock()
-      : topBlock() + worldBlocks();
+    const realm = S.realmKey && S.lineage.realms.has(S.realmKey) ? S.realmKey : null;
+    el.innerHTML = realm ? realmBlock() : topBlock() + worldBlocks();
+    // A realm opened (or closed): the panel starts at its top; scrubbing keeps the reader's place.
+    if (S.sideKey !== realm) { el.scrollTop = 0; S.sideKey = realm; }
   }
 
   // Every war, full width under the map and the right column; wars that don't overlap share a row.
@@ -387,7 +399,10 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
     $('ov-tree').innerHTML = renderRealmTreeSvg(S.tree, { markTick: t, selectedKey: S.realmKey, epithets: S.epithets, fmtTick: fmt, width: 1600, span });
     const rows = S.tree.rows;
     const founders = rows.filter((r) => !r.parentKey).length;
-    $('ov-tree-meta').textContent = `${rows.length} realms · ${founders} founder${founders === 1 ? '' : 's'}, ${rows.length - founders} born of another · ${rows.filter((r) => r.diedTick !== null).length} fell · click a branch, a stem, a fall or a thread`;
+    // Clicking down here leaves the page where it is; the open realm is named, with a way back up to it.
+    const open = S.realmKey ? rows.find((r) => r.key === S.realmKey) : null;
+    $('ov-tree-meta').innerHTML = `${rows.length} realms · ${founders} founder${founders === 1 ? '' : 's'}, ${rows.length - founders} born of another · ${rows.filter((r) => r.diedTick !== null).length} fell · `
+      + (open ? `<button type="button" class="lv-link rt-open-note" data-ov-act="to-panel">${esc(open.short)} is open in the panel ↑</button>` : 'click a branch, a stem, a fall or a thread');
     $('ov-tree-key').innerHTML = renderRealmTreeKey({ maxN: S.tree.maxN });
   }
 
@@ -440,15 +455,22 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
   function stopPlay() {
     clearInterval(S.timer);
     S.timer = null;
+    playLabel();
+  }
+
+  // Play runs from wherever the bar is; at now there is nothing ahead, so it starts at the last visit
+  // (or the beginning) instead (designer, 2026-12-07).
+  function playLabel() {
     const b = $('ov-play');
-    if (b) b.textContent = S.sinceTick !== null ? 'Play since your visit' : 'Play from the start';
+    if (!b || S.timer) return;
+    b.textContent = S.h && S.fi < last() ? '▶ Play from here' : S.sinceTick !== null ? '▶ Play since your visit' : '▶ Play from the start';
   }
 
   function togglePlay() {
     if (!S.h) return;
     if (S.timer) { stopPlay(); return; }
-    if (S.fi >= last() || S.fi < S.sinceFi) scrubTo(S.sinceFi);
-    $('ov-play').textContent = 'Pause';
+    if (S.fi >= last()) scrubTo(S.sinceFi);
+    $('ov-play').textContent = '❚❚ Pause';
     S.timer = setInterval(() => {
       if (S.fi >= last()) { stopPlay(); return; }
       scrubTo(S.fi + 1);
@@ -483,6 +505,7 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
       return;
     }
     if (d.ovLane !== undefined) { stopPlay(); onOpenLane(d.ovLane, tickAt(S.fi)); }
+    else if (d.ovAct === 'to-panel') $('ov-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     else if (d.ovAct === 'close-bubble') { S.region = -1; drawMap(); renderBubble(); }
     else if (d.ovAct === 'close-realm') { S.realmKey = null; S.span = null; drawMap(); renderSide(); renderTree(); }
     else if (d.ovAct === 'unage') { S.selectedAge = -1; renderStrip(); renderSide(); }
@@ -554,6 +577,7 @@ export function createOverview({ onFollow = () => {}, onMoment = () => {}, onUpd
       rebuildView();
       if (S.selectedAge >= S.view.ages.length) S.selectedAge = -1;
       S.tree = layoutRealmTree(history, lineage);
+      S.bios = new Map();
       ({ sagas: S.sagas, epithets: S.epithets } = buildAllSagas({ history, lineage, fmtTick: fmt, sinceTick, view: S.view }));
       S.gen++;
       if (!same) S.span = null;
