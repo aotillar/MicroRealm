@@ -86,7 +86,7 @@ Open work only. Finished phases live in `history.md`. Design background and the 
   - Carry the pocket board, come home, let it sync. Pass if each day reaches the base within a minute of arrival, the archive replays with a matching CRC (`tape_report.mjs`), and the Gazette shows clock times.
 - [ ] **2.3 DOCS: Merge to main and update the public repo**
   - `phase1-longrun` is ahead of `main` (6 commits on 2026-12-07). Merge once the boards run the new firmware, then update https://github.com/aotillar/MicroRealm as in old 1.25 (`history.md`).
-  - The public repo was updated early at the designer's request, 2026-12-07: `phase1-longrun` through 19c2aa6 (the archipelago view), rewritten to the noreply address as in old 1.25, pushed as its `main` (66f6729..411da58, a fast-forward; a clean clone passes 102/102). The local `main` merge still waits for the reflash.
+  - The public repo was updated early at the designer's request, 2026-12-07: `phase1-longrun` through 19c2aa6 (the archipelago view), rewritten to the noreply address as in old 1.25, pushed as its `main` (66f6729..411da58, a fast-forward; a clean clone passes 102/102). Updated again 2026-12-07 through 0681412 (0.5, 0.6 and its review round 1): the same rewrite, `9ceeb6c..ebeac7f`, a fast-forward. The local `main` merge still waits for the reflash.
 
 **Phase 2 Gate:** Every board's world replays exactly, and a week of pocket days reaches the base with no USB docking, with clock times in the Gazette.
 
