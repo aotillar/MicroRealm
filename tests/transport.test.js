@@ -104,7 +104,7 @@ test('3. WebSerialDriver ingests WorldState, HistEvent batch (with 0x04 ACK), An
 
   // Initial sync request should be sent immediately
   assert.equal(sentToMcu.length, 1);
-  const initAck = decodeWireFrame(sentToMcu[0].subarray(0, sentToMcu[0].length - 1));
+  const initAck = decodeWireFrame(sentToMcu[0].subarray(1, sentToMcu[0].length - 1));
   assert.equal(initAck.ok, true);
   assert.equal(initAck.frame.frameType, WireFrameType.ACK);
 
@@ -162,7 +162,7 @@ test('3. WebSerialDriver ingests WorldState, HistEvent batch (with 0x04 ACK), An
 
   // Verify ACK for 2 events was transmitted
   assert.ok(sentToMcu.length >= 2);
-  const batchAck = decodeWireFrame(sentToMcu[1].subarray(0, sentToMcu[1].length - 1));
+  const batchAck = decodeWireFrame(sentToMcu[1].subarray(1, sentToMcu[1].length - 1));
   assert.equal(batchAck.ok, true);
   assert.equal(batchAck.frame.frameType, WireFrameType.ACK);
   const ackView = new DataView(batchAck.frame.payload.buffer, batchAck.frame.payload.byteOffset);
@@ -335,7 +335,7 @@ test('3.12 a base station lists its islands and the driver switches between them
 
   sent.length = 0;
   await driver.selectIsland(1);
-  const ack = decodeWireFrame(sent[0].subarray(0, sent[0].length - 1));
+  const ack = decodeWireFrame(sent[0].subarray(1, sent[0].length - 1));
   assert.equal(ack.frame.frameType, WireFrameType.ACK);
   assert.equal(ack.frame.payload[5], 1, 'the ACK names board_index 1');
   assert.ok(ack.frame.payload[4] & AckFlags.REQ_SNAPSHOT && ack.frame.payload[4] & AckFlags.REQ_TAPE);
@@ -359,7 +359,58 @@ test('3.12 a base station lists its islands and the driver switches between them
   sent.length = 0;
   driver.step();
   await settle();
-  assert.equal(decodeWireFrame(sent[0].subarray(0, sent[0].length - 1)).frame.payload[5], 1);
+  assert.equal(decodeWireFrame(sent[0].subarray(1, sent[0].length - 1)).frame.payload[5], 1);
+  ctrl.close();
+  await driver.disconnect();
+});
+
+test('0.6 feedback: a lost first request is asked again when the base next sends its index', async () => {
+  const { parseBaseIndexPayload } = await import('../src/ui/cobs.js');
+  const config = await loadBalanceConfig();
+  const a = new WorldStateView();
+  generateWorld(a, new Xoshiro128PP(11), config, 11, 0x0000000a);
+  a.updateCrc32();
+  const index = new Uint8Array(4 + 24);
+  index[0] = 1;
+  const iv = new DataView(index.buffer);
+  [0x0a, 0x1111, 7306, 1764500000, 9000, 1764500000].forEach((x, k) => iv.setUint32(4 + k * 4, x, true));
+  assert.equal(parseBaseIndexPayload(index).length, 1);
+  const tapeEof = () => {
+    const c = new Uint8Array(8);
+    c[4] = 0x01; // chunk 0, EOF, no records
+    return encodeWireFrame(WireFrameType.TAPE_CHUNK, c);
+  };
+  let ctrl = null;
+  const sent = [];
+  const readable = new ReadableStream({ start(c) { ctrl = c; } });
+  const writable = new WritableStream({ write(chunk) { sent.push(new Uint8Array(chunk)); } });
+  const driver = new WebSerialDriver();
+  driver.askAgainAfterMs = 0; // the test doesn't wait 4 s
+  await driver.connectStream(readable, writable);
+  const settle = () => new Promise((r) => setTimeout(r, 30));
+  const acks = () => sent.map((f) => decodeWireFrame(f.subarray(1, f.length - 1)).frame);
+
+  // Every frame starts with a delimiter, so bytes the board kept from before can't spoil it.
+  assert.equal(sent[0][0], 0x00);
+  const first = acks()[0].payload[4];
+  assert.ok(first & AckFlags.REQ_TAPE && first & AckFlags.SET_CLOCK);
+
+  // The request was lost: the base only sends its index, as it does every 5 s. The driver asks again.
+  ctrl.enqueue(encodeWireFrame(WireFrameType.BASE_INDEX, index));
+  await settle();
+  assert.equal(driver.askedAgain, 1);
+  assert.equal(acks().length, 2);
+  assert.equal(acks()[1].payload[4], first, 'the same request: snapshot, annals, telemetry, tape and the clock');
+
+  // The answer comes; once the island is whole, the index doesn't set off another request.
+  ctrl.enqueue(encodeWireFrame(WireFrameType.WORLD_STATE, a.bytes));
+  ctrl.enqueue(tapeEof());
+  await settle();
+  assert.equal(driver.islandReady, true);
+  ctrl.enqueue(encodeWireFrame(WireFrameType.BASE_INDEX, index));
+  await settle();
+  assert.equal(driver.askedAgain, 1);
+  assert.equal(acks().length, 2);
   ctrl.close();
   await driver.disconnect();
 });

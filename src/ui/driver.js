@@ -742,6 +742,14 @@ export class WebSerialDriver extends SimDriver {
     // picks the one it serves. An island never sends the index, so `baseIndex` stays null.
     this._baseIndex = null;
     this._boardIndex = 0;
+    // Asking again (0.6 feedback, 2026-12-08): the last request that loads an island (it asks for the
+    // tape), when it went out, and when anything of the island last came back. A request can be lost on
+    // the wire; the base's index, which it sends every 5 s unasked, is the cue to ask again.
+    this._askFlags = 0;
+    this._askAtMs = 0;
+    this._islandRxAtMs = 0;
+    this.askAgainAfterMs = 4000;
+    this.askedAgain = 0;
     this._dropTapeUntilStart = false;
     this.clockAnchor = null;
 
@@ -911,8 +919,12 @@ export class WebSerialDriver extends SimDriver {
 
   async sendFrame(frameType, payloadBytes = new Uint8Array(0)) {
     if (!this._writer) return false;
+    // A delimiter first: bytes the board kept from before (an earlier session, noise as the port opened)
+    // end there as a bad frame of their own instead of spoiling this one. A lone 0x00 is ignored.
     const framed = encodeWireFrame(frameType, payloadBytes);
-    await this._writer.write(framed);
+    const out = new Uint8Array(framed.length + 1);
+    out.set(framed, 1);
+    await this._writer.write(out);
     return true;
   }
 
@@ -922,7 +934,32 @@ export class WebSerialDriver extends SimDriver {
     unixEpochSec = 0
   ) {
     const payload = buildAckPayload(0, flags, tickMsOverride, unixEpochSec, this._boardIndex);
+    if (flags & AckFlags.REQ_TAPE) {
+      this._askFlags = flags;
+      this._askAtMs = Date.now();
+    }
     return this.sendFrame(WireFrameType.ACK, payload);
+  }
+
+  /**
+   * The island asked for hasn't come (or stopped coming) and the base is still talking: ask again,
+   * from its snapshot, with the same flags (the clock too, if the lost request set it).
+   */
+  _maybeAskAgain() {
+    if (!this.connected || !this._askFlags || this.islandReady) return false;
+    const now = Date.now();
+    if (now - Math.max(this._askAtMs, this._islandRxAtMs) < this.askAgainAfterMs) return false;
+    this._tapeRecords = [];
+    this._tapeSynced = false;
+    this._lastTapeChunkSeq = undefined;
+    this._dropTapeUntilStart = true; // a stalled tape's late chunks are dropped; this one starts at 0
+    this.askedAgain++;
+    const n = this._baseIndex?.length ?? 0;
+    this.status = n ? `Base station — no answer yet for island ${this._boardIndex + 1} of ${n}; asking again…` : 'ESP32 — no answer yet; asking again…';
+    this._notify('status');
+    const flags = this._askFlags;
+    this.requestSync(flags, 0, flags & AckFlags.SET_CLOCK ? Math.floor(now / 1000) : 0).catch(() => {});
+    return true;
   }
 
   /** The base station's archived islands (`parseBaseIndexPayload` entries), or null on an island. */
@@ -1047,6 +1084,7 @@ export class WebSerialDriver extends SimDriver {
 
       this._state.bytes.set(frame.payload);
       this._hasSnapshot = true;
+      this._islandRxAtMs = Date.now();
       if (seedChanged) this.nameLedger.reset();
       this.nameLedger.observe(this._state);
       this._currentSeed = incomingSeed;
@@ -1148,6 +1186,7 @@ export class WebSerialDriver extends SimDriver {
       if (this._boardIndex >= parsed.length) this._boardIndex = 0;
       this._applyBaseClock();
       if (changed) this._notify('baseIndex');
+      this._maybeAskAgain();
       return;
     }
 
@@ -1167,6 +1206,7 @@ export class WebSerialDriver extends SimDriver {
       // number is a resend after a failed USB write and is already applied.
       if (parsed.chunkSeq !== 0 && parsed.chunkSeq === this._lastTapeChunkSeq) return;
       this._lastTapeChunkSeq = parsed.chunkSeq;
+      this._islandRxAtMs = Date.now();
       for (let i = 0; i < parsed.records.length; i++) {
         const rec = parsed.records[i];
         this._tapeRecords.push(rec);
